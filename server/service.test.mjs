@@ -61,7 +61,7 @@ test("meal keywords handle aliases, narrower ingredients, unrecognized input and
   assert.ok(meals.some((m) => m.tags.includes("소고기")));
   assert.ok(meals.every((m) => !m.tags.includes("면") && !m.tags.includes("돼지고기")));
   assert.deepEqual(recommendMeals(["화면, 회의"]).meals, all);
-  assert.deepEqual(recommendMeals(["한식, 양식, 분식, 일식, 중식, 동남아"]).meals, []);
+  assert.deepEqual(recommendMeals(["한식, 양식, 분식, 일식, 중식, 동남아, 인도식, 멕시코식"]).meals, []);
 });
 test("two device pairing, common title and single-use invite", (t) => {
   const { a, b, invite, state, r } = fixture(t);

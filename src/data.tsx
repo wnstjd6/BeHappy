@@ -80,6 +80,14 @@ export type Space = {
   expressions: Expression[];
   home: HomeLayout;
   wishes: { id: string; title: string; done: number }[];
+  marks: {
+    id: string;
+    author: string;
+    title: string;
+    day: string;
+    yearly: number;
+  }[];
+  upcoming: { id: string | null; title: string; date: string; days: number }[];
   questions: Question[];
   me: string;
   title: string;
@@ -227,6 +235,8 @@ export function Provider({ children }: { children: React.ReactNode }) {
           home: state.home ?? defaultHome,
           expressions: state.expressions ?? [],
           wishes: state.wishes ?? [],
+          marks: state.marks ?? [],
+          upcoming: state.upcoming ?? [],
         });
         setError("");
       }

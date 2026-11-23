@@ -79,6 +79,57 @@ function expressionFields(body) {
 
 const pushToken = /^Expo(nent)?PushToken\[[^\]]+\]$/;
 
+export function shiftDay(day, days) {
+  const date = new Date(day + "T12:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+const between = (a, b) =>
+  Math.round(
+    (Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 86400000,
+  );
+// Feb 29 falls back to Feb 28 in common years.
+function nextYearly(day, from) {
+  const [, month, date] = day.split("-").map(Number);
+  for (let year = Number(from.slice(0, 4)); ; year++) {
+    const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const next = [year, month, Math.min(date, last)]
+      .map((v) => String(v).padStart(2, "0"))
+      .join("-");
+    if (next >= from) return next;
+  }
+}
+export function upcoming(since, today, marks) {
+  const hundred = Math.ceil((between(today, since) + 1) / 100) * 100;
+  const yearly = nextYearly(since, today > since ? today : shiftDay(since, 1));
+  const events = [
+    ...[hundred, hundred + 100].map((n) => ({
+      id: null,
+      title: `우리 ${n}일`,
+      date: shiftDay(since, n - 1),
+    })),
+    {
+      id: null,
+      title: `우리 ${yearly.slice(0, 4) - since.slice(0, 4)}주년`,
+      date: yearly,
+    },
+    ...marks
+      .map((m) => ({
+        id: m.id,
+        title: m.title,
+        date: m.yearly ? nextYearly(m.day, today) : m.day,
+      }))
+      .filter((m) => m.date >= today),
+  ];
+  return events
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((e) => ({ ...e, days: between(e.date, today) }));
+}
+function copula(word) {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  return code >= 0 && code < 11172 && code % 28 === 0 ? "예요" : "이에요";
+}
+
 export function createService(
   path,
   clock = () => new Date(),
@@ -99,25 +150,22 @@ export function createService(
     CREATE TABLE IF NOT EXISTS home_layouts (room TEXT PRIMARY KEY REFERENCES rooms, settings TEXT NOT NULL, revision INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS wishes (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS expressions (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, term TEXT NOT NULL, meaning TEXT NOT NULL, origin TEXT NOT NULL, example TEXT NOT NULL, day TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
+    CREATE TABLE IF NOT EXISTS marks (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, yearly INTEGER NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE INDEX IF NOT EXISTS expressions_room ON expressions(room);
     CREATE INDEX IF NOT EXISTS photo_room_day ON photos(room,day);
   `);
-  if (
-    !db
-      .prepare("PRAGMA table_info(rooms)")
-      .all()
-      .some((c) => c.name === "title")
-  )
-    db.exec(
-      "ALTER TABLE rooms ADD COLUMN title TEXT NOT NULL DEFAULT '우리 오늘'",
-    );
-  if (
-    !db
-      .prepare("PRAGMA table_info(members)")
-      .all()
-      .some((c) => c.name === "push")
-  )
-    db.exec("ALTER TABLE members ADD COLUMN push TEXT");
+  function addColumn(table, column, definition) {
+    if (
+      !db
+        .prepare(`PRAGMA table_info(${table})`)
+        .all()
+        .some((c) => c.name === column)
+    )
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+  addColumn("rooms", "title", "TEXT NOT NULL DEFAULT '우리 오늘'");
+  addColumn("rooms", "notified", "TEXT");
+  addColumn("members", "push", "TEXT");
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -139,6 +187,81 @@ export function createService(
     } catch (error) {
       db.exec("ROLLBACK");
       throw error;
+    }
+  }
+  // Push failures must never fail the write that triggered them.
+  function pushTo(room, except, title, body, path) {
+    const to = all(
+      "SELECT push FROM members WHERE room=? AND id IS NOT ? AND push IS NOT NULL",
+      room,
+      except,
+    ).map((m) => m.push);
+    if (!to.length) return;
+    try {
+      notify(
+        to.map((t) => ({
+          to: t,
+          title,
+          body,
+          sound: "default",
+          data: { path },
+        })),
+      );
+    } catch {}
+  }
+  const marksOf = (room) =>
+    all(
+      "SELECT id,author,title,day,yearly FROM marks WHERE room=? ORDER BY day",
+      room,
+    );
+  // Morning reminders: once per room-local day, from 9 a.m.
+  function tick() {
+    const now = clock();
+    for (const room of all("SELECT id,zone,since,notified FROM rooms")) {
+      const today = calendarDay(now, room.zone);
+      const hour = Number(
+        new Intl.DateTimeFormat("en", {
+          timeZone: room.zone,
+          hour: "numeric",
+          hourCycle: "h23",
+        }).format(now),
+      );
+      if (room.notified === today || hour < 9) continue;
+      run("UPDATE rooms SET notified=? WHERE id=?", today, room.id);
+      const tomorrow = shiftDay(today, 1);
+      for (const e of upcoming(room.since, today, marksOf(room.id))) {
+        if (e.date === today)
+          pushTo(
+            room.id,
+            null,
+            `오늘은 ${e.title}${copula(e.title)}`,
+            "서로에게 한마디 남겨 볼까요?",
+            "/anniversaries",
+          );
+        else if (e.date === tomorrow)
+          pushTo(
+            room.id,
+            null,
+            `내일은 ${e.title}${copula(e.title)}`,
+            "오늘 편지를 써 두면 내일 열어 볼 수 있어요.",
+            "/anniversaries",
+          );
+      }
+      for (const letter of all(
+        "SELECT l.author,l.createdAt,m.name FROM letters l JOIN members m ON m.id=l.author WHERE l.room=? AND l.opensOn=?",
+        room.id,
+        today,
+      )) {
+        const written = calendarDay(new Date(letter.createdAt), room.zone);
+        if (written < today)
+          pushTo(
+            room.id,
+            letter.author,
+            "기다리던 편지가 열렸어요",
+            `${letter.name}님이 ${written}에 쓴 편지예요.`,
+            "/letters",
+          );
+      }
     }
   }
   function insertMember(room, name) {
@@ -203,26 +326,8 @@ export function createService(
     if (!me) fail(401, "연결 정보를 다시 확인해 주세요.");
     const room = get("SELECT * FROM rooms WHERE id=?", me.room),
       today = calendarDay(now, room.zone);
-    // Push failures must never fail the write that triggered them.
-    function tell(title, body, path) {
-      const to = all(
-        "SELECT push FROM members WHERE room=? AND id<>? AND push IS NOT NULL",
-        me.room,
-        me.id,
-      ).map((m) => m.push);
-      if (!to.length) return;
-      try {
-        notify(
-          to.map((t) => ({
-            to: t,
-            title,
-            body,
-            sound: "default",
-            data: { path },
-          })),
-        );
-      } catch {}
-    }
+    const tell = (title, body, path) =>
+      pushTo(me.room, me.id, title, body, path);
     function ensureQuestion() {
       const ordinal = Math.floor(Date.parse(today + "T12:00:00Z") / 86400000);
       const offset = parseInt(digest(me.room).slice(0, 8), 16);
@@ -342,6 +447,8 @@ export function createService(
           "SELECT id,author,term,meaning,origin,example,day,revision FROM expressions WHERE room=? ORDER BY rowid DESC",
           me.room,
         ),
+        marks: marksOf(me.room),
+        upcoming: upcoming(room.since, today, marksOf(me.room)),
         wishes: all(
           "SELECT id,title,done FROM wishes WHERE room=? ORDER BY done,rowid DESC",
           me.room,
@@ -421,6 +528,25 @@ export function createService(
         return { ok: true };
       });
     }
+    if (method === "POST" && path === "/marks") {
+      const day = body.day;
+      if (!validDay(day)) fail(400, "기념일 날짜를 확인해 주세요.");
+      if (typeof body.yearly !== "boolean")
+        fail(400, "매년 반복할지 선택해 주세요.");
+      if (!body.yearly && day < today)
+        fail(400, "지난 날짜는 매년 반복으로 남겨 주세요.");
+      run(
+        "INSERT INTO marks VALUES(?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        randomUUID(),
+        me.room,
+        me.id,
+        clean(body.title, 30),
+        day,
+        Number(body.yearly),
+        clean(body.request, 100),
+      );
+      return { ok: true };
+    }
     if (method === "POST" && path === "/wishes") {
       run(
         "INSERT INTO wishes(id,room,author,title,request) VALUES(?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
@@ -487,6 +613,10 @@ export function createService(
           );
         return { ok: true };
       });
+    }
+    if (method === "DELETE" && parts[1] === "marks" && parts.length === 3) {
+      run("DELETE FROM marks WHERE id=? AND room=?", parts[2], me.room);
+      return { ok: true };
     }
     if (method === "PUT" && parts[1] === "wishes" && parts.length === 3) {
       if (typeof body.done !== "boolean")
@@ -583,7 +713,6 @@ export function createService(
         stamp,
         request,
       );
-      // shortcut: no second push when a future letter opens; needs a daily job.
       if (saved.changes)
         tell(
           day === today
@@ -637,5 +766,5 @@ export function createService(
     }
     fail(404, "찾을 수 없는 요청이에요.");
   }
-  return { handle, close: () => db.close() };
+  return { handle, tick, close: () => db.close() };
 }

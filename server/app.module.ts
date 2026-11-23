@@ -39,6 +39,7 @@ async function sendPush(messages: object[]) {
 @Injectable()
 export class CoupleStore implements OnApplicationShutdown {
   private service: ReturnType<typeof createService>;
+  private timer: NodeJS.Timeout;
 
   constructor() {
     const directory = resolve(
@@ -51,6 +52,8 @@ export class CoupleStore implements OnApplicationShutdown {
       undefined,
       (messages) => void sendPush(messages),
     );
+    this.service.tick();
+    this.timer = setInterval(() => this.service.tick(), 10 * 60 * 1000);
   }
 
   handle(request: Request, path: string) {
@@ -62,6 +65,7 @@ export class CoupleStore implements OnApplicationShutdown {
   }
 
   onApplicationShutdown() {
+    clearInterval(this.timer);
     this.service.close();
   }
 }
@@ -129,6 +133,17 @@ class CoupleController {
   @Put("room/home")
   home(@Req() req: Request) {
     return this.store.handle(req, "/room/home");
+  }
+
+  @Post("marks")
+  @HttpCode(200)
+  addMark(@Req() req: Request) {
+    return this.store.handle(req, "/marks");
+  }
+
+  @Delete("marks/:id")
+  removeMark(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/marks/" + id);
   }
 
   @Post("wishes")

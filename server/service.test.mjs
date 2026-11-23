@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createService } from "./service.mjs";
+import { createService, upcoming } from "./service.mjs";
 import { recommendMeals } from "../src/meals.ts";
 const create = {
   name: "한결",
@@ -334,4 +334,53 @@ test("partner activity sends one push to the other member's registered device", 
   r("POST", "/photos", a, { ...shot, request: "p3" });
   r("POST", "/photos", b, { ...shot, request: "p4" });
   assert.deepEqual(sent.map((m) => m.to), [device]);
+});
+test("upcoming lists 100-day steps, the next anniversary and custom days in date order", () => {
+  const list = upcoming("2025-03-01", "2026-11-20", [
+    { id: "m1", title: "이든 생일", day: "1999-02-29", yearly: 1 },
+    { id: "m2", title: "여행", day: "2026-12-24", yearly: 0 },
+    { id: "m3", title: "지난 일", day: "2026-01-01", yearly: 0 },
+  ]);
+  assert.deepEqual(list.map((e) => [e.title, e.date, e.days]), [
+    ["우리 700일", "2027-01-29", 70],
+    ["여행", "2026-12-24", 34],
+    ["이든 생일", "2027-02-28", 100],
+    ["우리 2주년", "2027-03-01", 101],
+    ["우리 800일", "2027-05-09", 170],
+  ].sort((a, b) => a[1].localeCompare(b[1])));
+  assert.deepEqual(upcoming("2026-11-20", "2026-11-20", []).map((e) => e.title), ["우리 100일", "우리 200일", "우리 1주년"]);
+});
+test("morning tick reminds both partners once a day and opens scheduled letters", (t) => {
+  const sent = [];
+  let now = new Date("2026-06-07T14:00:00Z");
+  const service = createService(":memory:", () => now, (m) => sent.push(...m));
+  t.after(() => service.close());
+  const r = service.handle;
+  const a = r("POST", "/rooms", null, { ...create, since: "2026-03-01" }).token;
+  const b = r("POST", "/join", null, { invite: r("GET", "/state", a).invite, name: "이든" }).token;
+  r("PUT", "/push-token", a, { token: "ExpoPushToken[a]" });
+  r("PUT", "/push-token", b, { token: "ExpoPushToken[b]" });
+  assert.throws(() => r("POST", "/marks", a, { title: "x", day: "2026-01-01", yearly: false, request: "x" }), (e) => e.status === 400);
+  r("POST", "/marks", a, { title: "크리스마스", day: "2026-06-09", yearly: false, request: "m" });
+  r("POST", "/letters", b, { body: "100일 축하해", opensOn: "2026-06-08", request: "l" });
+  sent.length = 0;
+  service.tick();
+  assert.deepEqual(sent.map((m) => m.title), ["내일은 우리 100일이에요", "내일은 우리 100일이에요"]);
+  sent.length = 0;
+  now = new Date("2026-06-07T23:00:00Z");
+  service.tick();
+  assert.equal(sent.length, 0);
+  now = new Date("2026-06-08T00:30:00Z");
+  service.tick();
+  service.tick();
+  assert.deepEqual(sent.map((m) => [m.to, m.title]), [
+    ["ExpoPushToken[a]", "오늘은 우리 100일이에요"],
+    ["ExpoPushToken[b]", "오늘은 우리 100일이에요"],
+    ["ExpoPushToken[a]", "내일은 크리스마스예요"],
+    ["ExpoPushToken[b]", "내일은 크리스마스예요"],
+    ["ExpoPushToken[a]", "기다리던 편지가 열렸어요"],
+  ]);
+  const id = r("GET", "/state", b).marks[0].id;
+  r("DELETE", "/marks/" + id, b);
+  assert.deepEqual(r("GET", "/state", a).marks, []);
 });

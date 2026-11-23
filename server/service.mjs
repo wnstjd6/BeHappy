@@ -77,7 +77,13 @@ function expressionFields(body) {
   ];
 }
 
-export function createService(path, clock = () => new Date()) {
+const pushToken = /^Expo(nent)?PushToken\[[^\]]+\]$/;
+
+export function createService(
+  path,
+  clock = () => new Date(),
+  notify = (_messages) => {},
+) {
   const db = new DatabaseSync(path);
   db.exec(`
     PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;
@@ -105,6 +111,13 @@ export function createService(path, clock = () => new Date()) {
     db.exec(
       "ALTER TABLE rooms ADD COLUMN title TEXT NOT NULL DEFAULT '우리 오늘'",
     );
+  if (
+    !db
+      .prepare("PRAGMA table_info(members)")
+      .all()
+      .some((c) => c.name === "push")
+  )
+    db.exec("ALTER TABLE members ADD COLUMN push TEXT");
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -131,7 +144,7 @@ export function createService(path, clock = () => new Date()) {
   function insertMember(room, name) {
     const token = randomBytes(32).toString("base64url");
     run(
-      "INSERT INTO members VALUES(?,?,?,?)",
+      "INSERT INTO members(id,room,name,token) VALUES(?,?,?,?)",
       randomUUID(),
       room,
       name,
@@ -186,10 +199,30 @@ export function createService(path, clock = () => new Date()) {
     const me =
       typeof token === "string" &&
       token &&
-      get("SELECT id,room FROM members WHERE token=?", digest(token));
+      get("SELECT id,room,name FROM members WHERE token=?", digest(token));
     if (!me) fail(401, "연결 정보를 다시 확인해 주세요.");
     const room = get("SELECT * FROM rooms WHERE id=?", me.room),
       today = calendarDay(now, room.zone);
+    // Push failures must never fail the write that triggered them.
+    function tell(title, body, path) {
+      const to = all(
+        "SELECT push FROM members WHERE room=? AND id<>? AND push IS NOT NULL",
+        me.room,
+        me.id,
+      ).map((m) => m.push);
+      if (!to.length) return;
+      try {
+        notify(
+          to.map((t) => ({
+            to: t,
+            title,
+            body,
+            sound: "default",
+            data: { path },
+          })),
+        );
+      } catch {}
+    }
     function ensureQuestion() {
       const ordinal = Math.floor(Date.parse(today + "T12:00:00Z") / 86400000);
       const offset = parseInt(digest(me.room).slice(0, 8), 16);
@@ -205,7 +238,13 @@ export function createService(path, clock = () => new Date()) {
       if (typeof day !== "string" || day > today)
         fail(400, "답을 남길 질문의 날짜를 확인해 주세요.");
       const answer = clean(body.answer, 1200);
-      return transaction(() => {
+      const result = transaction(() => {
+        const fresh = !get(
+          "SELECT 1 FROM answers WHERE room=? AND day=? AND author=?",
+          me.room,
+          day,
+          me.id,
+        );
         if (day === today) ensureQuestion();
         else {
           if (!get("SELECT 1 FROM daily WHERE room=? AND day=?", me.room, day))
@@ -227,8 +266,29 @@ export function createService(path, clock = () => new Date()) {
           me.id,
           answer,
         );
-        return { ok: true };
+        const { n } = get(
+          "SELECT COUNT(*) AS n FROM answers WHERE room=? AND day=?",
+          me.room,
+          day,
+        );
+        return { fresh, count: n };
       });
+      if (result.fresh) {
+        if (result.count === 2)
+          tell(
+            "두 사람의 답이 열렸어요",
+            get("SELECT prompt FROM daily WHERE room=? AND day=?", me.room, day)
+              .prompt,
+            "/",
+          );
+        else
+          tell(
+            `${me.name}님이 오늘의 질문에 답했어요`,
+            "내 답을 남기면 서로의 답이 열려요.",
+            "/",
+          );
+      }
+      return { ok: true };
     }
     if (method === "PUT" && path === "/meal-preference") {
       if (body.day !== today)
@@ -315,6 +375,20 @@ export function createService(path, clock = () => new Date()) {
           me.room,
         ),
       };
+    }
+    if (method === "PUT" && path === "/push-token") {
+      const push = body.token === null ? null : clean(body.token, 200);
+      if (push !== null && !pushToken.test(push))
+        fail(400, "알림 토큰을 확인해 주세요.");
+      // A device signed into a new space stops getting the old space's alerts.
+      if (push)
+        run(
+          "UPDATE members SET push=NULL WHERE push=? AND id<>?",
+          push,
+          me.id,
+        );
+      run("UPDATE members SET push=? WHERE id=?", push, me.id);
+      return { ok: true };
     }
     if (method === "PUT" && path === "/room/title") {
       run(
@@ -460,6 +534,11 @@ export function createService(path, clock = () => new Date()) {
         mime,
         request,
       );
+      tell(
+        `${me.name}님이 사진을 올렸어요`,
+        clean(body.caption, 200, false) || "오늘의 사진을 확인해 보세요.",
+        "/",
+      );
       return { id };
     }
     if (
@@ -493,7 +572,7 @@ export function createService(path, clock = () => new Date()) {
         !get("SELECT id FROM photos WHERE id=? AND room=?", photo, me.room)
       )
         fail(404, "사진을 찾지 못했어요.");
-      run(
+      const saved = run(
         "INSERT INTO letters VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
@@ -504,6 +583,17 @@ export function createService(path, clock = () => new Date()) {
         stamp,
         request,
       );
+      // shortcut: no second push when a future letter opens; needs a daily job.
+      if (saved.changes)
+        tell(
+          day === today
+            ? `${me.name}님의 편지가 도착했어요`
+            : `${me.name}님이 ${day}에 열릴 편지를 남겼어요`,
+          day === today
+            ? "잠들기 전에 열어 보세요."
+            : "그날이 오면 열어 볼 수 있어요.",
+          "/letters",
+        );
       return { ok: true };
     }
     if (method === "POST" && path === "/dates") {

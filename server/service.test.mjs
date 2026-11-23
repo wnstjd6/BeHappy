@@ -299,3 +299,39 @@ test("bucket wishes survive hiding the block, are retry-safe and belong to the c
     (e) => e.status === 404,
   );
 });
+test("partner activity sends one push to the other member's registered device", (t) => {
+  const sent = [];
+  const service = createService(":memory:", () => new Date("2026-11-20T03:00:00Z"), (m) => sent.push(...m));
+  t.after(() => service.close());
+  const r = service.handle;
+  const a = r("POST", "/rooms", null, create).token;
+  const b = r("POST", "/join", null, { invite: r("GET", "/state", a).invite, name: "이든" }).token;
+  const device = "ExponentPushToken[aaa]";
+  assert.throws(() => r("PUT", "/push-token", a, { token: "nope" }), (e) => e.status === 400);
+  r("PUT", "/push-token", a, { token: device });
+  r("POST", "/photos", b, { ...shot, request: "p1" });
+  r("POST", "/photos", b, { ...shot, request: "p1" });
+  r("POST", "/photos", a, { ...shot, request: "p2" });
+  assert.deepEqual(sent.map((m) => [m.to, m.title, m.data.path]), [[device, "이든님이 사진을 올렸어요", "/"]]);
+  sent.length = 0;
+  r("POST", "/letters", b, { body: "잘 자", request: "l1" });
+  r("POST", "/letters", b, { body: "잘 자", request: "l1" });
+  assert.deepEqual(sent.map((m) => [m.title, m.data.path]), [["이든님의 편지가 도착했어요", "/letters"]]);
+  assert.ok(!sent[0].body.includes("잘 자"));
+  sent.length = 0;
+  const day = r("GET", "/state", b).today;
+  r("PUT", "/answers", b, { day, answer: "안아 줘" });
+  r("PUT", "/answers", b, { day, answer: "꼭 안아 줘" });
+  r("PUT", "/push-token", b, { token: "ExpoPushToken[bbb]" });
+  r("PUT", "/answers", a, { day, answer: "잘했어" });
+  assert.deepEqual(sent.map((m) => [m.to, m.title]), [
+    [device, "이든님이 오늘의 질문에 답했어요"],
+    ["ExpoPushToken[bbb]", "두 사람의 답이 열렸어요"],
+  ]);
+  sent.length = 0;
+  r("PUT", "/push-token", b, { token: device });
+  r("PUT", "/push-token", a, { token: null });
+  r("POST", "/photos", a, { ...shot, request: "p3" });
+  r("POST", "/photos", b, { ...shot, request: "p4" });
+  assert.deepEqual(sent.map((m) => m.to), [device]);
+});

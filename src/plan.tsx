@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { Text } from "react-native";
+import { Pressable, Text } from "react-native";
+import { router } from "expo-router";
 import { keyForWrite, useRoom } from "./data";
-import { Button, Card, H, Hint, styles, useSubmit } from "./ui";
+import { Button, Card, H, Hint, color, styles, useSubmit } from "./ui";
 import courses from "./courses.json";
 
 export type Course = (typeof courses)[number];
@@ -33,14 +34,44 @@ export function PlanStatus() {
       {!!plan.second && <Text style={styles.bold}>2　{plan.second}</Text>}
     </>
   );
-  if (plan.status === "accepted")
+  if (plan.status === "accepted") {
+    const finish = (went: boolean) =>
+      void run(async () => {
+        const result = await write(
+          "/plans/" + plan.id + "/done",
+          { went },
+          "PUT",
+        );
+        if (went)
+          router.navigate({
+            pathname: "/calendar",
+            params: { day: result.day, review: result.dateId },
+          });
+      });
     return (
       <Card>
-        <H>오늘 만나요</H>
+        <H>{plan.day === data.today ? "오늘 만나요" : plan.day + " 약속"}</H>
         {steps}
-        <Hint>데이트 기록에 담아 뒀어요.</Hint>
+        <Button
+          title="다녀왔어요"
+          disabled={busy}
+          onPress={() => finish(true)}
+        />
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={() => finish(false)}
+          style={{
+            minHeight: 44,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Text style={[styles.bold, { color: color.green }]}>못 갔어요</Text>
+        </Pressable>
       </Card>
     );
+  }
   if (plan.author === data.me)
     return (
       <Card>

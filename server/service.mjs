@@ -285,6 +285,20 @@ export function createService(
             "/anniversaries",
           );
       }
+      if (
+        get(
+          "SELECT 1 FROM plans WHERE room=? AND day=? AND status='accepted'",
+          room.id,
+          shiftDay(today, -1),
+        )
+      )
+        pushTo(
+          room.id,
+          null,
+          "어제 데이트는 어땠어요?",
+          "다녀왔다면 '다녀왔어요'를 눌러 기록하고 별점을 남겨 주세요.",
+          "/date",
+        );
       for (const letter of all(
         "SELECT l.author,l.createdAt,m.name FROM letters l JOIN members m ON m.id=l.author WHERE l.room=? AND l.opensOn=?",
         room.id,
@@ -522,7 +536,7 @@ export function createService(
           me.room,
         ),
         plans: all(
-          "SELECT id,author,first,second,area,status FROM plans WHERE room=? AND day=? ORDER BY rowid DESC",
+          "SELECT id,author,day,first,second,area,status FROM plans WHERE room=? AND (day=? OR status='accepted') ORDER BY day DESC,rowid DESC",
           me.room,
           today,
         ),
@@ -691,6 +705,45 @@ export function createService(
         );
       return { ok: true };
     }
+    // A date counts only after the two actually went.
+    if (method === "PUT" && /^\/plans\/[^/]+\/done$/.test(path)) {
+      if (typeof body.went !== "boolean")
+        fail(400, "다녀왔는지 골라 주세요.");
+      const plan = get(
+        "SELECT * FROM plans WHERE id=? AND room=?",
+        path.split("/")[2],
+        me.room,
+      );
+      if (!plan) fail(404, "약속을 찾지 못했어요.");
+      if (plan.status !== "accepted") fail(409, "이미 정리한 약속이에요.");
+      const dateId = randomUUID();
+      transaction(() => {
+        run(
+          "UPDATE plans SET status=? WHERE id=?",
+          body.went ? "done" : "missed",
+          plan.id,
+        );
+        if (body.went)
+          run(
+            "INSERT INTO dates(id,room,author,day,first,second,request,area) VALUES(?,?,?,?,?,?,?,?)",
+            dateId,
+            me.room,
+            plan.author,
+            plan.day,
+            plan.first,
+            plan.second,
+            plan.id,
+            plan.area,
+          );
+      });
+      if (body.went)
+        tell(
+          `${me.name}님이 데이트를 기록했어요`,
+          "별점과 한 줄 평을 남겨 볼까요?",
+          "/calendar",
+        );
+      return body.went ? { dateId, day: plan.day } : { ok: true };
+    }
     if (method === "PUT" && /^\/plans\/[^/]+$/.test(path)) {
       if (typeof body.accept !== "boolean")
         fail(400, "좋아 또는 다음에를 골라 주세요.");
@@ -703,31 +756,17 @@ export function createService(
       if (plan.author === me.id) fail(403, "내가 보낸 제안에는 답할 수 없어요.");
       if (plan.status !== "pending" || plan.day !== today)
         fail(409, "이미 지나간 제안이에요.");
-      transaction(() => {
-        run(
-          "UPDATE plans SET status=? WHERE id=?",
-          body.accept ? "accepted" : "declined",
-          plan.id,
-        );
-        if (body.accept)
-          run(
-            "INSERT INTO dates(id,room,author,day,first,second,request,area) VALUES(?,?,?,?,?,?,?,?)",
-            randomUUID(),
-            me.room,
-            plan.author,
-            today,
-            plan.first,
-            plan.second,
-            plan.id,
-            plan.area,
-          );
-      });
+      run(
+        "UPDATE plans SET status=? WHERE id=?",
+        body.accept ? "accepted" : "declined",
+        plan.id,
+      );
       pushTo(
         me.room,
         me.id,
         body.accept ? `${me.name}님이 좋대요` : `${me.name}님이 다음에 보재요`,
         body.accept
-          ? "오늘 데이트를 기록해 뒀어요."
+          ? "다녀와서 '다녀왔어요'를 누르면 기록돼요."
           : "다른 코스를 골라 볼까요?",
         "/date",
       );

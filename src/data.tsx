@@ -82,7 +82,8 @@ export type Plan = {
   first: string;
   second: string;
   area: string;
-  status: "pending" | "accepted" | "declined" | "replaced";
+  day: string;
+  status: "pending" | "accepted" | "declined" | "replaced" | "done" | "missed";
 };
 export type Question = {
   day: string;

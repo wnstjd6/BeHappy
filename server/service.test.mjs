@@ -469,12 +469,17 @@ test("'오늘 볼래?' plan: only the partner answers, accepting logs today's da
   assert.throws(() => r("PUT", "/plans/" + plans[1].id, b, { accept: true }), (e) => e.status === 409);
   r("PUT", "/plans/" + plans[0].id, b, { accept: true });
   assert.throws(() => r("PUT", "/plans/" + plans[0].id, b, { accept: true }), (e) => e.status === 409);
+  assert.deepEqual(r("GET", "/state", a).dates, []);
+  assert.throws(() => r("PUT", `/plans/${plans[0].id}/done`, a, {}), (e) => e.status === 400);
+  const done = r("PUT", `/plans/${plans[0].id}/done`, a, { went: true });
+  assert.throws(() => r("PUT", `/plans/${plans[0].id}/done`, b, { went: true }), (e) => e.status === 409);
   const dates = r("GET", "/state", a).dates;
-  assert.deepEqual(dates.map((d) => [d.first, d.area]), [["서울숲 산책", "성수"]]);
+  assert.deepEqual(dates.map((d) => [d.id, d.first, d.area]), [[done.dateId, "서울숲 산책", "성수"]]);
   assert.deepEqual(sent.map((m) => [m.to, m.title]), [
     ["ExpoPushToken[b]", "한결님이 오늘 보자고 해요"],
     ["ExpoPushToken[b]", "한결님이 오늘 보자고 해요"],
     ["ExpoPushToken[a]", "이든님이 좋대요"],
+    ["ExpoPushToken[b]", "한결님이 데이트를 기록했어요"],
   ]);
 });
 test("the first morning of a month tells both partners last month's recap is ready", (t) => {
@@ -547,4 +552,26 @@ test("record search matches every word across kinds, ignores spacing and case, n
   assert.deepEqual(searchRecords(s, "충전콩 신호")[0].route, { pathname: "/dictionary" });
   assert.deepEqual(searchRecords(s, "잠실 파스타").map((h) => h.kind), ["데이트"]);
   assert.deepEqual(searchRecords(s, "   "), []);
+});
+test("an accepted plan stays open across days, nudges the next morning, and 'missed' logs nothing", (t) => {
+  const sent = [];
+  let now = new Date("2026-11-20T03:00:00Z");
+  const service = createService(":memory:", () => now, (m) => sent.push(...m));
+  t.after(() => service.close());
+  const r = service.handle;
+  const a = r("POST", "/rooms", null, create).token;
+  const b = r("POST", "/join", null, { invite: r("GET", "/state", a).invite, name: "이든" }).token;
+  r("PUT", "/push-token", a, { token: "ExpoPushToken[a]" });
+  service.tick();
+  r("POST", "/plans", a, { first: "서울숲", request: "p" });
+  const [plan] = r("GET", "/state", b).plans;
+  r("PUT", "/plans/" + plan.id, b, { accept: true });
+  now = new Date("2026-11-21T03:00:00Z");
+  sent.length = 0;
+  service.tick();
+  assert.ok(sent.some((m) => m.title === "어제 데이트는 어땠어요?"));
+  assert.deepEqual(r("GET", "/state", a).plans.map((p) => [p.day, p.status]), [["2026-11-20", "accepted"]]);
+  r("PUT", `/plans/${plan.id}/done`, b, { went: false });
+  const s = r("GET", "/state", a);
+  assert.deepEqual([s.plans, s.dates], [[], []]);
 });

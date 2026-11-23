@@ -48,6 +48,14 @@ export function searchRecords(data: Space, query: string): Hit[] {
         text: [d.first, d.second].filter(Boolean).join(" → "),
       });
   }
+  for (const f of data.foods)
+    if (match(f.name, f.note))
+      hits.push({
+        key: "f" + f.id,
+        kind: "맛집",
+        day: f.day,
+        text: [f.name, f.note].filter(Boolean).join(": "),
+      });
   for (const q of data.questions) {
     const answers = q.answers.map((a) => a.body);
     if (match(q.prompt, ...answers))

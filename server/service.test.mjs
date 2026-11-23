@@ -861,6 +861,13 @@ test("record search matches every word across kinds, ignores spacing and case, n
     stars: 4,
     note: "파스타 최고",
   });
+  r("POST", "/foods", b, {
+    name: "잠실 파스타집",
+    note: "크림 파스타",
+    stars: 5,
+    day: state(a).today,
+    request: "f",
+  });
   r("POST", "/expressions", a, {
     term: "충전콩",
     meaning: "꼭 안아 달라는 신호",
@@ -871,11 +878,17 @@ test("record search matches every word across kinds, ignores spacing and case, n
     searchRecords(s, "잠실")
       .map((h) => h.kind)
       .sort(),
-    ["데이트", "사진"],
+    ["데이트", "맛집", "사진"],
   );
   assert.deepEqual(
-    searchRecords(s, "파스타").map((h) => h.kind),
-    ["데이트"],
+    searchRecords(s, "파스타")
+      .map((h) => h.kind)
+      .sort(),
+    ["데이트", "맛집"],
+  );
+  assert.deepEqual(
+    searchRecords(s, "크림").map((h) => h.text),
+    ["잠실 파스타집: 크림 파스타"],
   );
   assert.deepEqual(
     searchRecords(s, "석촌 호수").map((h) => h.kind),
@@ -885,8 +898,10 @@ test("record search matches every word across kinds, ignores spacing and case, n
     pathname: "/dictionary",
   });
   assert.deepEqual(
-    searchRecords(s, "잠실 파스타").map((h) => h.kind),
-    ["데이트"],
+    searchRecords(s, "잠실 파스타")
+      .map((h) => h.kind)
+      .sort(),
+    ["데이트", "맛집"],
   );
   assert.deepEqual(searchRecords(s, "   "), []);
 });

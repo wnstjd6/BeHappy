@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { useRoom } from "../../src/data";
-import { RenameSpace } from "../../src/rename-space";
+import { RenameMe, RenameSpace } from "../../src/rename-space";
 import { EditSince } from "../../src/edit-since";
 import { exportRecords } from "../../src/export";
 import { HomeEditor } from "../../src/home-editor";
@@ -44,7 +44,9 @@ function Row({
 
 export default function Settings() {
   const { data, write } = useRoom();
-  const [sheet, setSheet] = useState<"name" | "since" | "home" | null>(null);
+  const [sheet, setSheet] = useState<"name" | "me" | "since" | "home" | null>(
+    null,
+  );
   const [alerts, setAlerts] = useState<boolean | null>(null);
   useEffect(() => {
     Notifications.getPermissionsAsync()
@@ -79,12 +81,20 @@ export default function Settings() {
           action="보기"
           onPress={() => router.push("/anniversaries")}
         />
-        <View style={{ gap: 2 }}>
-          <Text style={styles.bold}>함께하는 사람</Text>
-          <Text style={styles.text}>
-            {data.members.map((m) => m.name).join(", ")}
-          </Text>
-        </View>
+        <Row
+          label="내 이름"
+          value={data.members.find((m) => m.id === data.me)?.name ?? ""}
+          action="바꾸기"
+          onPress={() => setSheet("me")}
+        />
+        {data.members
+          .filter((m) => m.id !== data.me)
+          .map((m) => (
+            <View key={m.id} style={{ gap: 2 }}>
+              <Text style={styles.bold}>함께하는 사람</Text>
+              <Text style={styles.text}>{m.name}</Text>
+            </View>
+          ))}
       </Card>
       <Invite />
       <Card>
@@ -133,6 +143,7 @@ export default function Settings() {
         />
       )}
       {sheet === "name" && <RenameSpace close={() => setSheet(null)} />}
+      {sheet === "me" && <RenameMe close={() => setSheet(null)} />}
     </Screen>
   );
 }

@@ -444,3 +444,9 @@ test("changing the first-met day moves the day count and anniversaries for both 
     ["우리 1주년", "2027-08-14"],
   ]);
 });
+test("each partner can rename only themselves, and the new name shows to both", (t) => {
+  const { a, b, r, state } = fixture(t);
+  assert.throws(() => r("PUT", "/me/name", a, { name: " " }), (e) => e.status === 400);
+  r("PUT", "/me/name", b, { name: "하린" });
+  assert.deepEqual(state(a).members.map((m) => m.name), ["한결", "하린"]);
+});

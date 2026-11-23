@@ -22,7 +22,6 @@ import {
   color,
   radius,
   styles,
-  useSubmit,
 } from "../../src/ui";
 import { QuestionCard } from "../../src/question";
 import { Compose, PhotoDetail, Upload } from "../../src/moments";
@@ -30,6 +29,7 @@ import { Compose, PhotoDetail, Upload } from "../../src/moments";
 import { SpaceIcon } from "../../src/space-icon";
 
 import { RenameSpace } from "../../src/rename-space";
+import { MissYouButton } from "../../src/miss-you";
 import { HomeEditor } from "../../src/home-editor";
 import { themes, type HomeBlock } from "../../src/home-settings";
 import { Conversation } from "../../src/conversation";
@@ -44,7 +44,6 @@ export default function Today() {
     ),
     [openedLetter, setOpenedLetter] = useState<Letter | null>(null),
     [detail, setDetail] = useState<Photo | null>(null);
-  const { busy, run } = useSubmit();
   if (!data) return null;
   const today = data.photos.filter((p) => p.day === data.today),
     next = anniversary(data.since, data.today);
@@ -283,22 +282,7 @@ export default function Today() {
               ? `${other?.name ?? "상대"}님이 ${missed}에 보고 싶대요`
               : `${next.count}주년까지 ${dayDiff(next.date, data.today)}일`}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="보고 싶어 보내기"
-            disabled={busy}
-            onPress={() => void run(() => write("/nudge", {}))}
-            style={homeStyles.edit}
-          >
-            <SymbolView
-              name={{ ios: "heart", android: "favorite" }}
-              size={16}
-              tintColor={color.ink}
-            />
-            <Text style={{ fontWeight: "600", color: color.ink }}>
-              보고 싶어
-            </Text>
-          </Pressable>
+          <MissYouButton />
         </View>
       </View>
       {data.home.blocks.map((id) => (

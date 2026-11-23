@@ -59,6 +59,16 @@ export type DateLog = {
   second: string;
   area: string;
 };
+export type Stop = { time: string; place: string; note: string };
+export type Itinerary = {
+  id: string;
+  author: string;
+  title: string;
+  day: string;
+  area: string;
+  stops: Stop[];
+  revision: number;
+};
 export type Plan = {
   id: string;
   author: string;
@@ -110,6 +120,7 @@ export type Space = {
   streak: number;
   nudge: string | null;
   plans: Plan[];
+  itineraries: Itinerary[];
   quiz: QuizItem[];
   me: string;
   title: string;
@@ -261,6 +272,7 @@ export function Provider({ children }: { children: React.ReactNode }) {
           streak: state.streak ?? 0,
           nudge: state.nudge ?? null,
           plans: state.plans ?? [],
+          itineraries: state.itineraries ?? [],
           quiz: state.quiz ?? [],
           upcoming: state.upcoming ?? [],
         });

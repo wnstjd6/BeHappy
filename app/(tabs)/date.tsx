@@ -35,6 +35,7 @@ export default function Dates() {
     [second, setSecond] = useState(""),
     [request, setRequest] = useState("");
   if (!data) return null;
+  const upcoming = data.itineraries.filter((i) => i.day >= data.today);
   const saved = data.photos.filter((p) => p.saved && p.place),
     list = area ? courses.filter((c) => c.area === area) : courses,
     course = list[cursor % list.length],
@@ -105,6 +106,36 @@ export default function Dates() {
           setEdit(true);
         }}
       />
+      <Card>
+        <H>함께 짜는 코스</H>
+        {upcoming.length ? (
+          upcoming.map((i) => (
+            <Pressable
+              key={i.id}
+              accessibilityRole="button"
+              accessibilityLabel={i.day + " " + i.title + " 코스 보기"}
+              onPress={() =>
+                router.push({ pathname: "/itinerary", params: { id: i.id } })
+              }
+              style={{ minHeight: 44, justifyContent: "center", gap: 2 }}
+            >
+              <Text style={styles.bold}>{i.title}</Text>
+              <Text style={styles.text}>
+                {i.day}, {i.stops.length}곳
+              </Text>
+            </Pressable>
+          ))
+        ) : (
+          <Hint>
+            계획하고 싶은 날엔 시간과 장소를 미리 짜 두고 둘이 같이 봐요.
+          </Hint>
+        )}
+        <Button
+          secondary
+          title="코스 짜기"
+          onPress={() => router.push("/itinerary")}
+        />
+      </Card>
       <Button
         secondary
         title={`우리 데이트 지도 (${data.dates.length})`}

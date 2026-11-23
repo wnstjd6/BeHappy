@@ -36,7 +36,9 @@
           }
         }
       ],
+      "./plugins/with-home-icons",
       "./plugins/with-metro-port"
-    ]
+    ],
+    "icon": "./assets/icons/letter.png"
   }
 }

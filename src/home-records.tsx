@@ -1,0 +1,277 @@
+import React, { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { router } from "expo-router";
+import { SymbolView } from "expo-symbols";
+import {
+  asDate,
+  dateKey,
+  keyForWrite,
+  memberName,
+  useRoom,
+  type Space,
+} from "./data";
+import {
+  Button,
+  Card,
+  Entry,
+  H,
+  Hint,
+  Sheet,
+  color,
+  styles,
+  useSubmit,
+} from "./ui";
+
+function openDay(day: string) {
+  router.navigate({ pathname: "/calendar", params: { day } });
+}
+
+export function WeekBlock({ data }: { data: Space }) {
+  const today = asDate(data.today);
+  const start = new Date(today);
+  start.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  const marked = new Set([
+    ...data.photos.map((p) => p.day),
+    ...data.dates.map((d) => d.day),
+    ...data.letters.map((l) => l.opensOn),
+    ...data.questions.filter((q) => q.count > 0).map((q) => q.day),
+  ]);
+  return (
+    <Card>
+      <H>커플 캘린더</H>
+      <View style={{ flexDirection: "row" }}>
+        {["월", "화", "수", "목", "금", "토", "일"].map((weekday, i) => {
+          const date = new Date(start);
+          date.setDate(start.getDate() + i);
+          const key = dateKey(date),
+            current = key === data.today;
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityLabel={
+                key + (marked.has(key) ? " 기록 있음" : " 기록 보기")
+              }
+              onPress={() => openDay(key)}
+              style={[record.day, current && { backgroundColor: color.mint }]}
+            >
+              <Text style={styles.hint}>{weekday}</Text>
+              <Text style={styles.bold}>{date.getDate()}</Text>
+              <View
+                style={[
+                  record.dot,
+                  {
+                    backgroundColor: marked.has(key)
+                      ? color.green
+                      : "transparent",
+                  },
+                ]}
+              />
+            </Pressable>
+          );
+        })}
+      </View>
+      <Button
+        secondary
+        title="월간 기록 보기"
+        onPress={() => openDay(data.today)}
+      />
+    </Card>
+  );
+}
+
+export function PlacesBlock({ data }: { data: Space }) {
+  const [open, setOpen] = useState(false);
+  const reviewed = data.dates.filter((d) =>
+    data.reviews.some((r) => r.dateId === d.id),
+  );
+  const latest = reviewed[0];
+  return (
+    <>
+      <Card>
+        <H>맛집 기록장</H>
+        {latest ? (
+          <>
+            <Text style={styles.bold}>{latest.first}</Text>
+            <Hint>
+              {data.reviews.find((r) => r.dateId === latest.id)?.note ||
+                "다시 가고 싶은지 남긴 곳이에요."}
+            </Hint>
+          </>
+        ) : (
+          <Hint>
+            다녀온 데이트에 한 줄 평을 남기면 둘의 맛집 기록이 모여요.
+          </Hint>
+        )}
+        <Button
+          secondary
+          title="우리 장소와 평가 보기"
+          onPress={() => setOpen(true)}
+        />
+      </Card>
+      {open && (
+        <Sheet title="맛집 기록장" onClose={() => setOpen(false)}>
+          {!data.dates.length && (
+            <>
+              <Hint>
+                방문한 첫 장소를 데이트로 기록한 뒤 각자 평가할 수 있어요.
+              </Hint>
+              <Button
+                title="데이트 기록하러 가기"
+                onPress={() => {
+                  setOpen(false);
+                  router.navigate("/date");
+                }}
+              />
+            </>
+          )}
+          {data.dates.map((d) => (
+            <Card key={d.id}>
+              <Hint>{d.day}</Hint>
+              <H>{d.first}</H>
+              {data.reviews
+                .filter((r) => r.dateId === d.id)
+                .map((r) => (
+                  <Hint key={r.author}>
+                    {memberName(data, r.author)} ·{" "}
+                    {r.again ? "또 갈래요" : "한 번이면 충분"}
+                    {r.note ? " · " + r.note : ""}
+                  </Hint>
+                ))}
+              <Button
+                secondary
+                title="이날의 기록과 평가 열기"
+                onPress={() => {
+                  setOpen(false);
+                  openDay(d.day);
+                }}
+              />
+            </Card>
+          ))}
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+export function WishesBlock({ data }: { data: Space }) {
+  const { write } = useRoom(),
+    { busy, run } = useSubmit();
+  const [open, setOpen] = useState(false),
+    [title, setTitle] = useState(""),
+    [request, setRequest] = useState(keyForWrite);
+  const pending = data.wishes.filter((w) => !w.done);
+  return (
+    <>
+      <Card green>
+        <H>둘의 버킷리스트</H>
+        <Hint>
+          {data.wishes.length
+            ? "함께 이룬 소원 " +
+              (data.wishes.length - pending.length) +
+              " / " +
+              data.wishes.length
+            : "언젠가 같이 해 보고 싶은 일을 담아 두세요."}
+        </Hint>
+        {pending.slice(0, 2).map((w) => (
+          <Text key={w.id} style={styles.bold}>
+            {w.title}
+          </Text>
+        ))}
+        <Button
+          secondary
+          title="버킷리스트 열기"
+          onPress={() => setOpen(true)}
+        />
+      </Card>
+      {open && (
+        <Sheet
+          title="둘의 버킷리스트"
+          onClose={() => {
+            if (!busy) setOpen(false);
+          }}
+        >
+          <Entry
+            accessibilityLabel="함께 하고 싶은 일"
+            placeholder="예시 · 아무 역에 내려서 산책하기"
+            value={title}
+            onChangeText={(t) => {
+              setTitle(t);
+              setRequest(keyForWrite());
+            }}
+            maxLength={100}
+            editable={!busy}
+          />
+          <Button
+            title="소원 담기"
+            disabled={busy || !title.trim()}
+            onPress={() =>
+              void run(async () => {
+                await write("/wishes", { title, request });
+                setTitle("");
+                setRequest(keyForWrite());
+              })
+            }
+          />
+          {data.wishes.map((w) => (
+            <Pressable
+              key={w.id}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: !!w.done, disabled: busy }}
+              accessibilityLabel={w.title}
+              disabled={busy}
+              onPress={() =>
+                void run(async () => {
+                  await write("/wishes/" + w.id, { done: !w.done }, "PUT");
+                })
+              }
+              style={record.wish}
+            >
+              <SymbolView
+                name={
+                  w.done
+                    ? { ios: "checkmark.circle.fill", android: "check_circle" }
+                    : { ios: "circle", android: "radio_button_unchecked" }
+                }
+                size={23}
+                tintColor={color.green}
+              />
+              <Text
+                style={[
+                  styles.text,
+                  { flex: 1 },
+                  !!w.done && {
+                    textDecorationLine: "line-through",
+                    color: color.muted,
+                  },
+                ]}
+              >
+                {w.title}
+              </Text>
+            </Pressable>
+          ))}
+        </Sheet>
+      )}
+    </>
+  );
+}
+const record = StyleSheet.create({
+  day: {
+    flex: 1,
+    minHeight: 62,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+    borderRadius: 16,
+  },
+  dot: { width: 4, height: 4, borderRadius: 2 },
+  wish: {
+    flexDirection: "row",
+    gap: 12,
+    alignItems: "center",
+    backgroundColor: color.paper,
+    borderRadius: 18,
+    padding: 14,
+    minHeight: 50,
+  },
+});

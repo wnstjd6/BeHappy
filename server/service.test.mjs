@@ -432,3 +432,15 @@ test("quiz keeps the partner's picks hidden until both answer an item, then comp
   assert.deepEqual(state(a).quiz[0].partner, { self: 2, guess: 0 });
   assert.deepEqual(state(b).quiz[0].partner, { self: 1, guess: 2 });
 });
+test("changing the first-met day moves the day count and anniversaries for both partners", (t) => {
+  const { a, b, r, state } = fixture(t);
+  assert.throws(() => r("PUT", "/room/since", a, { since: "2099-01-01" }), (e) => e.status === 400);
+  assert.throws(() => r("PUT", "/room/since", a, { since: "2026-02-30" }), (e) => e.status === 400);
+  r("PUT", "/room/since", a, { since: "2026-08-14" });
+  assert.equal(state(b).since, "2026-08-14");
+  assert.deepEqual(state(b).upcoming.map((e) => [e.title, e.date]), [
+    ["우리 100일", "2026-11-21"],
+    ["우리 200일", "2027-03-01"],
+    ["우리 1주년", "2027-08-14"],
+  ]);
+});

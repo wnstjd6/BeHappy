@@ -70,9 +70,41 @@ function AddMark({ close }: { close: () => void }) {
   );
 }
 
+function EditSince({ close }: { close: () => void }) {
+  const { data, write } = useRoom();
+  const [since, setSince] = useState(data?.since ?? "");
+  const { busy, run } = useSubmit();
+  return (
+    <Sheet title="처음 만난 날" onClose={() => !busy && close()}>
+      <Entry
+        accessibilityLabel="처음 만난 날짜"
+        placeholder="2025-03-01"
+        keyboardType="numbers-and-punctuation"
+        maxLength={10}
+        value={since}
+        onChangeText={setSince}
+      />
+      <Hint>
+        바꾸면 만난 날짜와 100일, 주년 기념일이 두 사람 모두에게 새로 계산돼요.
+      </Hint>
+      <Button
+        title="날짜 저장"
+        disabled={busy || !/^\d{4}-\d{2}-\d{2}$/.test(since)}
+        onPress={() =>
+          void run(async () => {
+            await write("/room/since", { since }, "PUT");
+            close();
+          })
+        }
+      />
+    </Sheet>
+  );
+}
+
 export default function Anniversaries() {
   const { data, write } = useRoom();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
   const { busy, run } = useSubmit();
   if (!data) return null;
   function remove(id: string, title: string) {
@@ -91,6 +123,15 @@ export default function Anniversaries() {
   }
   return (
     <Screen>
+      <Card>
+        <View style={styles.row}>
+          <View style={{ gap: 4, flex: 1 }}>
+            <Text style={styles.bold}>처음 만난 날</Text>
+            <Text style={styles.text}>{data.since}</Text>
+          </View>
+          <Button secondary title="바꾸기" onPress={() => setEditing(true)} />
+        </View>
+      </Card>
       <Hint>기념일 전날과 당일 아침 9시에 두 사람에게 알려 드려요.</Hint>
       <Button title="기념일 추가하기" onPress={() => setAdding(true)} />
       {data.upcoming.map((event) => (
@@ -115,6 +156,7 @@ export default function Anniversaries() {
         </Card>
       ))}
       {adding && <AddMark close={() => setAdding(false)} />}
+      {editing && <EditSince close={() => setEditing(false)} />}
     </Screen>
   );
 }

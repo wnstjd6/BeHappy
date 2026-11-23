@@ -54,6 +54,12 @@ export default function Today() {
     (l) => l.author !== data.me && l.opensOn === data.today && l.body !== null,
   );
   const cover = themes[data.home.theme];
+  // Daytime leads with meeting up, evening with the night letter.
+  const hour = new Date().getHours();
+  const lead: HomeBlock = hour >= 18 || hour < 5 ? "letter" : "plan";
+  const ordered = data.home.blocks.includes(lead)
+    ? [lead, ...data.home.blocks.filter((id) => id !== lead)]
+    : data.home.blocks;
   const missed =
     data.nudge && Date.now() - Date.parse(data.nudge) < 12 * 3600000
       ? new Date(data.nudge).toLocaleTimeString("ko-KR", {
@@ -287,7 +293,7 @@ export default function Today() {
           <MissYouButton />
         </View>
       </View>
-      {data.home.blocks.map((id) => (
+      {ordered.map((id) => (
         <React.Fragment key={id}>{blocks[id]}</React.Fragment>
       ))}
       {!data.home.blocks.length && (

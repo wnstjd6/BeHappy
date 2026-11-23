@@ -418,3 +418,17 @@ test("miss-you nudge pushes the partner, shows only the partner's latest one and
   r("POST", "/nudge", b, {});
   assert.equal(r("GET", "/state", a).nudge, "2026-11-20T03:00:31.000Z");
 });
+test("quiz keeps the partner's picks hidden until both answer an item, then compares guesses", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const pick = (token, item, self, guess) => r("PUT", "/quiz", token, { item, self, guess });
+  for (const bad of [{ item: 99, self: 0, guess: 0 }, { item: 0, self: 9, guess: 0 }, { item: "constructor", self: 0, guess: 0 }])
+    assert.throws(() => r("PUT", "/quiz", a, bad), (e) => e.status === 400);
+  pick(a, 0, 1, 2);
+  assert.throws(() => pick(a, 0, 0, 0), (e) => e.status === 409);
+  assert.deepEqual(state(a).quiz[0].partner, null);
+  assert.equal(state(b).quiz[0].waiting, true);
+  assert.equal(state(b).quiz[0].partner, null);
+  pick(b, 0, 2, 0);
+  assert.deepEqual(state(a).quiz[0].partner, { self: 2, guess: 0 });
+  assert.deepEqual(state(b).quiz[0].partner, { self: 1, guess: 2 });
+});

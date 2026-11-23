@@ -224,6 +224,21 @@ export default function Today() {
     ),
     places: <PlacesBlock data={data} />,
     wishes: <WishesBlock data={data} />,
+    quiz: (
+      <Card>
+        <H>서로 얼마나 알까</H>
+        <Hint>
+          {data.quiz.some((q) => q.waiting)
+            ? `${other?.name ?? "상대"}님이 먼저 답한 문항이 있어요.`
+            : "취향과 마음을 서로 얼마나 아는지 맞혀 봐요."}
+        </Hint>
+        <Button
+          secondary
+          title="퀴즈 열기"
+          onPress={() => router.push("/quiz")}
+        />
+      </Card>
+    ),
     dictionary: (
       <Card green>
         <H>우리 사전</H>

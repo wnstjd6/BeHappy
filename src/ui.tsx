@@ -28,6 +28,7 @@ export const color = {
   line: "#DDE3D3",
   paper: "#FFFFFF",
 };
+export const radius = { card: 12, control: 10, photo: 8 };
 export function Title({ children }: { children: React.ReactNode }) {
   return (
     <Text accessibilityRole="header" style={styles.title}>
@@ -48,26 +49,8 @@ export function P({ children }: { children: React.ReactNode }) {
 export function Hint({ children }: { children: React.ReactNode }) {
   return <Text style={styles.hint}>{children}</Text>;
 }
-export function Card({
-  children,
-  green = false,
-  peach = false,
-}: {
-  children: React.ReactNode;
-  green?: boolean;
-  peach?: boolean;
-}) {
-  return (
-    <View
-      style={[
-        styles.card,
-        green && { backgroundColor: color.mint },
-        peach && { backgroundColor: color.peach },
-      ]}
-    >
-      {children}
-    </View>
-  );
+export function Card({ children }: { children: React.ReactNode }) {
+  return <View style={styles.card}>{children}</View>;
 }
 export function Button({
   title,
@@ -89,16 +72,14 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        {
-          backgroundColor: secondary ? color.faint : color.green,
-          opacity: disabled ? 0.5 : pressed ? 0.76 : 1,
-        },
+        secondary && styles.secondary,
+        { opacity: disabled ? 0.5 : pressed ? 0.76 : 1 },
       ]}
     >
       <Text
         style={[
           styles.buttonText,
-          { color: secondary ? color.green : "white" },
+          { color: secondary ? color.ink : color.paper },
         ]}
       >
         {title}
@@ -180,7 +161,7 @@ export function Pic({ photo, style }: { photo: Photo; style?: ViewStyle }) {
     <View
       style={[
         {
-          borderRadius: 16,
+          borderRadius: radius.photo,
           overflow: "hidden",
           backgroundColor: color.faint,
           aspectRatio: 1,
@@ -313,25 +294,31 @@ export const styles = StyleSheet.create({
   bold: { fontSize: 16, color: color.ink, fontWeight: "600" },
   card: {
     backgroundColor: color.paper,
-    borderRadius: 28,
-    borderCurve: "continuous",
-    boxShadow: "0 3px 12px rgba(67, 77, 44, 0.06)",
-    padding: 20,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: color.line,
+    padding: 18,
     gap: 12,
   },
   button: {
     minHeight: 48,
-    borderRadius: 26,
+    borderRadius: radius.control,
+    backgroundColor: color.green,
     paddingVertical: 12,
     paddingHorizontal: 16,
     alignItems: "center",
     justifyContent: "center",
   },
+  secondary: {
+    backgroundColor: color.paper,
+    borderWidth: 1,
+    borderColor: color.line,
+  },
   buttonText: { fontSize: 16, fontWeight: "600", textAlign: "center" },
   input: {
     backgroundColor: "#FBFCF7",
     minHeight: 48,
-    borderRadius: 17,
+    borderRadius: radius.control,
     borderWidth: 1,
     borderColor: color.line,
     color: color.ink,

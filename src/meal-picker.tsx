@@ -3,7 +3,18 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { dateKey, memberName, useRoom } from "./data";
 import { mealKeywords, recommendMeals } from "./meals";
-import { Button, Card, Entry, H, Hint, Sheet, color, styles, useSubmit } from "./ui";
+import {
+  Button,
+  Card,
+  Entry,
+  H,
+  Hint,
+  Sheet,
+  color,
+  styles,
+  useSubmit,
+  radius,
+} from "./ui";
 
 const shortcuts = ["매운 음식", "면", "튀김", "해산물"];
 
@@ -23,7 +34,11 @@ export function MealPicker() {
           <H>오늘 뭐 먹을까요?</H>
         </View>
         <Hint>둘 중 한 명이라도 오늘 안 당기는 음식은 빼고 골라요.</Hint>
-        <Button secondary title="식사 추천 열기" onPress={() => setOpen(true)} />
+        <Button
+          secondary
+          title="식사 추천 열기"
+          onPress={() => setOpen(true)}
+        />
       </Card>
       {open && <MealSheet key={day} day={day} onClose={() => setOpen(false)} />}
     </>
@@ -35,7 +50,8 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
   const { busy, run } = useSubmit();
   const [draft, setDraft] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
-  const own = data?.mealPreferences.find((p) => p.author === data.me)?.avoid ?? "";
+  const own =
+    data?.mealPreferences.find((p) => p.author === data.me)?.avoid ?? "";
   const partner = data?.mealPreferences.find((p) => p.author !== data.me);
   const input = draft ?? own;
   const { meals, unrecognized } = recommendMeals([input, partner?.avoid ?? ""]);
@@ -73,7 +89,9 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
       <View style={mealStyles.chips}>
         {shortcuts.map((tag) => {
           const checked = entries.includes(tag);
-          const next = (checked ? entries.filter((s) => s !== tag) : [...entries, tag]).join(", ");
+          const next = (
+            checked ? entries.filter((s) => s !== tag) : [...entries, tag]
+          ).join(", ");
           const disabled = busy || next.length > 120;
           return (
             <Pressable
@@ -86,7 +104,8 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
               style={[mealStyles.chip, checked && mealStyles.checked]}
             >
               <Text style={[styles.hint, checked && mealStyles.checkedText]}>
-                {checked ? "✓ " : ""}{tag}
+                {checked ? "✓ " : ""}
+                {tag}
               </Text>
             </Pressable>
           );
@@ -95,35 +114,56 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
       {data && input.trim() !== own && (
         <Button
           secondary
-          title={busy ? "저장하는 중…" : input.trim() ? "내 선택을 상대와 공유하기" : "내 제외 조건 지우기"}
+          title={
+            busy
+              ? "저장하는 중…"
+              : input.trim()
+                ? "내 선택을 상대와 공유하기"
+                : "내 제외 조건 지우기"
+          }
           disabled={busy}
           onPress={() =>
             void run(async () => {
-              await write("/meal-preference", { day, avoid: input.trim() }, "PUT");
+              await write(
+                "/meal-preference",
+                { day, avoid: input.trim() },
+                "PUT",
+              );
               setDraft(input.trim());
             })
           }
         />
       )}
       {data && partner && (
-        <Hint>{memberName(data, partner.author)}님이 오늘 빼고 싶은 음식 · {partner.avoid}</Hint>
+        <Hint>
+          {memberName(data, partner.author)}님이 오늘 빼고 싶은 음식 ·{" "}
+          {partner.avoid}
+        </Hint>
       )}
       {unrecognized.length > 0 && (
         <Hint>메뉴 목록에서 찾지 못한 표현 · {unrecognized.join(", ")}</Hint>
       )}
-      <Card green>
+      <Card>
         {pick ? (
           <>
             <Hint>{pick.cuisine} · 오늘의 추천</Hint>
             <H>{pick.name}</H>
             {meals.length > 1 ? (
-              <Button secondary title="다른 메뉴 보기" onPress={() => setOffset((n) => n + 1)} />
-            ) : <Hint>두 분의 조건에 맞는 메뉴가 한 가지예요.</Hint>}
+              <Button
+                secondary
+                title="다른 메뉴 보기"
+                onPress={() => setOffset((n) => n + 1)}
+              />
+            ) : (
+              <Hint>두 분의 조건에 맞는 메뉴가 한 가지예요.</Hint>
+            )}
           </>
         ) : (
           <>
             <H>오늘은 조건에 맞는 메뉴가 없어요</H>
-            <Hint>다시 먹어도 괜찮은 음식이 있다면 위에서 제외 조건을 줄여 보세요.</Hint>
+            <Hint>
+              다시 먹어도 괜찮은 음식이 있다면 위에서 제외 조건을 줄여 보세요.
+            </Hint>
           </>
         )}
       </Card>
@@ -135,8 +175,10 @@ const mealStyles = StyleSheet.create({
   heading: { flexDirection: "row", alignItems: "center", gap: 10 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {
-    borderRadius: 22,
-    backgroundColor: color.faint,
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.paper,
     paddingHorizontal: 14,
     minHeight: 44,
     justifyContent: "center",

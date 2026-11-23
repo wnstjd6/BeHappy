@@ -98,7 +98,7 @@ export function Conversation({
   }
   return (
     <>
-      <Card peach>
+      <Card>
         <H>대화주제 추천</H>
         <Hint>
           같은 상황에서 우리는 어떤 쪽일까요? 한 대의 휴대폰으로 번갈아 골라
@@ -112,7 +112,7 @@ export function Conversation({
       </Card>
       {open && (
         <Sheet title="대화주제 추천" onClose={() => setOpen(false)}>
-          <Card green>
+          <Card>
             <H>{situation}</H>
           </Card>
           {answers.length === 1 && !passed ? (
@@ -151,7 +151,7 @@ export function Conversation({
                   {players[1]} · {options[answers[1]]}
                 </P>
               </Card>
-              <Card peach>
+              <Card>
                 <Hint>이제 둘이 이야기해 보세요</Hint>
                 <H>{followUp}</H>
               </Card>

@@ -17,7 +17,7 @@ export function OpenLetter({
         {memberName(data!, current.author)}가 쓴 편지 · {current.opensOn}
       </Hint>
       {p && <Pic photo={p} style={{ aspectRatio: 1.6 }} />}
-      <Card green>
+      <Card>
         <P>{current.body ?? current.opensOn + "에 봉투가 열려요."}</P>
       </Card>
     </Sheet>

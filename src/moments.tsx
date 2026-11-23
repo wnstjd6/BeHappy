@@ -28,6 +28,7 @@ import {
   color,
   styles,
   useSubmit,
+  radius,
 } from "./ui";
 
 const batchLimit = 8;
@@ -174,7 +175,7 @@ export function Upload({ close }: { close: () => void }) {
                   onPress={() => setSelected(photo.request)}
                   style={{
                     padding: 2,
-                    borderRadius: 14,
+                    borderRadius: radius.photo,
                     borderWidth: 2,
                     borderColor:
                       photo.request === current.request
@@ -184,7 +185,11 @@ export function Upload({ close }: { close: () => void }) {
                 >
                   <Image
                     source={{ uri: photo.uri }}
-                    style={{ width: 54, height: 54, borderRadius: 10 }}
+                    style={{
+                      width: 54,
+                      height: 54,
+                      borderRadius: radius.photo,
+                    }}
                   />
                 </Pressable>
               ))}
@@ -194,7 +199,11 @@ export function Upload({ close }: { close: () => void }) {
             source={{ uri: current.uri }}
             accessibilityLabel="선택한 사진 미리보기"
             resizeMode="cover"
-            style={{ width: "100%", aspectRatio: 1.6, borderRadius: 18 }}
+            style={{
+              width: "100%",
+              aspectRatio: 1.6,
+              borderRadius: radius.photo,
+            }}
           />
           <View style={styles.row}>
             <Hint>

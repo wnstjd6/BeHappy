@@ -42,7 +42,7 @@ export default function Dates() {
           ? "‘같이 가자’에 담은 장소에서 시작해요."
           : "아직 찜한 장소가 없어요. 아래 아이디어로 시작해 보세요."}
       </Hint>
-      <Card green>
+      <Card>
         <H>오늘의 데이트 코스</H>
         <Text style={styles.bold}>1　{place}</Text>
         <Text style={styles.bold}>2　{fallback[1]}</Text>

@@ -1,0 +1,151 @@
+import React, { useState } from "react";
+import { ActivityIndicator, ScrollView, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { dateKey, useRoom } from "./data";
+import { SpaceIcon } from "./space-icon";
+import {
+  Button,
+  Card,
+  Entry,
+  H,
+  Hint,
+  P,
+  Title,
+  color,
+  styles,
+  useSubmit,
+} from "./ui";
+import { HomeEditor } from "./home-editor";
+import { defaultHome } from "./home-settings";
+export function Gate({
+  footer,
+  offline,
+}: {
+  footer?: React.ReactNode;
+  offline?: React.ReactNode;
+}) {
+  const { ready, token, error, connect, refresh } = useRoom();
+  const [join, setJoin] = useState(false),
+    [name, setName] = useState(""),
+    [title, setTitle] = useState(""),
+    [since, setSince] = useState(dateKey(new Date())),
+    [code, setCode] = useState("");
+  const [home, setHome] = useState(defaultHome);
+  const [editingHome, setEditingHome] = useState(false);
+  const { busy, run } = useSubmit();
+  if (!ready || token)
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: color.canvas }}>
+        <ScrollView contentContainerStyle={styles.gate}>
+          <View style={styles.row}>
+            <Title>BeHappy</Title>
+            <SpaceIcon size={82} />
+          </View>
+          {error ? (
+            <>
+              <Card>
+                <P>{error}</P>
+                <Button title="다시 연결" onPress={() => void refresh()} />
+              </Card>
+              {offline}
+              {footer}
+            </>
+          ) : (
+            <ActivityIndicator color={color.green} />
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: color.canvas }}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.page}
+      >
+        <View style={[styles.row, { paddingVertical: 10 }]}>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Title>BeHappy</Title>
+            <Hint>낮에는 일상 사진,{"\n"}하루 끝에는 편지 한 통.</Hint>
+          </View>
+          <SpaceIcon size={98} />
+        </View>
+        <Card>
+          <H>{join ? "초대 코드로 연결" : "둘만의 공간 만들기"}</H>
+          {!join && (
+            <>
+              <Hint>둘이 부를 앱 이름</Hint>
+              <Entry
+                accessibilityLabel="둘이 부를 앱 이름"
+                placeholder="예시 · 행복하자"
+                maxLength={30}
+                value={title}
+                onChangeText={setTitle}
+              />
+            </>
+          )}
+          <Hint>내 이름</Hint>
+          <Entry
+            accessibilityLabel="이름"
+            placeholder="내 이름"
+            maxLength={24}
+            value={name}
+            onChangeText={setName}
+          />
+          <Hint>{join ? "상대가 보내준 초대 코드" : "처음 만난 날짜"}</Hint>
+          <Entry
+            accessibilityLabel={join ? "초대 코드" : "처음 만난 날짜"}
+            value={join ? code : since}
+            onChangeText={join ? setCode : setSince}
+            placeholder={join ? "12자리 초대 코드" : "YYYY-MM-DD"}
+            autoCapitalize="characters"
+            autoCorrect={false}
+          />
+          {!join && (
+            <Button
+              secondary
+              title="우리 홈 미리 꾸미기"
+              onPress={() => setEditingHome(true)}
+            />
+          )}
+          <Button
+            disabled={busy || !name.trim()}
+            title={busy ? "연결하는 중…" : join ? "연결하기" : "시작하기"}
+            onPress={() =>
+              void run(async () => {
+                await connect(
+                  join ? "join" : "rooms",
+                  join
+                    ? { name, invite: code }
+                    : {
+                        name,
+                        since,
+                        home,
+                        title: title.trim() || "우리 오늘",
+                        zone:
+                          Intl.DateTimeFormat().resolvedOptions().timeZone ||
+                          "Asia/Seoul",
+                      },
+                );
+              })
+            }
+          />
+        </Card>
+        <Button
+          secondary
+          title={join ? "새 공간 만들기" : "초대 코드가 있어요"}
+          onPress={() => setJoin(!join)}
+        />
+        {editingHome && (
+          <HomeEditor
+            current={home}
+            title={title.trim() || "우리 오늘"}
+            onClose={() => setEditingHome(false)}
+            onSave={async (next) => setHome(next)}
+          />
+        )}
+        {!!error && <Hint>{error}</Hint>}
+        {footer}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}

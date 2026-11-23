@@ -3,7 +3,7 @@
     "name": "BeHappy",
     "slug": "behappy",
     "scheme": "behappy",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "ios": {

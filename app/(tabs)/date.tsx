@@ -58,7 +58,7 @@ export default function Dates() {
             accessibilityState={{ checked: area === a }}
             onPress={() => {
               setArea(a);
-              setCursor(0);
+              setCursor(Math.floor(Math.random() * courses.length));
             }}
             style={[chip.base, area === a && chip.on]}
           >
@@ -74,7 +74,17 @@ export default function Dates() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="다른 코스 보기"
-            onPress={() => setCursor(cursor + 1)}
+            onPress={() => {
+              const length = fromSaved ? saved.length : list.length;
+              setCursor(
+                // Any other course at random, never the one on screen.
+                length > 1
+                  ? (cursor % length) +
+                      1 +
+                      Math.floor(Math.random() * (length - 1))
+                  : cursor,
+              );
+            }}
             style={chip.icon}
           >
             <SymbolView

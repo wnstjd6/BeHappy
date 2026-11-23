@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Text } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 import { router } from "expo-router";
 import { keyForWrite, useRoom } from "../../src/data";
 import { Conversation } from "../../src/conversation";
@@ -13,39 +13,66 @@ import {
   Screen,
   Sheet,
   Title,
+  color,
+  radius,
   styles,
   useSubmit,
 } from "../../src/ui";
-const ideas = [
-  ["동네 카페", "가까운 공원 산책"],
-  ["따뜻한 점심", "동네 서점 구경"],
-  ["작은 빵집", "마음에 드는 골목에서 사진 찍기"],
-  ["디저트 가게", "소품 가게 둘러보기"],
-];
+import courses from "../../src/courses.json";
+
+const areas = [...new Set(courses.map((c) => c.area))];
 export default function Dates() {
   const { data, write } = useRoom(),
     { busy, run } = useSubmit();
-  const [cursor, setCursor] = useState(0),
+  const [cursor, setCursor] = useState(() =>
+      Math.floor(Math.random() * courses.length),
+    ),
+    [area, setArea] = useState<string | null>(null),
     [edit, setEdit] = useState(false),
     [first, setFirst] = useState(""),
     [second, setSecond] = useState(""),
     [request, setRequest] = useState("");
   if (!data) return null;
   const saved = data.photos.filter((p) => p.saved && p.place),
-    fallback = ideas[cursor % ideas.length];
-  const place = saved.length ? saved[cursor % saved.length].place : fallback[0];
+    list = area ? courses.filter((c) => c.area === area) : courses,
+    course = list[cursor % list.length],
+    fromSaved = !area && saved.length > 0;
+  const place = fromSaved ? saved[cursor % saved.length].place : course.first;
   return (
     <Screen>
       <Title>일단 만나</Title>
       <Hint>
-        {saved.length
+        {fromSaved
           ? "‘같이 가자’에 담은 장소에서 시작해요."
-          : "아직 찜한 장소가 없어요. 아래 아이디어로 시작해 보세요."}
+          : "가고 싶은 지역을 골라 코스를 넘겨 보세요."}
       </Hint>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 8 }}
+      >
+        {[null, ...areas].map((a) => (
+          <Pressable
+            key={a ?? "all"}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: area === a }}
+            onPress={() => {
+              setArea(a);
+              setCursor(0);
+            }}
+            style={[chip.base, area === a && chip.on]}
+          >
+            <Text style={[styles.bold, area === a && { color: color.paper }]}>
+              {a ?? "전체"}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
       <Card>
         <H>오늘의 데이트 코스</H>
+        {!fromSaved && <Hint>{course.area}</Hint>}
         <Text style={styles.bold}>1　{place}</Text>
-        <Text style={styles.bold}>2　{fallback[1]}</Text>
+        <Text style={styles.bold}>2　{course.second}</Text>
         <Button
           secondary
           title="다른 코스 보기"
@@ -56,7 +83,7 @@ export default function Dates() {
         title="이 코스로 데이트 기록하기"
         onPress={() => {
           setFirst(place);
-          setSecond(fallback[1]);
+          setSecond(course.second);
           setRequest(keyForWrite());
           setEdit(true);
         }}
@@ -105,3 +132,16 @@ export default function Dates() {
     </Screen>
   );
 }
+
+const chip = StyleSheet.create({
+  base: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    justifyContent: "center",
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.paper,
+  },
+  on: { backgroundColor: color.green, borderColor: color.green },
+});

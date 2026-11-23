@@ -125,6 +125,11 @@ class CoupleController {
     return this.store.handle(req, "/push-token");
   }
 
+  @Put("me/name")
+  renameMe(@Req() req: Request) {
+    return this.store.handle(req, "/me/name");
+  }
+
   @Put("room/since")
   since(@Req() req: Request) {
     return this.store.handle(req, "/room/since");

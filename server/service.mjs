@@ -536,6 +536,10 @@ export function createService(
       run("UPDATE members SET push=? WHERE id=?", push, me.id);
       return { ok: true };
     }
+    if (method === "PUT" && path === "/me/name") {
+      run("UPDATE members SET name=? WHERE id=?", clean(body.name, 24), me.id);
+      return { ok: true };
+    }
     if (method === "PUT" && path === "/room/since") {
       if (!validDay(body.since) || body.since > today)
         fail(400, "처음 만난 날짜를 확인해 주세요.");

@@ -1,4 +1,5 @@
-import { dailyQuestions, quizItems } from "./questions.mjs";
+import { quizItems } from "./questions.mjs";
+import dailyQuestions from "./daily-questions.json" with { type: "json" };
 import homeCatalog from "./home-catalog.json" with { type: "json" };
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";

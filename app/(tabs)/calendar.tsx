@@ -73,7 +73,7 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
       <Entry
         multiline
         placeholder="기억하고 싶은 점"
-        accessibilityLabel="맛집 한 줄 평"
+        accessibilityLabel="한 줄 평"
         value={note}
         onChangeText={setNote}
         maxLength={400}

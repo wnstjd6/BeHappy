@@ -116,6 +116,14 @@ export type Space = {
   expressions: Expression[];
   home: HomeLayout;
   wishes: { id: string; title: string; done: number }[];
+  foods: {
+    id: string;
+    author: string;
+    name: string;
+    note: string;
+    stars: number;
+    day: string;
+  }[];
   marks: {
     id: string;
     author: string;
@@ -286,6 +294,7 @@ export function Provider({ children }: { children: React.ReactNode }) {
           home: state.home ?? defaultHome,
           expressions: state.expressions ?? [],
           wishes: state.wishes ?? [],
+          foods: state.foods ?? [],
           marks: state.marks ?? [],
           streak: state.streak ?? 0,
           nudge: state.nudge ?? null,

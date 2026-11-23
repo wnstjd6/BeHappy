@@ -144,7 +144,24 @@ export default function Calendar() {
     ...data!.itineraries.map((i) => i.day),
     ...data!.questions.filter((q) => q.count > 0).map((q) => q.day),
   ]);
-  const events = new Map(data!.upcoming.map((e) => [e.date, e.title]));
+  // Every anniversary in the shown month, past or future, not only the next few.
+  const events = new Map<string, string>();
+  for (const d of days) {
+    if (!d) continue;
+    const titles = data!.marks
+      .filter((m) =>
+        m.yearly ? m.day.slice(5) === d.slice(5) && d >= m.day : m.day === d,
+      )
+      .map((m) => m.title);
+    if (d > data!.since) {
+      const n = dayDiff(d, data!.since) + 1,
+        years = Number(d.slice(0, 4)) - Number(data!.since.slice(0, 4));
+      if (d.slice(5) === data!.since.slice(5))
+        titles.unshift(`우리 ${years}주년`);
+      if (n % 100 === 0) titles.unshift(`우리 ${n}일`);
+    } else if (d === data!.since) titles.unshift("처음 만난 날");
+    if (titles.length) events.set(d, titles.join(", "));
+  }
   const hits = useMemo(() => searchRecords(data!, query), [data, query]);
   const shift = (n: number) => {
     const day = dateKey(

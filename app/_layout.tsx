@@ -24,6 +24,14 @@ function Navigation() {
             headerBackButtonDisplayMode: "minimal",
           }}
         />
+        <Stack.Screen
+          name="anniversaries"
+          options={{
+            headerShown: true,
+            title: "기념일",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
       </Stack.Protected>
       <Stack.Protected guard={!data}>
         <Stack.Screen name="connect" />

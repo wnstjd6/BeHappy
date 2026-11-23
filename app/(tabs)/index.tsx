@@ -171,6 +171,11 @@ export default function Today() {
               : "D−" + dayDiff(next.date, data.today)}
           </Text>
         </View>
+        <Button
+          secondary
+          title="기념일 모두 보기"
+          onPress={() => router.push("/anniversaries")}
+        />
       </Card>
     ),
     question: data.questions[0] && (

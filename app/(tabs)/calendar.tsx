@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Image, Pressable, Text, View } from "react-native";
+import {
+  Alert,
+  Image,
+  Platform,
+  Pressable,
+  Share,
+  Text,
+  View,
+} from "react-native";
+import { File, Paths } from "expo-file-system";
 import { router, useLocalSearchParams } from "expo-router";
 import {
   asDate,
@@ -10,6 +19,7 @@ import {
   type DateLog,
   type Letter,
   type Photo,
+  type Space,
 } from "../../src/data";
 import {
   Button,
@@ -28,6 +38,36 @@ import {
 } from "../../src/ui";
 import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
+
+// shortcut: photos go out as captions and dates only; add image files when backups need them.
+function exportRecords(data: Space) {
+  const { title, since, letters, questions, dates, reviews, expressions } =
+    data;
+  const text = JSON.stringify(
+    {
+      exportedAt: new Date().toISOString(),
+      title,
+      since,
+      letters,
+      questions,
+      dates,
+      reviews,
+      expressions,
+      wishes: data.wishes,
+      marks: data.marks,
+      photos: data.photos,
+    },
+    (key, value) =>
+      key === "author" && typeof value === "string"
+        ? memberName(data, value)
+        : value,
+    2,
+  );
+  if (Platform.OS !== "ios") return Share.share({ message: text });
+  const file = new File(Paths.cache, `BeHappy-${data.today}.json`);
+  file.write(text);
+  return Share.share({ url: file.uri });
+}
 import { QuestionCard } from "../../src/question";
 function Review({ item, close }: { item: DateLog; close: () => void }) {
   const { data, write } = useRoom(),
@@ -309,6 +349,15 @@ export default function Calendar() {
       {letter && <OpenLetter letter={letter} close={() => setLetter(null)} />}
       {log && <Review item={log} close={() => setLog(null)} />}
       {upload && <Upload close={() => setUpload(false)} />}
+      <Button
+        secondary
+        title="우리 기록 내보내기"
+        onPress={() =>
+          void exportRecords(data!).catch((e: Error) =>
+            Alert.alert("내보내지 못했어요", e.message),
+          )
+        }
+      />
     </Screen>
   );
 }

@@ -400,3 +400,21 @@ test("streak counts consecutive days both partners answered, keeping yesterday's
   move("2026-11-23T03:00:00Z");
   assert.equal(state(a).streak, 0);
 });
+test("miss-you nudge pushes the partner, shows only the partner's latest one and waits 30 seconds between sends", (t) => {
+  const sent = [];
+  let now = new Date("2026-11-20T03:00:00Z");
+  const service = createService(":memory:", () => now, (m) => sent.push(...m));
+  t.after(() => service.close());
+  const r = service.handle;
+  const a = r("POST", "/rooms", null, create).token;
+  const b = r("POST", "/join", null, { invite: r("GET", "/state", a).invite, name: "이든" }).token;
+  r("PUT", "/push-token", a, { token: "ExpoPushToken[a]" });
+  r("POST", "/nudge", b, {});
+  assert.throws(() => r("POST", "/nudge", b, {}), (e) => e.status === 429);
+  assert.deepEqual(sent.map((m) => m.title), ["이든님이 보고 싶대요"]);
+  assert.equal(r("GET", "/state", a).nudge, "2026-11-20T03:00:00.000Z");
+  assert.equal(r("GET", "/state", b).nudge, null);
+  now = new Date("2026-11-20T03:00:31Z");
+  r("POST", "/nudge", b, {});
+  assert.equal(r("GET", "/state", a).nudge, "2026-11-20T03:00:31.000Z");
+});

@@ -90,6 +90,7 @@ export type Space = {
   upcoming: { id: string | null; title: string; date: string; days: number }[];
   questions: Question[];
   streak: number;
+  nudge: string | null;
   me: string;
   title: string;
   today: string;
@@ -238,6 +239,7 @@ export function Provider({ children }: { children: React.ReactNode }) {
           wishes: state.wishes ?? [],
           marks: state.marks ?? [],
           streak: state.streak ?? 0,
+          nudge: state.nudge ?? null,
           upcoming: state.upcoming ?? [],
         });
         setError("");

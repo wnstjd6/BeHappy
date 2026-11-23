@@ -151,6 +151,7 @@ export function createService(
     CREATE TABLE IF NOT EXISTS wishes (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS expressions (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, term TEXT NOT NULL, meaning TEXT NOT NULL, origin TEXT NOT NULL, example TEXT NOT NULL, day TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS marks (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, yearly INTEGER NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
+    CREATE TABLE IF NOT EXISTS nudges (room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS expressions_room ON expressions(room);
     CREATE INDEX IF NOT EXISTS photo_room_day ON photos(room,day);
   `);
@@ -448,6 +449,12 @@ export function createService(
       return {
         questions,
         streak,
+        nudge:
+          get(
+            "SELECT at FROM nudges WHERE room=? AND author<>? ORDER BY at DESC LIMIT 1",
+            me.room,
+            me.id,
+          )?.at ?? null,
         mealPreferences: all(
           "SELECT author,avoid FROM meal_preferences WHERE room=? AND day=? ORDER BY author",
           me.room, today,
@@ -537,6 +544,17 @@ export function createService(
         );
         return { ok: true };
       });
+    }
+    if (method === "POST" && path === "/nudge") {
+      const last = get(
+        "SELECT at FROM nudges WHERE author=? ORDER BY at DESC LIMIT 1",
+        me.id,
+      );
+      if (last && now - new Date(last.at) < 30000)
+        fail(429, "방금 마음을 보냈어요. 잠시 후 다시 눌러 주세요.");
+      run("INSERT INTO nudges VALUES(?,?,?)", me.room, me.id, stamp);
+      tell(`${me.name}님이 보고 싶대요`, "꾹 눌러서 마음을 돌려줘 볼까요?", "/");
+      return { ok: true };
     }
     if (method === "POST" && path === "/marks") {
       const day = body.day;

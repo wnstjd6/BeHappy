@@ -178,6 +178,26 @@ export default function Today() {
         />
       </Card>
     ),
+    nudge: (
+      <Card>
+        <H>보고 싶어</H>
+        <Hint>
+          {data.nudge && Date.now() - Date.parse(data.nudge) < 12 * 3600000
+            ? `${other?.name ?? "상대"}님이 ${new Date(
+                data.nudge,
+              ).toLocaleTimeString("ko-KR", {
+                hour: "numeric",
+                minute: "2-digit",
+              })}에 보고 싶다고 했어요.`
+            : "글로 다 못 할 때, 한 번 눌러서 마음만 보내요."}
+        </Hint>
+        <Button
+          title="보고 싶어 보내기"
+          disabled={busy}
+          onPress={() => void run(() => write("/nudge", {}))}
+        />
+      </Card>
+    ),
     question: data.questions[0] && (
       <QuestionCard key={data.questions[0].day} question={data.questions[0]} />
     ),

@@ -25,6 +25,14 @@ function Navigation() {
           }}
         />
         <Stack.Screen
+          name="quiz"
+          options={{
+            headerShown: true,
+            title: "서로 얼마나 알까",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
           name="anniversaries"
           options={{
             headerShown: true,

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+api_pid=
+metro_pid=
+cleanup() {
+  if [[ -n "$api_pid" ]]; then kill "$api_pid" 2>/dev/null || true; fi
+  if [[ -n "$metro_pid" ]]; then kill "$metro_pid" 2>/dev/null || true; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+export EXPO_PUBLIC_API_URL=http://127.0.0.1:4318
+api_ready() {
+  [[ "$(curl --noproxy '*' -fsS --max-time 1 "$EXPO_PUBLIC_API_URL/health" 2>/dev/null)" == "behappy-api" ]]
+}
+if ! api_ready; then
+  if lsof -nP -iTCP:4318 -sTCP:LISTEN >/dev/null; then
+    echo "4318 포트에서 BeHappy API를 확인할 수 없습니다. 실행 중인 프로세스를 확인해 주세요." >&2
+    exit 1
+  fi
+  npm --prefix server run build --silent
+  HOST=127.0.0.1 PORT=4318 node server/dist/main.js &
+  api_pid=$!
+  for ((i=0; i<40; i++)); do
+    if api_ready || ! kill -0 "$api_pid" 2>/dev/null; then break; fi
+    sleep 0.25
+  done
+  api_ready || { echo "BeHappy API(4318)를 시작할 수 없습니다." >&2; exit 1; }
+fi
+
+device_id=$(xcrun simctl list devices available --json | node -e '
+  let input = "";
+  process.stdin.on("data", chunk => input += chunk);
+  process.stdin.on("end", () => {
+    const runtimes = Object.entries(JSON.parse(input).devices)
+      .filter(([runtime]) => runtime.includes(".iOS-"))
+      .sort(([a], [b]) => b.localeCompare(a, undefined, { numeric: true }));
+    const devices = runtimes.flatMap(([, entries]) => entries)
+      .filter(device => device.name === "iPhone 18 Pro" && device.isAvailable);
+    const chosen = devices.find(device => device.state === "Booted") || devices[0];
+    if (!chosen) {
+      console.error("사용 가능한 iPhone 18 Pro 시뮬레이터를 찾지 못했습니다.");
+      process.exit(1);
+    }
+    process.stdout.write(chosen.udid);
+  });')
+# -b also boots a shut-down device and waits until the boot finishes.
+xcrun simctl bootstatus "$device_id" -b
+developer_dir=$(xcode-select -p)
+device_hub="$(dirname "$developer_dir")/Applications/DeviceHub.app"
+open -a "$device_hub" --args -CurrentDeviceUDID "$device_id"
+
+if ! node scripts/metro.mjs --check; then
+  node scripts/metro.mjs &
+  metro_pid=$!
+  for ((i=0; i<120; i++)); do
+    if node scripts/metro.mjs --check; then break; fi
+    if ! kill -0 "$metro_pid" 2>/dev/null; then break; fi
+    sleep 0.5
+  done
+  node scripts/metro.mjs --check || { echo "BeHappy Metro(8431)에 연결할 수 없습니다." >&2; exit 1; }
+fi
+
+installed=$(xcrun simctl get_app_container "$device_id" com.behappy.couple app 2>/dev/null || true)
+if [[ -z "$installed" ]] ||
+   [[ "$(/usr/libexec/PlistBuddy -c 'Print :BeHappyBuildConfiguration' "$installed/Info.plist" 2>/dev/null || true)" != Debug ]] ||
+   [[ "$(/usr/libexec/PlistBuddy -c 'Print :RCTMetroPort' "$installed/Info.plist" 2>/dev/null || true)" != 8431 ]]; then
+  ./node_modules/.bin/expo run:ios --device "$device_id" --port 8431
+fi
+xcrun simctl openurl "$device_id" 'behappy:///'
+if [[ -n "$metro_pid" ]]; then
+  wait "$metro_pid"
+elif [[ -n "$api_pid" ]]; then
+  wait "$api_pid"
+fi

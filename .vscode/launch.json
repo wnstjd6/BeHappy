@@ -1,0 +1,12 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "BeHappy · iPhone 18 Pro",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run simulator",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}

@@ -35,7 +35,8 @@
             "enableSceneSupport": true
           }
         }
-      ]
+      ],
+      "./plugins/with-metro-port"
     ]
   }
 }

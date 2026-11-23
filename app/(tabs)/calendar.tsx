@@ -5,14 +5,17 @@ import {
   Platform,
   Pressable,
   Share,
+  StyleSheet,
   Text,
   View,
 } from "react-native";
 import { File, Paths } from "expo-file-system";
 import { router, useLocalSearchParams } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import {
   asDate,
   dateKey,
+  dayDiff,
   memberName,
   photoSource,
   useRoom,
@@ -33,6 +36,7 @@ import {
   Sheet,
   Title,
   color,
+  radius,
   styles,
   useSubmit,
 } from "../../src/ui";
@@ -166,6 +170,7 @@ export default function Calendar() {
     ...data!.dates.map((d) => d.day),
     ...data!.questions.filter((q) => q.count > 0).map((q) => q.day),
   ]);
+  const events = new Map(data!.upcoming.map((e) => [e.date, e.title]));
   const shift = (n: number) => {
     const day = dateKey(
       new Date(start.getFullYear(), start.getMonth() + n, 1, 12),
@@ -175,134 +180,125 @@ export default function Calendar() {
   };
   return (
     <Screen>
+      <Title>우리 캘린더</Title>
       <View style={styles.row}>
-        <View style={{ flex: 1 }}>
-          <Title>커플 캘린더</Title>
-        </View>
-        <Button
-          secondary
-          title="우리 사전"
-          onPress={() => router.push("/dictionary")}
-        />
-      </View>
-      <View style={styles.row}>
-        <Button secondary title="‹ 이전" onPress={() => shift(-1)} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="이전 달"
+          hitSlop={8}
+          onPress={() => shift(-1)}
+          style={cal.arrow}
+        >
+          <SymbolView
+            name={{ ios: "chevron.left", android: "chevron_left" }}
+            size={18}
+            tintColor={color.ink}
+          />
+        </Pressable>
         <H>
           {start.getFullYear()}년 {start.getMonth() + 1}월
         </H>
-        <Button secondary title="다음 ›" onPress={() => shift(1)} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="다음 달"
+          hitSlop={8}
+          onPress={() => shift(1)}
+          style={cal.arrow}
+        >
+          <SymbolView
+            name={{ ios: "chevron.right", android: "chevron_right" }}
+            size={18}
+            tintColor={color.ink}
+          />
+        </Pressable>
       </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+      <View style={cal.month}>
         {["일", "월", "화", "수", "목", "금", "토"].map((w) => (
-          <Text
-            key={w}
-            style={{
-              width: "14.2857%",
-              textAlign: "center",
-              color: color.muted,
-              paddingBottom: 8,
-            }}
-          >
+          <Text key={w} style={cal.weekday}>
             {w}
           </Text>
         ))}
         {days.map((d, i) => {
-          if (!d) return <View key={i} style={{ width: "14.2857%" }} />;
+          if (!d) return <View key={i} style={cal.cell} />;
           const dayPhotos = photos.get(d) || [],
             covers = data!.members
               .map((m) => dayPhotos.find((photo) => photo.author === m.id))
               .filter((photo): photo is Photo => !!photo),
-            chosen = selected === d;
+            chosen = selected === d,
+            today = d === data!.today;
           return (
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ selected: chosen }}
-              accessibilityLabel={d + " 사진 " + dayPhotos.length + "장"}
+              accessibilityLabel={
+                d +
+                (events.has(d) ? " " + events.get(d) : "") +
+                " 사진 " +
+                dayPhotos.length +
+                "장"
+              }
               key={i}
               onPress={() => setSelected(d)}
-              style={{
-                width: "14.2857%",
-                minHeight: 53,
-                alignItems: "center",
-                padding: 2,
-              }}
+              style={cal.cell}
             >
               <View
-                style={{
-                  width: "100%",
-                  height: 49,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: color.paper,
-                  borderRadius: 10,
-                  borderColor: chosen ? color.green : "transparent",
-                  borderWidth: 1,
-                  overflow: "hidden",
-                }}
+                style={[cal.number, today && cal.today, chosen && cal.chosen]}
               >
-                {covers.length > 0 && (
-                  <View
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      flexDirection: "row",
-                    }}
-                  >
-                    {covers.map((photo) => (
-                      <Image
-                        key={photo.id}
-                        source={photoSource(photo.id, token)}
-                        style={{ flex: 1, height: "100%" }}
-                      />
-                    ))}
-                  </View>
-                )}
                 <Text
-                  style={{
-                    fontWeight: d === data!.today ? "800" : "500",
-                    color: covers.length ? "white" : color.ink,
-                    backgroundColor: covers.length
-                      ? "#26362BA8"
-                      : "transparent",
-                    borderRadius: 6,
-                    paddingHorizontal: 4,
-                  }}
+                  style={[cal.numberText, chosen && { color: color.paper }]}
                 >
                   {Number(d.slice(-2))}
                 </Text>
-                {marked.has(d) && (
-                  <View
-                    style={{
-                      width: 5,
-                      height: 5,
-                      borderRadius: 3,
-                      backgroundColor: covers.length ? "white" : color.green,
-                      position: "absolute",
-                      bottom: 3,
-                    }}
-                  />
+                {events.has(d) && (
+                  <View style={cal.heart}>
+                    <SymbolView
+                      name={{ ios: "heart.fill", android: "favorite" }}
+                      size={10}
+                      tintColor={color.green}
+                    />
+                  </View>
                 )}
+              </View>
+              <View style={cal.peas}>
+                {covers.map((photo, n) => (
+                  <Image
+                    key={photo.id}
+                    source={photoSource(photo.id, token)}
+                    style={[cal.pea, n > 0 && { marginLeft: -7 }]}
+                  />
+                ))}
+                {!covers.length && marked.has(d) && <View style={cal.dot} />}
               </View>
             </Pressable>
           );
         })}
       </View>
       <View style={styles.row}>
-        <H>
-          {asDate(selected).toLocaleDateString("ko-KR", {
-            month: "long",
-            day: "numeric",
-          })}
-          의 기록
-        </H>
-        <Button
-          secondary
-          title="오늘"
-          onPress={() => {
-            setSelected(data!.today);
-            setMonth(data!.today.slice(0, 7));
-          }}
-        />
+        <View style={{ flex: 1, gap: 2 }}>
+          <H>
+            {asDate(selected).toLocaleDateString("ko-KR", {
+              month: "long",
+              day: "numeric",
+              weekday: "long",
+            })}
+          </H>
+          {selected >= data!.since && (
+            <Text style={styles.text}>
+              {events.get(selected) ??
+                "만난 지 " + (dayDiff(selected, data!.since) + 1) + "일째"}
+            </Text>
+          )}
+        </View>
+        {selected !== data!.today && (
+          <Button
+            secondary
+            title="오늘로"
+            onPress={() => {
+              setSelected(data!.today);
+              setMonth(data!.today.slice(0, 7));
+            }}
+          />
+        )}
       </View>
       {(photos.get(selected) || []).length ? (
         <Gallery photos={photos.get(selected)!} open={setPic} />
@@ -351,6 +347,11 @@ export default function Calendar() {
       {upload && <Upload close={() => setUpload(false)} />}
       <Button
         secondary
+        title="우리 사전 열기"
+        onPress={() => router.push("/dictionary")}
+      />
+      <Button
+        secondary
         title="우리 기록 내보내기"
         onPress={() =>
           void exportRecords(data!).catch((e: Error) =>
@@ -361,3 +362,55 @@ export default function Calendar() {
     </Screen>
   );
 }
+
+const cal = StyleSheet.create({
+  arrow: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.paper,
+  },
+  month: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    backgroundColor: color.paper,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: color.line,
+    paddingVertical: 10,
+  },
+  weekday: {
+    width: "14.2857%",
+    textAlign: "center",
+    color: color.muted,
+    fontSize: 14,
+    paddingBottom: 6,
+  },
+  cell: { width: "14.2857%", height: 70, alignItems: "center", gap: 4 },
+  number: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
+    borderColor: "transparent",
+  },
+  today: { borderColor: color.green },
+  chosen: { backgroundColor: color.green, borderColor: color.green },
+  numberText: { fontSize: 16, color: color.ink, fontWeight: "600" },
+  heart: { position: "absolute", top: -3, right: -5 },
+  peas: { flexDirection: "row", height: 24, alignItems: "center" },
+  pea: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: color.paper,
+  },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: color.green },
+});

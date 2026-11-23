@@ -35,7 +35,12 @@ import { HomeEditor } from "../../src/home-editor";
 import { themes, type HomeBlock } from "../../src/home-settings";
 import { Conversation } from "../../src/conversation";
 import { OpenLetter } from "../../src/open-letter";
-import { WeekBlock, WishesBlock, PlacesBlock } from "../../src/home-records";
+import {
+  WeekBlock,
+  WishesBlock,
+  PlacesBlock,
+  FoodsBlock,
+} from "../../src/home-records";
 import { SymbolView } from "expo-symbols";
 
 export default function Today() {
@@ -206,6 +211,7 @@ export default function Today() {
       />
     ),
     places: <PlacesBlock data={data} />,
+    foods: <FoodsBlock data={data} />,
     wishes: <WishesBlock data={data} />,
     quiz: (
       <Card>

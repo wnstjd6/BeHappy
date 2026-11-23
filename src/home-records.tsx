@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
@@ -24,6 +24,7 @@ import {
   radius,
   Stars,
 } from "./ui";
+import { AttachPhoto, AttachedPhoto } from "./attach-photo";
 
 function openDay(day: string) {
   router.navigate({ pathname: "/calendar", params: { day } });
@@ -101,6 +102,12 @@ export function ReviewLine({ data, review }: { data: Space; review: Review }) {
         </Text>
       </View>
       {!!review.note && <Text style={styles.text}>{review.note}</Text>}
+      {review.photo && (
+        <AttachedPhoto
+          id={review.photo}
+          label={memberName(data, review.author) + "의 평가 사진"}
+        />
+      )}
     </View>
   );
 }
@@ -114,7 +121,7 @@ export function PlacesBlock({ data }: { data: Space }) {
   return (
     <>
       <Card>
-        <H>맛집 기록장</H>
+        <H>데이트 장소 평가</H>
         {latest ? (
           <>
             <Text style={styles.bold}>{latest.first}</Text>
@@ -128,18 +135,16 @@ export function PlacesBlock({ data }: { data: Space }) {
             )}
           </>
         ) : (
-          <Hint>
-            다녀온 데이트에 한 줄 평을 남기면 둘의 맛집 기록이 모여요.
-          </Hint>
+          <Hint>다녀온 데이트에 별점과 한 줄 평을 남기면 여기 모여요.</Hint>
         )}
         <Button
           secondary
-          title="우리 장소와 평가 보기"
+          title="평가 모두 보기"
           onPress={() => setOpen(true)}
         />
       </Card>
       {open && (
-        <Sheet title="맛집 기록장" onClose={() => setOpen(false)}>
+        <Sheet title="데이트 장소 평가" onClose={() => setOpen(false)}>
           {!data.dates.length && (
             <>
               <Hint>
@@ -171,6 +176,131 @@ export function PlacesBlock({ data }: { data: Space }) {
                   openDay(d.day);
                 }}
               />
+            </Card>
+          ))}
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+export function FoodsBlock({ data }: { data: Space }) {
+  const { write } = useRoom(),
+    { busy, run } = useSubmit();
+  const [open, setOpen] = useState(false),
+    [name, setName] = useState(""),
+    [note, setNote] = useState(""),
+    [stars, setStars] = useState(0),
+    [day, setDay] = useState(data.today),
+    [photo, setPhoto] = useState<string | null>(null),
+    [request, setRequest] = useState(keyForWrite);
+  const latest = data.foods[0];
+  function remove(id: string, title: string) {
+    Alert.alert(title + " 기록을 지울까요?", undefined, [
+      { text: "취소", style: "cancel" },
+      {
+        text: "삭제",
+        style: "destructive",
+        onPress: () => void run(() => write("/foods/" + id, {}, "DELETE")),
+      },
+    ]);
+  }
+  return (
+    <>
+      <Card>
+        <H>맛집 기록장</H>
+        {latest ? (
+          <View style={[styles.row, { justifyContent: "flex-start" }]}>
+            <Text style={styles.bold}>{latest.name}</Text>
+            <Stars value={latest.stars} size={14} />
+          </View>
+        ) : (
+          <Hint>둘이 먹은 집을 별점과 한 줄 평으로 남겨 보세요.</Hint>
+        )}
+        <Button
+          secondary
+          title="맛집 기록장 열기"
+          onPress={() => setOpen(true)}
+        />
+      </Card>
+      {open && (
+        <Sheet title="맛집 기록장" onClose={() => !busy && setOpen(false)}>
+          <Entry
+            accessibilityLabel="가게 이름"
+            placeholder="예: 을지로 노가리집"
+            maxLength={40}
+            value={name}
+            onChangeText={setName}
+            editable={!busy}
+          />
+          <Stars value={stars} onChange={setStars} size={28} />
+          <Entry
+            accessibilityLabel="한 줄 평"
+            placeholder="한 줄 평 (선택)"
+            maxLength={100}
+            value={note}
+            onChangeText={setNote}
+            editable={!busy}
+          />
+          <Entry
+            accessibilityLabel="다녀온 날짜"
+            placeholder={data.today}
+            keyboardType="numbers-and-punctuation"
+            maxLength={10}
+            value={day}
+            onChangeText={setDay}
+            editable={!busy}
+          />
+          <AttachPhoto kind="food" value={photo} onChange={setPhoto} />
+          <Button
+            title="맛집 저장"
+            disabled={
+              busy || !name.trim() || !stars || !/^\d{4}-\d{2}-\d{2}$/.test(day)
+            }
+            onPress={() =>
+              void run(async () => {
+                await write("/foods", {
+                  name,
+                  note,
+                  stars,
+                  day,
+                  photo,
+                  request,
+                });
+                setName("");
+                setPhoto(null);
+                setNote("");
+                setStars(0);
+                setRequest(keyForWrite());
+              })
+            }
+          />
+          {data.foods.map((f) => (
+            <Card key={f.id}>
+              <View style={styles.row}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.bold}>{f.name}</Text>
+                  <Hint>
+                    {f.day} {memberName(data, f.author)}
+                  </Hint>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={f.name + " 기록 삭제"}
+                  disabled={busy}
+                  onPress={() => remove(f.id, f.name)}
+                  style={{ minHeight: 44, justifyContent: "center" }}
+                >
+                  <Text style={[styles.bold, { color: color.muted }]}>
+                    삭제
+                  </Text>
+                </Pressable>
+              </View>
+              <Stars value={f.stars} size={14} />
+              {!!f.note && <Text style={styles.text}>{f.note}</Text>}
+              {f.photo && (
+                <AttachedPhoto id={f.photo} label={f.name + " 사진"} />
+              )}
             </Card>
           ))}
         </Sheet>

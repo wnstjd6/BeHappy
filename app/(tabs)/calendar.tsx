@@ -32,6 +32,7 @@ import {
 } from "../../src/ui";
 import { searchRecords } from "../../src/search";
 import { EditDate } from "../../src/edit-date";
+import { AttachPhoto } from "../../src/attach-photo";
 import { AddMark } from "../../src/add-mark";
 import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
@@ -47,7 +48,8 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
       existing ? !!existing.again : null,
     ),
     [note, setNote] = useState(existing?.note || ""),
-    [stars, setStars] = useState(existing?.stars ?? 0);
+    [stars, setStars] = useState(existing?.stars ?? 0),
+    [photo, setPhoto] = useState(existing?.photo ?? null);
   return (
     <Sheet
       title="데이트 한 줄 평"
@@ -74,11 +76,12 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
       <Entry
         multiline
         placeholder="기억하고 싶은 점"
-        accessibilityLabel="맛집 한 줄 평"
+        accessibilityLabel="한 줄 평"
         value={note}
         onChangeText={setNote}
         maxLength={400}
       />
+      <AttachPhoto kind="review" value={photo} onChange={setPhoto} />
       <Button
         title="내 평가 저장"
         disabled={busy || again === null || !stars}
@@ -86,7 +89,7 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
           void run(async () => {
             await write(
               "/dates/" + item.id + "/review",
-              { again, note, stars },
+              { again, note, stars, photo },
               "PUT",
             );
             close();

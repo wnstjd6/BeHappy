@@ -206,6 +206,17 @@ class CoupleController {
     return this.store.handle(req, "/marks/" + id);
   }
 
+  @Post("foods")
+  @HttpCode(200)
+  addFood(@Req() req: Request) {
+    return this.store.handle(req, "/foods");
+  }
+
+  @Delete("foods/:id")
+  removeFood(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/foods/" + id);
+  }
+
   @Post("wishes")
   @HttpCode(200)
   addWish(@Req() req: Request) {

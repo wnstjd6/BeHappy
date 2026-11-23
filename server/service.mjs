@@ -194,6 +194,7 @@ export function createService(
   addColumn("rooms", "notified", "TEXT");
   addColumn("members", "push", "TEXT");
   addColumn("dates", "area", "TEXT NOT NULL DEFAULT ''");
+  addColumn("reviews", "stars", "INTEGER NOT NULL DEFAULT 0");
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -1012,12 +1013,16 @@ export function createService(
         fail(404, "기록을 찾지 못했어요.");
       if (typeof body.again !== "boolean")
         fail(400, "다시 가고 싶은지 선택해 주세요.");
+      const stars = body.stars ?? 0;
+      if (!Number.isInteger(stars) || stars < 0 || stars > 5)
+        fail(400, "별점은 1점에서 5점까지 줄 수 있어요.");
       run(
-        "INSERT INTO reviews VALUES(?,?,?,?) ON CONFLICT(dateId,author) DO UPDATE SET again=excluded.again,note=excluded.note",
+        "INSERT INTO reviews(dateId,author,again,note,stars) VALUES(?,?,?,?,?) ON CONFLICT(dateId,author) DO UPDATE SET again=excluded.again,note=excluded.note,stars=excluded.stars",
         parts[2],
         me.id,
         Number(body.again),
         clean(body.note, 400, false),
+        stars,
       );
       return { ok: true };
     }

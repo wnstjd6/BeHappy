@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import { keyForWrite, useRoom } from "../../src/data";
 import { Conversation } from "../../src/conversation";
 import { MealPicker } from "../../src/meal-picker";
@@ -45,11 +46,6 @@ export default function Dates() {
     <Screen>
       <Title>일단 만나</Title>
       <PlanStatus />
-      <Hint>
-        {fromSaved
-          ? "‘같이 가자’에 담은 장소에서 시작해요."
-          : "가고 싶은 지역을 골라 코스를 넘겨 보세요."}
-      </Hint>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -73,39 +69,55 @@ export default function Dates() {
         ))}
       </ScrollView>
       <Card>
-        <H>오늘의 데이트 코스</H>
-        {!fromSaved && <Hint>{course.area}</Hint>}
-        <Text style={styles.bold}>1　{place}</Text>
-        <Text style={styles.bold}>2　{course.second}</Text>
+        <View style={styles.row}>
+          <H>{fromSaved ? "찜한 곳에서 시작" : course.area + " 코스"}</H>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="다른 코스 보기"
+            onPress={() => setCursor(cursor + 1)}
+            style={chip.icon}
+          >
+            <SymbolView
+              name={{ ios: "shuffle", android: "shuffle" }}
+              size={18}
+              tintColor={color.ink}
+            />
+          </Pressable>
+        </View>
+        {[place, course.second].map((step, n) => (
+          <View key={n} style={chip.step}>
+            <Text style={chip.number}>{n + 1}</Text>
+            <Text style={[styles.text, { flex: 1 }]}>{step}</Text>
+          </View>
+        ))}
         <Button
-          secondary
-          title="다른 코스 보기"
-          onPress={() => setCursor(cursor + 1)}
+          title="이 코스로 오늘 볼래?"
+          disabled={busy}
+          onPress={() =>
+            void run(async () => {
+              await send({
+                area: fromSaved ? "" : course.area,
+                first: place,
+                second: course.second,
+              });
+            })
+          }
         />
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setFirst(place);
+            setSecond(course.second);
+            setRequest(keyForWrite());
+            setEdit(true);
+          }}
+          style={chip.link}
+        >
+          <Text style={[styles.bold, { color: color.green }]}>
+            바로 기록하기
+          </Text>
+        </Pressable>
       </Card>
-      <Button
-        title="이 코스로 오늘 볼래?"
-        disabled={busy}
-        onPress={() =>
-          void run(async () => {
-            await send({
-              area: fromSaved ? "" : course.area,
-              first: place,
-              second: course.second,
-            });
-          })
-        }
-      />
-      <Button
-        secondary
-        title="바로 데이트 기록하기"
-        onPress={() => {
-          setFirst(place);
-          setSecond(course.second);
-          setRequest(keyForWrite());
-          setEdit(true);
-        }}
-      />
       <Card>
         <H>함께 짜는 코스</H>
         {upcoming.length ? (
@@ -202,4 +214,26 @@ const chip = StyleSheet.create({
     backgroundColor: color.paper,
   },
   on: { backgroundColor: color.green, borderColor: color.green },
+  icon: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: color.line,
+  },
+  step: { flexDirection: "row", alignItems: "center", gap: 12 },
+  number: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1.5,
+    borderColor: color.green,
+    color: color.green,
+    fontWeight: "700",
+    textAlign: "center",
+    lineHeight: 23,
+  },
+  link: { minHeight: 44, alignItems: "center", justifyContent: "center" },
 });

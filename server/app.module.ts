@@ -22,6 +22,20 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createService } from "./service.mjs";
 
+// shortcut: ignores Expo push receipts, so dead tokens stay until the app re-registers.
+async function sendPush(messages: object[]) {
+  try {
+    const res = await fetch("https://exp.host/--/api/v2/push/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(messages),
+    });
+    if (!res.ok) console.error("Expo push", res.status, await res.text());
+  } catch (error) {
+    console.error("Expo push", error);
+  }
+}
+
 @Injectable()
 export class CoupleStore implements OnApplicationShutdown {
   private service: ReturnType<typeof createService>;
@@ -32,7 +46,11 @@ export class CoupleStore implements OnApplicationShutdown {
         fileURLToPath(new URL("../../.data/", import.meta.url)),
     );
     mkdirSync(directory, { recursive: true, mode: 0o700 });
-    this.service = createService(resolve(directory, "twocut.sqlite"));
+    this.service = createService(
+      resolve(directory, "twocut.sqlite"),
+      undefined,
+      (messages) => void sendPush(messages),
+    );
   }
 
   handle(request: Request, path: string) {
@@ -96,6 +114,11 @@ class CoupleController {
   @Get("state")
   state(@Req() req: Request) {
     return this.store.handle(req, "/state");
+  }
+
+  @Put("push-token")
+  pushToken(@Req() req: Request) {
+    return this.store.handle(req, "/push-token");
   }
 
   @Put("room/title")

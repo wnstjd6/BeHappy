@@ -10,6 +10,29 @@ import { AppState, Platform } from "react-native";
 import Constants from "expo-constants";
 import { defaultHome, type HomeLayout } from "./home-settings";
 import * as SecureStore from "expo-secure-store";
+import * as Notifications from "expo-notifications";
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+  }),
+});
+// Simulators and builds without an EAS project id cannot get a push token.
+async function pushToken() {
+  const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+  if (!projectId) return null;
+  if (Platform.OS === "android")
+    await Notifications.setNotificationChannelAsync("default", {
+      name: "BeHappy",
+      importance: Notifications.AndroidImportance.HIGH,
+    });
+  const { status } = await Notifications.requestPermissionsAsync();
+  if (status !== "granted") return null;
+  return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+}
 
 export type Photo = {
   id: string;
@@ -221,6 +244,14 @@ export function Provider({ children }: { children: React.ReactNode }) {
         setError((e as Error).message);
       }
     }
+  }, [token]);
+  useEffect(() => {
+    if (!token) return;
+    pushToken()
+      .then(
+        (push) => push && request("/push-token", token, "PUT", { token: push }),
+      )
+      .catch(() => undefined);
   }, [token]);
   useEffect(() => {
     if (!token) return;

@@ -1,9 +1,17 @@
-import { Stack } from "expo-router";
+import { useEffect } from "react";
+import { Stack, router } from "expo-router";
+import * as Notifications from "expo-notifications";
 import { Provider, useRoom } from "../src/data";
 import { SpaceIconProvider } from "../src/space-icon";
 
 function Navigation() {
   const { data } = useRoom();
+  const opened = Notifications.useLastNotificationResponse();
+  const connected = Boolean(data);
+  useEffect(() => {
+    const path = opened?.notification.request.content.data?.path;
+    if (connected && typeof path === "string") router.navigate(path as any);
+  }, [opened, connected]);
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Protected guard={Boolean(data)}>

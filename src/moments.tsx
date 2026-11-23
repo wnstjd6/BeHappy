@@ -1,0 +1,372 @@
+import React, { useState } from "react";
+import {
+  Alert,
+  Image,
+  Linking,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
+import * as Picker from "expo-image-picker";
+import {
+  anniversary,
+  keyForWrite,
+  memberName,
+  useRoom,
+  type Photo,
+} from "./data";
+import {
+  Button,
+  Card,
+  Entry,
+  H,
+  Hint,
+  P,
+  Pic,
+  Sheet,
+  color,
+  styles,
+  useSubmit,
+} from "./ui";
+
+const batchLimit = 8;
+type PendingPhoto = {
+  request: string;
+  uri: string;
+  image: string;
+  caption: string;
+  place: string;
+};
+
+export function Upload({ close }: { close: () => void }) {
+  const { write } = useRoom(),
+    { busy, run } = useSubmit();
+  const [photos, setPhotos] = useState<PendingPhoto[]>([]);
+  const [selected, setSelected] = useState("");
+  const [progress, setProgress] = useState("");
+  const current =
+    photos.find((photo) => photo.request === selected) ?? photos[0];
+  const remaining = batchLimit - photos.length;
+  async function choose(camera: boolean) {
+    if (remaining <= 0) return;
+    if (camera) {
+      const granted = await Picker.requestCameraPermissionsAsync();
+      if (!granted.granted) {
+        Alert.alert(
+          "카메라를 사용할 수 없어요.",
+          "설정에서 카메라 접근을 허용하거나 앨범에서 골라 주세요.",
+          [
+            { text: "닫기" },
+            { text: "설정 열기", onPress: () => void Linking.openSettings() },
+          ],
+        );
+        return;
+      }
+    }
+    const options: Picker.ImagePickerOptions = {
+      mediaTypes: ["images"],
+      base64: true,
+      quality: 0.65,
+    };
+    const result = camera
+      ? await Picker.launchCameraAsync(options)
+      : await Picker.launchImageLibraryAsync({
+          ...options,
+          allowsMultipleSelection: remaining > 1,
+          selectionLimit: remaining,
+          orderedSelection: remaining > 1,
+        });
+    if (result.canceled) return;
+    const added: PendingPhoto[] = [];
+    for (const asset of result.assets.slice(0, remaining)) {
+      if (
+        asset.base64 &&
+        asset.base64.length <= Math.ceil((8 * 1024 * 1024) / 3) * 4
+      ) {
+        added.push({
+          request: keyForWrite(),
+          uri: asset.uri,
+          image: asset.base64,
+          caption: "",
+          place: "",
+        });
+      }
+    }
+    if (added.length) {
+      setPhotos((old) => [...old, ...added]);
+      setSelected(added[0].request);
+    }
+    if (added.length < result.assets.length)
+      Alert.alert(
+        "일부 사진을 담지 못했어요.",
+        "한 번에 8장까지, 사진 한 장당 8MB까지 담을 수 있어요.",
+      );
+  }
+  function edit(field: "caption" | "place", text: string) {
+    if (current)
+      setPhotos((old) =>
+        old.map((photo) =>
+          photo.request === current.request
+            ? { ...photo, [field]: text }
+            : photo,
+        ),
+      );
+  }
+  async function share() {
+    let sent = 0;
+    try {
+      for (const { request, image, caption, place } of photos) {
+        setProgress(sent + 1 + " / " + photos.length + "장 올리는 중…");
+        await write("/photos", { request, image, caption, place });
+        sent++;
+        setPhotos((old) => old.filter((photo) => photo.request !== request));
+      }
+    } catch (error) {
+      const detail =
+        error instanceof Error ? error.message : "연결을 확인해 주세요.";
+      throw new Error(
+        (sent ? sent + "장은 공유했어요. 남은 사진을 다시 올려 주세요. " : "") +
+          detail,
+      );
+    } finally {
+      setProgress("");
+    }
+    close();
+  }
+  return (
+    <Sheet
+      title="일상 사진 올리기"
+      onClose={() => {
+        if (!busy) close();
+      }}
+    >
+      <Hint>한 번에 8장까지 골라요. 하루에 여러 번 올릴 수 있어요.</Hint>
+      <Button
+        secondary
+        title="앨범에서 고르기"
+        disabled={busy || !remaining}
+        onPress={() => void run(() => choose(false))}
+      />
+      <Button
+        secondary
+        title="카메라로 찍기"
+        disabled={busy || !remaining}
+        onPress={() => void run(() => choose(true))}
+      />
+      {current && (
+        <>
+          {photos.length > 1 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8 }}
+            >
+              {photos.map((photo, i) => (
+                <Pressable
+                  key={photo.request}
+                  accessibilityRole="button"
+                  accessibilityLabel={i + 1 + "번째 사진 선택"}
+                  accessibilityState={{
+                    selected: photo.request === current.request,
+                  }}
+                  disabled={busy}
+                  onPress={() => setSelected(photo.request)}
+                  style={{
+                    padding: 2,
+                    borderRadius: 14,
+                    borderWidth: 2,
+                    borderColor:
+                      photo.request === current.request
+                        ? color.green
+                        : "transparent",
+                  }}
+                >
+                  <Image
+                    source={{ uri: photo.uri }}
+                    style={{ width: 54, height: 54, borderRadius: 10 }}
+                  />
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
+          <Image
+            source={{ uri: current.uri }}
+            accessibilityLabel="선택한 사진 미리보기"
+            resizeMode="cover"
+            style={{ width: "100%", aspectRatio: 1.6, borderRadius: 18 }}
+          />
+          <View style={styles.row}>
+            <Hint>
+              {photos.indexOf(current) + 1} / {photos.length}번째 사진
+            </Hint>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="이 사진 빼기"
+              disabled={busy}
+              onPress={() =>
+                setPhotos((old) =>
+                  old.filter((photo) => photo.request !== current.request),
+                )
+              }
+              style={{
+                minHeight: 44,
+                justifyContent: "center",
+                paddingHorizontal: 6,
+              }}
+            >
+              <Text style={{ color: color.green }}>이 사진 빼기</Text>
+            </Pressable>
+          </View>
+          <Entry
+            placeholder="이 사진에 한마디 (선택)"
+            accessibilityLabel="사진 설명"
+            value={current.caption}
+            editable={!busy}
+            onChangeText={(text) => edit("caption", text)}
+            maxLength={200}
+          />
+          <Entry
+            placeholder="어디에서 찍었나요? (선택)"
+            accessibilityLabel="장소"
+            value={current.place}
+            editable={!busy}
+            onChangeText={(text) => edit("place", text)}
+            maxLength={80}
+          />
+        </>
+      )}
+      <Hint>두 사람의 홈에 공유하고, 올린 날짜의 캘린더에 모아 둬요.</Hint>
+      <Button
+        title={
+          progress ||
+          (photos.length
+            ? "사진 " + photos.length + "장 공유하기"
+            : "사진 공유하기")
+        }
+        disabled={busy || !photos.length}
+        onPress={() => void run(share)}
+      />
+    </Sheet>
+  );
+}
+export function Compose({
+  photo,
+  scheduled = false,
+  close,
+}: {
+  photo?: Photo;
+  scheduled?: boolean;
+  close: () => void;
+}) {
+  const { data, write } = useRoom(),
+    { busy, run } = useSubmit(),
+    [request] = useState(keyForWrite);
+  const [body, setBody] = useState(""),
+    [day, setDay] = useState(
+      scheduled ? anniversary(data!.since, data!.today).date : data!.today,
+    );
+  return (
+    <Sheet
+      title={scheduled ? "기념일 편지" : "오늘 끝에, 너에게"}
+      onClose={() => {
+        if (!busy) close();
+      }}
+    >
+      {photo && (
+        <>
+          <Pic photo={photo} style={{ width: "100%", aspectRatio: 2 }} />
+          <Hint>{photo.caption || "이 사진의 뒷면에 편지를 남겨요."}</Hint>
+        </>
+      )}
+      {scheduled && (
+        <>
+          <H>봉투를 열어볼 날</H>
+          <Entry
+            value={day}
+            onChangeText={setDay}
+            accessibilityLabel="공개 날짜"
+            placeholder="YYYY-MM-DD"
+            maxLength={10}
+          />
+        </>
+      )}
+      <Entry
+        multiline
+        style={{ minHeight: 210 }}
+        accessibilityLabel="편지 본문"
+        placeholder="오늘 마음에 남은 장면부터 써 보세요."
+        value={body}
+        onChangeText={setBody}
+        maxLength={6000}
+      />
+      <Hint>
+        {scheduled
+          ? "받는 사람은 지정한 날짜부터 읽을 수 있어요."
+          : "오늘 건넨 편지는 두 사람의 캘린더에도 남아요."}
+      </Hint>
+      <Button
+        title={scheduled ? "봉투에 담기" : "편지 보내기"}
+        disabled={busy || !body.trim()}
+        onPress={() =>
+          void run(async () => {
+            await write("/letters", {
+              request,
+              body,
+              opensOn: scheduled ? day : undefined,
+              photo: photo?.id,
+            });
+            close();
+          })
+        }
+      />
+    </Sheet>
+  );
+}
+export function PhotoDetail({
+  photo,
+  close,
+}: {
+  photo: Photo;
+  close: () => void;
+}) {
+  const { data, write } = useRoom(),
+    { busy, run } = useSubmit(),
+    [compose, setCompose] = useState(false);
+  const latest = data!.photos.find((p) => p.id === photo.id) || photo;
+  if (compose)
+    return <Compose photo={latest} close={() => setCompose(false)} />;
+  return (
+    <Sheet title="오늘의 사진" onClose={close}>
+      <Pic photo={latest} />
+      <Text style={styles.bold}>
+        {memberName(data!, latest.author)} · {latest.day}
+      </Text>
+      {!!latest.caption && <P>{latest.caption}</P>}
+      {!!latest.place && <Hint>{latest.place}</Hint>}
+      <Button title="사진 뒷면에 편지 쓰기" onPress={() => setCompose(true)} />
+      <Button
+        secondary
+        disabled={busy}
+        title={latest.saved ? "같이 갈 곳에서 빼기" : "같이 가자 · 후보에 담기"}
+        onPress={() =>
+          void run(async () => {
+            await write(
+              "/photos/" + latest.id + "/saved",
+              { saved: !latest.saved },
+              "PUT",
+            );
+          })
+        }
+      />
+      {data!.letters
+        .filter((l) => l.photo === latest.id)
+        .map((l) => (
+          <Card key={l.id}>
+            <Hint>{memberName(data!, l.author)}의 편지</Hint>
+            <P>{l.body ?? l.opensOn + "에 열리는 봉투예요."}</P>
+          </Card>
+        ))}
+    </Sheet>
+  );
+}

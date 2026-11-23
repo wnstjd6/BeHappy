@@ -178,6 +178,26 @@ export default function Today() {
         />
       </Card>
     ),
+    nudge: (
+      <Card>
+        <H>보고 싶어</H>
+        <Hint>
+          {data.nudge && Date.now() - Date.parse(data.nudge) < 12 * 3600000
+            ? `${other?.name ?? "상대"}님이 ${new Date(
+                data.nudge,
+              ).toLocaleTimeString("ko-KR", {
+                hour: "numeric",
+                minute: "2-digit",
+              })}에 보고 싶다고 했어요.`
+            : "글로 다 못 할 때, 한 번 눌러서 마음만 보내요."}
+        </Hint>
+        <Button
+          title="보고 싶어 보내기"
+          disabled={busy}
+          onPress={() => void run(() => write("/nudge", {}))}
+        />
+      </Card>
+    ),
     question: data.questions[0] && (
       <QuestionCard key={data.questions[0].day} question={data.questions[0]} />
     ),
@@ -204,6 +224,21 @@ export default function Today() {
     ),
     places: <PlacesBlock data={data} />,
     wishes: <WishesBlock data={data} />,
+    quiz: (
+      <Card>
+        <H>서로 얼마나 알까</H>
+        <Hint>
+          {data.quiz.some((q) => q.waiting)
+            ? `${other?.name ?? "상대"}님이 먼저 답한 문항이 있어요.`
+            : "취향과 마음을 서로 얼마나 아는지 맞혀 봐요."}
+        </Hint>
+        <Button
+          secondary
+          title="퀴즈 열기"
+          onPress={() => router.push("/quiz")}
+        />
+      </Card>
+    ),
     dictionary: (
       <Card green>
         <H>우리 사전</H>

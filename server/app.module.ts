@@ -135,6 +135,17 @@ class CoupleController {
     return this.store.handle(req, "/room/home");
   }
 
+  @Put("quiz")
+  quiz(@Req() req: Request) {
+    return this.store.handle(req, "/quiz");
+  }
+
+  @Post("nudge")
+  @HttpCode(200)
+  nudge(@Req() req: Request) {
+    return this.store.handle(req, "/nudge");
+  }
+
   @Post("marks")
   @HttpCode(200)
   addMark(@Req() req: Request) {

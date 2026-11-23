@@ -33,6 +33,11 @@ export function QuestionCard({ question }: { question: Question }) {
             ? "내 답을 남겼어요. 두 사람 모두 답하면 함께 열려요."
             : "두 사람이 각각 답을 남기면 서로의 답을 볼 수 있어요."}
       </Hint>
+      {current && data!.streak > 0 && (
+        <Text style={styles.bold}>
+          함께 답한 지 {data!.streak}일째 이어지고 있어요
+        </Text>
+      )}
       <Button
         secondary
         title={

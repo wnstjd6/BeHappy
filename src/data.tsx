@@ -65,6 +65,15 @@ export type Question = {
   count: number;
   answers: { author: string; body: string }[];
 };
+type QuizPick = { self: number; guess: number };
+export type QuizItem = {
+  item: number;
+  prompt: string;
+  options: string[];
+  mine: QuizPick | null;
+  partner: QuizPick | null;
+  waiting: boolean;
+};
 export type Expression = {
   id: string;
   author: string;
@@ -89,6 +98,9 @@ export type Space = {
   }[];
   upcoming: { id: string | null; title: string; date: string; days: number }[];
   questions: Question[];
+  streak: number;
+  nudge: string | null;
+  quiz: QuizItem[];
   me: string;
   title: string;
   today: string;
@@ -236,6 +248,9 @@ export function Provider({ children }: { children: React.ReactNode }) {
           expressions: state.expressions ?? [],
           wishes: state.wishes ?? [],
           marks: state.marks ?? [],
+          streak: state.streak ?? 0,
+          nudge: state.nudge ?? null,
+          quiz: state.quiz ?? [],
           upcoming: state.upcoming ?? [],
         });
         setError("");

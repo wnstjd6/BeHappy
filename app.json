@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "BeHappy",
+    "slug": "behappy",
+    "scheme": "behappy",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.behappy.couple",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "같은 Wi-Fi의 BeHappy 서버에 연결해 사진과 편지를 공유합니다.",
+        "RCTMetroPort": "8431",
+        "BeHappyBuildConfiguration": "$(CONFIGURATION)"
+      }
+    },
+    "android": {
+      "package": "com.behappy.couple"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "두 사람이 함께 볼 사진을 선택합니다.",
+          "cameraPermission": "두 사람이 함께 볼 오늘의 사진을 촬영합니다.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "enableSceneSupport": true
+          }
+        }
+      ]
+    ]
+  }
+}

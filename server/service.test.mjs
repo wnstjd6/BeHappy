@@ -35,7 +35,10 @@ test("both partners' meal exclusions apply for one room-local day and can be cle
   function save(token, avoid) {
     return r("PUT", "/meal-preference", token, { day, avoid });
   }
-  assert.throws(() => save(null, "면"), (e) => e.status === 401);
+  assert.throws(
+    () => save(null, "면"),
+    (e) => e.status === 401,
+  );
   save(a, "매운 거랑 돈까스");
   save(b, "면 요리, 해물");
   save(b, "면 요리, 해물");
@@ -46,23 +49,46 @@ test("both partners' meal exclusions apply for one room-local day and can be cle
   const { meals, unrecognized } = recommendMeals(shared.map((p) => p.avoid));
   assert.deepEqual(unrecognized, []);
   assert.ok(meals.length > 0);
-  assert.ok(meals.every((m) => !m.tags.some((tag) => ["매운", "돈가스", "면", "해산물"].includes(tag))));
-  assert.throws(() => save(a, "a".repeat(121)), (e) => e.status === 400);
+  assert.ok(
+    meals.every(
+      (m) =>
+        !m.tags.some((tag) => ["매운", "돈가스", "면", "해산물"].includes(tag)),
+    ),
+  );
+  assert.throws(
+    () => save(a, "a".repeat(121)),
+    (e) => e.status === 400,
+  );
   save(a, "   ");
-  assert.deepEqual(state(b).mealPreferences.map((p) => p.avoid), ["면 요리, 해물"]);
+  assert.deepEqual(
+    state(b).mealPreferences.map((p) => p.avoid),
+    ["면 요리, 해물"],
+  );
   move("2026-11-20T15:01:00Z");
   assert.deepEqual(state(b).mealPreferences, []);
-  assert.throws(() => save(b, "어제 메뉴"), (e) => e.status === 409);
+  assert.throws(
+    () => save(b, "어제 메뉴"),
+    (e) => e.status === 409,
+  );
 });
 test("meal keywords handle aliases, narrower ingredients, unrecognized input and an empty shortlist", () => {
   const all = recommendMeals([""]).meals;
   assert.ok(all.length > 10);
-  const { meals, unrecognized } = recommendMeals(["돼지 고기는 싫어요, 면은 안 땡겨요", "낯선메뉴"]);
+  const { meals, unrecognized } = recommendMeals([
+    "돼지 고기는 싫어요, 면은 안 땡겨요",
+    "낯선메뉴",
+  ]);
   assert.deepEqual(unrecognized, ["낯선메뉴"]);
   assert.ok(meals.some((m) => m.tags.includes("소고기")));
-  assert.ok(meals.every((m) => !m.tags.includes("면") && !m.tags.includes("돼지고기")));
+  assert.ok(
+    meals.every((m) => !m.tags.includes("면") && !m.tags.includes("돼지고기")),
+  );
   assert.deepEqual(recommendMeals(["화면, 회의"]).meals, all);
-  assert.deepEqual(recommendMeals(["한식, 양식, 분식, 일식, 중식, 동남아, 인도식, 멕시코식"]).meals, []);
+  assert.deepEqual(
+    recommendMeals(["한식, 양식, 분식, 일식, 중식, 동남아, 인도식, 멕시코식"])
+      .meals,
+    [],
+  );
 });
 test("two device pairing, common title and single-use invite", (t) => {
   const { a, b, invite, state, r } = fixture(t);
@@ -282,6 +308,91 @@ test("shared home preserves order, detects overlapping edits and accepts a repea
   assert.deepEqual(state(newRoom).home.blocks, home.blocks);
 });
 
+test("food log is separate from date reviews, retry-safe and couple-only", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const day = state(a).today;
+  const input = {
+    name: "을지로 노가리집",
+    note: "맥주가 시원해요",
+    stars: 4,
+    day,
+    request: "food-1",
+  };
+  r("POST", "/foods", a, input);
+  r("POST", "/foods", a, input);
+  assert.equal(state(b).foods.length, 1);
+  assert.equal(state(b).foods[0].stars, 4);
+  assert.equal(state(b).reviews.length, 0);
+  for (const bad of [
+    { stars: 0 },
+    { stars: 6 },
+    { name: "" },
+    { day: "2999-01-01" },
+  ])
+    assert.throws(
+      () => r("POST", "/foods", a, { ...input, ...bad, request: "bad" }),
+      (e) => e.status === 400,
+    );
+  const id = state(a).foods[0].id;
+  const other = r("POST", "/rooms", null, create).token;
+  assert.throws(
+    () => r("DELETE", "/foods/" + id, other),
+    (e) => e.status === 404,
+  );
+  r("DELETE", "/foods/" + id, b);
+  assert.deepEqual(state(a).foods, []);
+});
+
+test("food and review photos are attachments kept out of the daily feed", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const food = r("POST", "/photos", a, {
+    ...shot,
+    kind: "food",
+    request: "fp",
+  }).id;
+  assert.throws(
+    () => r("POST", "/photos", a, { ...shot, kind: "x", request: "bad" }),
+    (e) => e.status === 400,
+  );
+  assert.deepEqual(state(a).photos, []);
+  const day = state(a).today;
+  r("POST", "/foods", a, {
+    name: "노가리집",
+    stars: 5,
+    day,
+    photo: food,
+    request: "f",
+  });
+  assert.equal(state(b).foods[0].photo, food);
+  assert.equal(r("GET", "/photos/" + food, b).mime, "image/jpeg");
+  const { id } = r("POST", "/dates", a, { first: "한강 산책", request: "d" });
+  const review = r("POST", "/photos", b, {
+    ...shot,
+    kind: "review",
+    request: "rp",
+  }).id;
+  assert.throws(
+    () =>
+      r("PUT", "/dates/" + id + "/review", b, {
+        again: true,
+        stars: 4,
+        photo: food,
+      }),
+    (e) => e.status === 404,
+  );
+  r("PUT", "/dates/" + id + "/review", b, {
+    again: true,
+    stars: 4,
+    photo: review,
+  });
+  assert.equal(state(a).reviews[0].photo, review);
+  r("DELETE", "/foods/" + state(a).foods[0].id, a);
+  assert.throws(
+    () => r("GET", "/photos/" + food, a),
+    (e) => e.status === 404,
+  );
+});
+
 test("bucket wishes survive hiding the block, are retry-safe and belong to the couple", (t) => {
   const { a, b, r, state } = fixture(t);
   const input = { title: "별 보러 가기", request: "wish-1" };
@@ -302,22 +413,38 @@ test("bucket wishes survive hiding the block, are retry-safe and belong to the c
 });
 test("partner activity sends one push to the other member's registered device", (t) => {
   const sent = [];
-  const service = createService(":memory:", () => new Date("2026-11-20T03:00:00Z"), (m) => sent.push(...m));
+  const service = createService(
+    ":memory:",
+    () => new Date("2026-11-20T03:00:00Z"),
+    (m) => sent.push(...m),
+  );
   t.after(() => service.close());
   const r = service.handle;
   const a = r("POST", "/rooms", null, create).token;
-  const b = r("POST", "/join", null, { invite: r("GET", "/state", a).invite, name: "이든" }).token;
+  const b = r("POST", "/join", null, {
+    invite: r("GET", "/state", a).invite,
+    name: "이든",
+  }).token;
   const device = "ExponentPushToken[aaa]";
-  assert.throws(() => r("PUT", "/push-token", a, { token: "nope" }), (e) => e.status === 400);
+  assert.throws(
+    () => r("PUT", "/push-token", a, { token: "nope" }),
+    (e) => e.status === 400,
+  );
   r("PUT", "/push-token", a, { token: device });
   r("POST", "/photos", b, { ...shot, request: "p1" });
   r("POST", "/photos", b, { ...shot, request: "p1" });
   r("POST", "/photos", a, { ...shot, request: "p2" });
-  assert.deepEqual(sent.map((m) => [m.to, m.title, m.data.path]), [[device, "이든님이 사진을 올렸어요", "/"]]);
+  assert.deepEqual(
+    sent.map((m) => [m.to, m.title, m.data.path]),
+    [[device, "이든님이 사진을 올렸어요", "/"]],
+  );
   sent.length = 0;
   r("POST", "/letters", b, { body: "잘 자", request: "l1" });
   r("POST", "/letters", b, { body: "잘 자", request: "l1" });
-  assert.deepEqual(sent.map((m) => [m.title, m.data.path]), [["이든님의 편지가 도착했어요", "/letters"]]);
+  assert.deepEqual(
+    sent.map((m) => [m.title, m.data.path]),
+    [["이든님의 편지가 도착했어요", "/letters"]],
+  );
   assert.ok(!sent[0].body.includes("잘 자"));
   sent.length = 0;
   const day = r("GET", "/state", b).today;
@@ -325,16 +452,22 @@ test("partner activity sends one push to the other member's registered device", 
   r("PUT", "/answers", b, { day, answer: "꼭 안아 줘" });
   r("PUT", "/push-token", b, { token: "ExpoPushToken[bbb]" });
   r("PUT", "/answers", a, { day, answer: "잘했어" });
-  assert.deepEqual(sent.map((m) => [m.to, m.title]), [
-    [device, "이든님이 오늘의 질문에 답했어요"],
-    ["ExpoPushToken[bbb]", "두 사람의 답이 열렸어요"],
-  ]);
+  assert.deepEqual(
+    sent.map((m) => [m.to, m.title]),
+    [
+      [device, "이든님이 오늘의 질문에 답했어요"],
+      ["ExpoPushToken[bbb]", "두 사람의 답이 열렸어요"],
+    ],
+  );
   sent.length = 0;
   r("PUT", "/push-token", b, { token: device });
   r("PUT", "/push-token", a, { token: null });
   r("POST", "/photos", a, { ...shot, request: "p3" });
   r("POST", "/photos", b, { ...shot, request: "p4" });
-  assert.deepEqual(sent.map((m) => m.to), [device]);
+  assert.deepEqual(
+    sent.map((m) => m.to),
+    [device],
+  );
 });
 test("upcoming lists 100-day steps, the next anniversary and custom days in date order", () => {
   const list = upcoming("2025-03-01", "2026-11-20", [
@@ -342,31 +475,65 @@ test("upcoming lists 100-day steps, the next anniversary and custom days in date
     { id: "m2", title: "여행", day: "2026-12-24", yearly: 0 },
     { id: "m3", title: "지난 일", day: "2026-01-01", yearly: 0 },
   ]);
-  assert.deepEqual(list.map((e) => [e.title, e.date, e.days]), [
-    ["우리 700일", "2027-01-29", 70],
-    ["여행", "2026-12-24", 34],
-    ["이든 생일", "2027-02-28", 100],
-    ["우리 2주년", "2027-03-01", 101],
-    ["우리 800일", "2027-05-09", 170],
-  ].sort((a, b) => a[1].localeCompare(b[1])));
-  assert.deepEqual(upcoming("2026-11-20", "2026-11-20", []).map((e) => e.title), ["우리 100일", "우리 200일", "우리 1주년"]);
+  assert.deepEqual(
+    list.map((e) => [e.title, e.date, e.days]),
+    [
+      ["우리 700일", "2027-01-29", 70],
+      ["여행", "2026-12-24", 34],
+      ["이든 생일", "2027-02-28", 100],
+      ["우리 2주년", "2027-03-01", 101],
+      ["우리 800일", "2027-05-09", 170],
+    ].sort((a, b) => a[1].localeCompare(b[1])),
+  );
+  assert.deepEqual(
+    upcoming("2026-11-20", "2026-11-20", []).map((e) => e.title),
+    ["우리 100일", "우리 200일", "우리 1주년"],
+  );
 });
 test("morning tick reminds both partners once a day and opens scheduled letters", (t) => {
   const sent = [];
   let now = new Date("2026-06-07T14:00:00Z");
-  const service = createService(":memory:", () => now, (m) => sent.push(...m));
+  const service = createService(
+    ":memory:",
+    () => now,
+    (m) => sent.push(...m),
+  );
   t.after(() => service.close());
   const r = service.handle;
   const a = r("POST", "/rooms", null, { ...create, since: "2026-03-01" }).token;
-  const b = r("POST", "/join", null, { invite: r("GET", "/state", a).invite, name: "이든" }).token;
+  const b = r("POST", "/join", null, {
+    invite: r("GET", "/state", a).invite,
+    name: "이든",
+  }).token;
   r("PUT", "/push-token", a, { token: "ExpoPushToken[a]" });
   r("PUT", "/push-token", b, { token: "ExpoPushToken[b]" });
-  assert.throws(() => r("POST", "/marks", a, { title: "x", day: "2026-01-01", yearly: false, request: "x" }), (e) => e.status === 400);
-  r("POST", "/marks", a, { title: "크리스마스", day: "2026-06-09", yearly: false, request: "m" });
-  r("POST", "/letters", b, { body: "100일 축하해", opensOn: "2026-06-08", request: "l" });
+  assert.throws(
+    () =>
+      r("POST", "/marks", a, {
+        title: "x",
+        day: "2026-01-01",
+        yearly: false,
+        request: "x",
+      }),
+    (e) => e.status === 400,
+  );
+  r("POST", "/marks", a, {
+    title: "크리스마스",
+    day: "2026-06-09",
+    yearly: false,
+    request: "m",
+  });
+  r("POST", "/letters", b, {
+    body: "100일 축하해",
+    opensOn: "2026-06-08",
+    request: "l",
+  });
   sent.length = 0;
   service.tick();
-  assert.deepEqual(sent.map((m) => m.title), ["내일은 우리 100일이에요", "내일은 우리 100일이에요"]);
+  assert.deepEqual(
+    sent.map((m) => m.title),
+    ["내일은 우리 100일이에요", "내일은 우리 100일이에요"],
+  );
   sent.length = 0;
   now = new Date("2026-06-07T23:00:00Z");
   service.tick();
@@ -374,20 +541,24 @@ test("morning tick reminds both partners once a day and opens scheduled letters"
   now = new Date("2026-06-08T00:30:00Z");
   service.tick();
   service.tick();
-  assert.deepEqual(sent.map((m) => [m.to, m.title]), [
-    ["ExpoPushToken[a]", "오늘은 우리 100일이에요"],
-    ["ExpoPushToken[b]", "오늘은 우리 100일이에요"],
-    ["ExpoPushToken[a]", "내일은 크리스마스예요"],
-    ["ExpoPushToken[b]", "내일은 크리스마스예요"],
-    ["ExpoPushToken[a]", "기다리던 편지가 열렸어요"],
-  ]);
+  assert.deepEqual(
+    sent.map((m) => [m.to, m.title]),
+    [
+      ["ExpoPushToken[a]", "오늘은 우리 100일이에요"],
+      ["ExpoPushToken[b]", "오늘은 우리 100일이에요"],
+      ["ExpoPushToken[a]", "내일은 크리스마스예요"],
+      ["ExpoPushToken[b]", "내일은 크리스마스예요"],
+      ["ExpoPushToken[a]", "기다리던 편지가 열렸어요"],
+    ],
+  );
   const id = r("GET", "/state", b).marks[0].id;
   r("DELETE", "/marks/" + id, b);
   assert.deepEqual(r("GET", "/state", a).marks, []);
 });
 test("streak counts consecutive days both partners answered, keeping yesterday's run until today ends", (t) => {
   const { a, b, r, state, move } = fixture(t);
-  const answer = (token) => r("PUT", "/answers", token, { day: state(token).today, answer: "응" });
+  const answer = (token) =>
+    r("PUT", "/answers", token, { day: state(token).today, answer: "응" });
   assert.equal(state(a).streak, 0);
   answer(a);
   answer(b);
@@ -404,15 +575,28 @@ test("streak counts consecutive days both partners answered, keeping yesterday's
 test("miss-you nudge pushes the partner, shows only the partner's latest one and waits 30 seconds between sends", (t) => {
   const sent = [];
   let now = new Date("2026-11-20T03:00:00Z");
-  const service = createService(":memory:", () => now, (m) => sent.push(...m));
+  const service = createService(
+    ":memory:",
+    () => now,
+    (m) => sent.push(...m),
+  );
   t.after(() => service.close());
   const r = service.handle;
   const a = r("POST", "/rooms", null, create).token;
-  const b = r("POST", "/join", null, { invite: r("GET", "/state", a).invite, name: "이든" }).token;
+  const b = r("POST", "/join", null, {
+    invite: r("GET", "/state", a).invite,
+    name: "이든",
+  }).token;
   r("PUT", "/push-token", a, { token: "ExpoPushToken[a]" });
   r("POST", "/nudge", b, {});
-  assert.throws(() => r("POST", "/nudge", b, {}), (e) => e.status === 429);
-  assert.deepEqual(sent.map((m) => m.title), ["이든님이 보고 싶대요"]);
+  assert.throws(
+    () => r("POST", "/nudge", b, {}),
+    (e) => e.status === 429,
+  );
+  assert.deepEqual(
+    sent.map((m) => m.title),
+    ["이든님이 보고 싶대요"],
+  );
   assert.equal(r("GET", "/state", a).nudge, "2026-11-20T03:00:00.000Z");
   assert.equal(r("GET", "/state", b).nudge, null);
   now = new Date("2026-11-20T03:00:31Z");
@@ -421,11 +605,22 @@ test("miss-you nudge pushes the partner, shows only the partner's latest one and
 });
 test("quiz keeps the partner's picks hidden until both answer an item, then compares guesses", (t) => {
   const { a, b, r, state } = fixture(t);
-  const pick = (token, item, self, guess) => r("PUT", "/quiz", token, { item, self, guess });
-  for (const bad of [{ item: 99, self: 0, guess: 0 }, { item: 0, self: 9, guess: 0 }, { item: "constructor", self: 0, guess: 0 }])
-    assert.throws(() => r("PUT", "/quiz", a, bad), (e) => e.status === 400);
+  const pick = (token, item, self, guess) =>
+    r("PUT", "/quiz", token, { item, self, guess });
+  for (const bad of [
+    { item: 99, self: 0, guess: 0 },
+    { item: 0, self: 9, guess: 0 },
+    { item: "constructor", self: 0, guess: 0 },
+  ])
+    assert.throws(
+      () => r("PUT", "/quiz", a, bad),
+      (e) => e.status === 400,
+    );
   pick(a, 0, 1, 2);
-  assert.throws(() => pick(a, 0, 0, 0), (e) => e.status === 409);
+  assert.throws(
+    () => pick(a, 0, 0, 0),
+    (e) => e.status === 409,
+  );
   assert.deepEqual(state(a).quiz[0].partner, null);
   assert.equal(state(b).quiz[0].waiting, true);
   assert.equal(state(b).quiz[0].partner, null);
@@ -435,57 +630,122 @@ test("quiz keeps the partner's picks hidden until both answer an item, then comp
 });
 test("changing the first-met day moves the day count and anniversaries for both partners", (t) => {
   const { a, b, r, state } = fixture(t);
-  assert.throws(() => r("PUT", "/room/since", a, { since: "2099-01-01" }), (e) => e.status === 400);
-  assert.throws(() => r("PUT", "/room/since", a, { since: "2026-02-30" }), (e) => e.status === 400);
+  assert.throws(
+    () => r("PUT", "/room/since", a, { since: "2099-01-01" }),
+    (e) => e.status === 400,
+  );
+  assert.throws(
+    () => r("PUT", "/room/since", a, { since: "2026-02-30" }),
+    (e) => e.status === 400,
+  );
   r("PUT", "/room/since", a, { since: "2026-08-14" });
   assert.equal(state(b).since, "2026-08-14");
-  assert.deepEqual(state(b).upcoming.map((e) => [e.title, e.date]), [
-    ["우리 100일", "2026-11-21"],
-    ["우리 200일", "2027-03-01"],
-    ["우리 1주년", "2027-08-14"],
-  ]);
+  assert.deepEqual(
+    state(b).upcoming.map((e) => [e.title, e.date]),
+    [
+      ["우리 100일", "2026-11-21"],
+      ["우리 200일", "2027-03-01"],
+      ["우리 1주년", "2027-08-14"],
+    ],
+  );
 });
 test("each partner can rename only themselves, and the new name shows to both", (t) => {
   const { a, b, r, state } = fixture(t);
-  assert.throws(() => r("PUT", "/me/name", a, { name: " " }), (e) => e.status === 400);
+  assert.throws(
+    () => r("PUT", "/me/name", a, { name: " " }),
+    (e) => e.status === 400,
+  );
   r("PUT", "/me/name", b, { name: "하린" });
-  assert.deepEqual(state(a).members.map((m) => m.name), ["한결", "하린"]);
+  assert.deepEqual(
+    state(a).members.map((m) => m.name),
+    ["한결", "하린"],
+  );
 });
 test("'오늘 볼래?' plan: only the partner answers, accepting logs today's date and both sides get pushed", (t) => {
   const sent = [];
-  const service = createService(":memory:", () => new Date("2026-11-20T03:00:00Z"), (m) => sent.push(...m));
+  const service = createService(
+    ":memory:",
+    () => new Date("2026-11-20T03:00:00Z"),
+    (m) => sent.push(...m),
+  );
   t.after(() => service.close());
   const r = service.handle;
   const a = r("POST", "/rooms", null, create).token;
-  const b = r("POST", "/join", null, { invite: r("GET", "/state", a).invite, name: "이든" }).token;
+  const b = r("POST", "/join", null, {
+    invite: r("GET", "/state", a).invite,
+    name: "이든",
+  }).token;
   r("PUT", "/push-token", a, { token: "ExpoPushToken[a]" });
   r("PUT", "/push-token", b, { token: "ExpoPushToken[b]" });
-  r("POST", "/plans", a, { first: "석촌호수 산책", second: "송리단길 저녁", area: "잠실", request: "p1" });
-  r("POST", "/plans", a, { first: "석촌호수 산책", second: "송리단길 저녁", area: "잠실", request: "p1" });
-  r("POST", "/plans", a, { first: "서울숲 산책", second: "", area: "성수", request: "p2" });
+  r("POST", "/plans", a, {
+    first: "석촌호수 산책",
+    second: "송리단길 저녁",
+    area: "잠실",
+    request: "p1",
+  });
+  r("POST", "/plans", a, {
+    first: "석촌호수 산책",
+    second: "송리단길 저녁",
+    area: "잠실",
+    request: "p1",
+  });
+  r("POST", "/plans", a, {
+    first: "서울숲 산책",
+    second: "",
+    area: "성수",
+    request: "p2",
+  });
   const plans = r("GET", "/state", b).plans;
-  assert.deepEqual(plans.map((p) => p.status), ["pending", "replaced"]);
-  assert.throws(() => r("PUT", "/plans/" + plans[0].id, a, { accept: true }), (e) => e.status === 403);
-  assert.throws(() => r("PUT", "/plans/" + plans[1].id, b, { accept: true }), (e) => e.status === 409);
+  assert.deepEqual(
+    plans.map((p) => p.status),
+    ["pending", "replaced"],
+  );
+  assert.throws(
+    () => r("PUT", "/plans/" + plans[0].id, a, { accept: true }),
+    (e) => e.status === 403,
+  );
+  assert.throws(
+    () => r("PUT", "/plans/" + plans[1].id, b, { accept: true }),
+    (e) => e.status === 409,
+  );
   r("PUT", "/plans/" + plans[0].id, b, { accept: true });
-  assert.throws(() => r("PUT", "/plans/" + plans[0].id, b, { accept: true }), (e) => e.status === 409);
+  assert.throws(
+    () => r("PUT", "/plans/" + plans[0].id, b, { accept: true }),
+    (e) => e.status === 409,
+  );
   assert.deepEqual(r("GET", "/state", a).dates, []);
-  assert.throws(() => r("PUT", `/plans/${plans[0].id}/done`, a, {}), (e) => e.status === 400);
+  assert.throws(
+    () => r("PUT", `/plans/${plans[0].id}/done`, a, {}),
+    (e) => e.status === 400,
+  );
   const done = r("PUT", `/plans/${plans[0].id}/done`, a, { went: true });
-  assert.throws(() => r("PUT", `/plans/${plans[0].id}/done`, b, { went: true }), (e) => e.status === 409);
+  assert.throws(
+    () => r("PUT", `/plans/${plans[0].id}/done`, b, { went: true }),
+    (e) => e.status === 409,
+  );
   const dates = r("GET", "/state", a).dates;
-  assert.deepEqual(dates.map((d) => [d.id, d.first, d.area]), [[done.dateId, "서울숲 산책", "성수"]]);
-  assert.deepEqual(sent.map((m) => [m.to, m.title]), [
-    ["ExpoPushToken[b]", "한결님이 오늘 보자고 해요"],
-    ["ExpoPushToken[b]", "한결님이 오늘 보자고 해요"],
-    ["ExpoPushToken[a]", "이든님이 좋대요"],
-    ["ExpoPushToken[b]", "한결님이 데이트를 기록했어요"],
-  ]);
+  assert.deepEqual(
+    dates.map((d) => [d.id, d.first, d.area]),
+    [[done.dateId, "서울숲 산책", "성수"]],
+  );
+  assert.deepEqual(
+    sent.map((m) => [m.to, m.title]),
+    [
+      ["ExpoPushToken[b]", "한결님이 오늘 보자고 해요"],
+      ["ExpoPushToken[b]", "한결님이 오늘 보자고 해요"],
+      ["ExpoPushToken[a]", "이든님이 좋대요"],
+      ["ExpoPushToken[b]", "한결님이 데이트를 기록했어요"],
+    ],
+  );
 });
 test("the first morning of a month tells both partners last month's recap is ready", (t) => {
   const sent = [];
   let now = new Date("2026-11-30T03:00:00Z");
-  const service = createService(":memory:", () => now, (m) => sent.push(...m));
+  const service = createService(
+    ":memory:",
+    () => now,
+    (m) => sent.push(...m),
+  );
   t.after(() => service.close());
   const r = service.handle;
   const a = r("POST", "/rooms", null, { ...create, since: "2026-11-01" }).token;
@@ -494,7 +754,10 @@ test("the first morning of a month tells both partners last month's recap is rea
   assert.ok(!sent.some((m) => m.data.path === "/recap"));
   now = new Date("2026-12-01T00:30:00Z");
   service.tick();
-  assert.deepEqual(sent.filter((m) => m.data.path === "/recap").map((m) => m.title), ["지난달 돌아보기가 준비됐어요"]);
+  assert.deepEqual(
+    sent.filter((m) => m.data.path === "/recap").map((m) => m.title),
+    ["지난달 돌아보기가 준비됐어요"],
+  );
 });
 test("a planned course is shared with the partner, both can edit it, and stale edits are refused", (t) => {
   const { a, b, r, state } = fixture(t);
@@ -507,60 +770,141 @@ test("a planned course is shared with the partner, both can edit it, and stale e
       { time: "15:00", place: "잠실 근처 볼링장", note: "진 사람이 음료" },
     ],
   };
-  for (const bad of [{ ...course, day: "2026-11-01" }, { ...course, stops: [] }, { ...course, stops: [{ time: "25:00", place: "x" }] }])
-    assert.throws(() => r("POST", "/itineraries", a, { ...bad, request: "x" }), (e) => e.status === 400);
+  for (const bad of [
+    { ...course, day: "2026-11-01" },
+    { ...course, stops: [] },
+    { ...course, stops: [{ time: "25:00", place: "x" }] },
+  ])
+    assert.throws(
+      () => r("POST", "/itineraries", a, { ...bad, request: "x" }),
+      (e) => e.status === 400,
+    );
   r("POST", "/itineraries", a, { ...course, request: "i1" });
   r("POST", "/itineraries", a, { ...course, request: "i1" });
   const [plan] = state(b).itineraries;
-  assert.deepEqual(plan.stops.map((s) => s.place), ["송리단길 점심", "잠실 근처 볼링장"]);
-  r("PUT", "/itineraries/" + plan.id, b, { ...course, title: "잠실 데이트", revision: 0 });
+  assert.deepEqual(
+    plan.stops.map((s) => s.place),
+    ["송리단길 점심", "잠실 근처 볼링장"],
+  );
+  r("PUT", "/itineraries/" + plan.id, b, {
+    ...course,
+    title: "잠실 데이트",
+    revision: 0,
+  });
   assert.equal(state(a).itineraries[0].title, "잠실 데이트");
-  assert.throws(() => r("PUT", "/itineraries/" + plan.id, a, { ...course, revision: 0 }), (e) => e.status === 409);
+  assert.throws(
+    () => r("PUT", "/itineraries/" + plan.id, a, { ...course, revision: 0 }),
+    (e) => e.status === 409,
+  );
   r("DELETE", "/itineraries/" + plan.id, a, { revision: 1 });
   assert.deepEqual(state(b).itineraries, []);
 });
 test("date reviews keep a 1-5 star rating per partner", (t) => {
   const { a, b, r, state } = fixture(t);
-  const { id } = r("POST", "/dates", a, { first: "송리단길 저녁", request: "d" });
-  assert.throws(() => r("PUT", `/dates/${id}/review`, a, { again: true, stars: 6 }), (e) => e.status === 400);
-  r("PUT", `/dates/${id}/review`, a, { again: true, stars: 5, note: "또 가자" });
+  const { id } = r("POST", "/dates", a, {
+    first: "송리단길 저녁",
+    request: "d",
+  });
+  assert.throws(
+    () => r("PUT", `/dates/${id}/review`, a, { again: true, stars: 6 }),
+    (e) => e.status === 400,
+  );
+  r("PUT", `/dates/${id}/review`, a, {
+    again: true,
+    stars: 5,
+    note: "또 가자",
+  });
   r("PUT", `/dates/${id}/review`, b, { again: false, stars: 3 });
-  assert.deepEqual(state(b).reviews.map((v) => v.stars).sort(), [3, 5]);
+  assert.deepEqual(
+    state(b)
+      .reviews.map((v) => v.stars)
+      .sort(),
+    [3, 5],
+  );
 });
 test("the dev-only partner token exists only in dev mode and opens the partner's own view", (t) => {
   const { a, r } = fixture(t);
-  assert.throws(() => r("POST", "/dev/partner-token", a, {}), (e) => e.status === 404);
+  assert.throws(
+    () => r("POST", "/dev/partner-token", a, {}),
+    (e) => e.status === 404,
+  );
   const dev = createService(":memory:", undefined, undefined, true);
   t.after(() => dev.close());
   const x = dev.handle("POST", "/rooms", null, create).token;
-  assert.throws(() => dev.handle("POST", "/dev/partner-token", x, {}), (e) => e.status === 404);
-  dev.handle("POST", "/join", null, { invite: dev.handle("GET", "/state", x).invite, name: "이든" });
+  assert.throws(
+    () => dev.handle("POST", "/dev/partner-token", x, {}),
+    (e) => e.status === 404,
+  );
+  dev.handle("POST", "/join", null, {
+    invite: dev.handle("GET", "/state", x).invite,
+    name: "이든",
+  });
   const { token } = dev.handle("POST", "/dev/partner-token", x, {});
   const view = dev.handle("GET", "/state", token);
   assert.equal(view.members.find((m) => m.id === view.me).name, "이든");
 });
 test("record search matches every word across kinds, ignores spacing and case, newest first", (t) => {
   const { a, b, r, state } = fixture(t);
-  r("POST", "/photos", a, { ...shot, caption: "석촌호수 산책", place: "잠실", request: "p" });
-  const { id } = r("POST", "/dates", b, { first: "송리단길 저녁", area: "잠실", request: "d" });
-  r("PUT", `/dates/${id}/review`, a, { again: true, stars: 4, note: "파스타 최고" });
-  r("POST", "/expressions", a, { term: "충전콩", meaning: "꼭 안아 달라는 신호", request: "e" });
+  r("POST", "/photos", a, {
+    ...shot,
+    caption: "석촌호수 산책",
+    place: "잠실",
+    request: "p",
+  });
+  const { id } = r("POST", "/dates", b, {
+    first: "송리단길 저녁",
+    area: "잠실",
+    request: "d",
+  });
+  r("PUT", `/dates/${id}/review`, a, {
+    again: true,
+    stars: 4,
+    note: "파스타 최고",
+  });
+  r("POST", "/expressions", a, {
+    term: "충전콩",
+    meaning: "꼭 안아 달라는 신호",
+    request: "e",
+  });
   const s = state(a);
-  assert.deepEqual(searchRecords(s, "잠실").map((h) => h.kind).sort(), ["데이트", "사진"]);
-  assert.deepEqual(searchRecords(s, "파스타").map((h) => h.kind), ["데이트"]);
-  assert.deepEqual(searchRecords(s, "석촌 호수").map((h) => h.kind), ["사진"]);
-  assert.deepEqual(searchRecords(s, "충전콩 신호")[0].route, { pathname: "/dictionary" });
-  assert.deepEqual(searchRecords(s, "잠실 파스타").map((h) => h.kind), ["데이트"]);
+  assert.deepEqual(
+    searchRecords(s, "잠실")
+      .map((h) => h.kind)
+      .sort(),
+    ["데이트", "사진"],
+  );
+  assert.deepEqual(
+    searchRecords(s, "파스타").map((h) => h.kind),
+    ["데이트"],
+  );
+  assert.deepEqual(
+    searchRecords(s, "석촌 호수").map((h) => h.kind),
+    ["사진"],
+  );
+  assert.deepEqual(searchRecords(s, "충전콩 신호")[0].route, {
+    pathname: "/dictionary",
+  });
+  assert.deepEqual(
+    searchRecords(s, "잠실 파스타").map((h) => h.kind),
+    ["데이트"],
+  );
   assert.deepEqual(searchRecords(s, "   "), []);
 });
 test("an accepted plan stays open across days, nudges the next morning, and 'missed' logs nothing", (t) => {
   const sent = [];
   let now = new Date("2026-11-20T03:00:00Z");
-  const service = createService(":memory:", () => now, (m) => sent.push(...m));
+  const service = createService(
+    ":memory:",
+    () => now,
+    (m) => sent.push(...m),
+  );
   t.after(() => service.close());
   const r = service.handle;
   const a = r("POST", "/rooms", null, create).token;
-  const b = r("POST", "/join", null, { invite: r("GET", "/state", a).invite, name: "이든" }).token;
+  const b = r("POST", "/join", null, {
+    invite: r("GET", "/state", a).invite,
+    name: "이든",
+  }).token;
   r("PUT", "/push-token", a, { token: "ExpoPushToken[a]" });
   service.tick();
   r("POST", "/plans", a, { first: "서울숲", request: "p" });
@@ -570,18 +914,36 @@ test("an accepted plan stays open across days, nudges the next morning, and 'mis
   sent.length = 0;
   service.tick();
   assert.ok(sent.some((m) => m.title === "어제 데이트는 어땠어요?"));
-  assert.deepEqual(r("GET", "/state", a).plans.map((p) => [p.day, p.status]), [["2026-11-20", "accepted"]]);
+  assert.deepEqual(
+    r("GET", "/state", a).plans.map((p) => [p.day, p.status]),
+    [["2026-11-20", "accepted"]],
+  );
   r("PUT", `/plans/${plan.id}/done`, b, { went: false });
   const s = r("GET", "/state", a);
   assert.deepEqual([s.plans, s.dates], [[], []]);
 });
 test("either partner can fix or delete a date record, and deleting drops its reviews", (t) => {
   const { a, b, r, state } = fixture(t);
-  const { id } = r("POST", "/dates", a, { first: "광안리", area: "부산", request: "d" });
+  const { id } = r("POST", "/dates", a, {
+    first: "광안리",
+    area: "부산",
+    request: "d",
+  });
   r("PUT", `/dates/${id}/review`, a, { again: true, stars: 5 });
-  assert.throws(() => r("PUT", "/dates/" + id, b, { first: "x", day: "2099-01-01" }), (e) => e.status === 400);
-  r("PUT", "/dates/" + id, b, { first: "뚝섬한강공원", second: "", area: "성수", day: "2026-11-19" });
-  assert.deepEqual(state(a).dates.map((d) => [d.first, d.area, d.day]), [["뚝섬한강공원", "성수", "2026-11-19"]]);
+  assert.throws(
+    () => r("PUT", "/dates/" + id, b, { first: "x", day: "2099-01-01" }),
+    (e) => e.status === 400,
+  );
+  r("PUT", "/dates/" + id, b, {
+    first: "뚝섬한강공원",
+    second: "",
+    area: "성수",
+    day: "2026-11-19",
+  });
+  assert.deepEqual(
+    state(a).dates.map((d) => [d.first, d.area, d.day]),
+    [["뚝섬한강공원", "성수", "2026-11-19"]],
+  );
   r("DELETE", "/dates/" + id, b);
   assert.deepEqual([state(a).dates, state(a).reviews], [[], []]);
 });

@@ -129,7 +129,11 @@ export function upcoming(since, today, marks) {
 function itineraryFields(body, today) {
   if (!validDay(body.day) || body.day < today)
     fail(400, "오늘이나 그 뒤의 날짜를 골라 주세요.");
-  if (!Array.isArray(body.stops) || !body.stops.length || body.stops.length > 10)
+  if (
+    !Array.isArray(body.stops) ||
+    !body.stops.length ||
+    body.stops.length > 10
+  )
     fail(400, "장소를 1곳에서 10곳까지 넣어 주세요.");
   const stops = body.stops.map((stop) => {
     const time = typeof stop?.time === "string" ? stop.time : "";
@@ -172,6 +176,7 @@ export function createService(
     CREATE TABLE IF NOT EXISTS answers (room TEXT NOT NULL, day TEXT NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(room,day,author));
     CREATE TABLE IF NOT EXISTS meal_preferences (room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, day TEXT NOT NULL, avoid TEXT NOT NULL, PRIMARY KEY(room,author));
     CREATE TABLE IF NOT EXISTS home_layouts (room TEXT PRIMARY KEY REFERENCES rooms, settings TEXT NOT NULL, revision INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS foods (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, name TEXT NOT NULL, note TEXT NOT NULL, stars INTEGER NOT NULL, day TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS wishes (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS expressions (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, term TEXT NOT NULL, meaning TEXT NOT NULL, origin TEXT NOT NULL, example TEXT NOT NULL, day TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS marks (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, yearly INTEGER NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
@@ -196,6 +201,10 @@ export function createService(
   addColumn("members", "push", "TEXT");
   addColumn("dates", "area", "TEXT NOT NULL DEFAULT ''");
   addColumn("reviews", "stars", "INTEGER NOT NULL DEFAULT 0");
+  addColumn("reviews", "photo", "TEXT");
+  addColumn("foods", "photo", "TEXT");
+  // Food and review photos are attachments, not part of the daily feed.
+  addColumn("photos", "kind", "TEXT NOT NULL DEFAULT 'daily'");
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -450,15 +459,23 @@ export function createService(
     if (method === "PUT" && path === "/meal-preference") {
       if (body.day !== today)
         fail(409, "날짜가 바뀌었어요. 오늘의 식사 추천을 다시 열어 주세요.");
-      if (typeof body.avoid !== "string") fail(400, "음식 이름을 확인해 주세요.");
+      if (typeof body.avoid !== "string")
+        fail(400, "음식 이름을 확인해 주세요.");
       const avoid = clean(body.avoid, 120, false);
       if (avoid) {
         run(
           "INSERT INTO meal_preferences(room,author,day,avoid) VALUES(?,?,?,?) ON CONFLICT(room,author) DO UPDATE SET day=excluded.day,avoid=excluded.avoid",
-          me.room, me.id, today, avoid,
+          me.room,
+          me.id,
+          today,
+          avoid,
         );
       } else {
-        run("DELETE FROM meal_preferences WHERE room=? AND author=?", me.room, me.id);
+        run(
+          "DELETE FROM meal_preferences WHERE room=? AND author=?",
+          me.room,
+          me.id,
+        );
       }
       return { ok: true };
     }
@@ -528,7 +545,8 @@ export function createService(
           )?.at ?? null,
         mealPreferences: all(
           "SELECT author,avoid FROM meal_preferences WHERE room=? AND day=? ORDER BY author",
-          me.room, today,
+          me.room,
+          today,
         ),
         home: readHome(me.room),
         expressions: all(
@@ -546,6 +564,10 @@ export function createService(
         ).map((i) => ({ ...i, stops: JSON.parse(i.stops) })),
         marks: marksOf(me.room),
         upcoming: upcoming(room.since, today, marksOf(me.room)),
+        foods: all(
+          "SELECT id,author,name,note,stars,day,photo FROM foods WHERE room=? ORDER BY day DESC,rowid DESC",
+          me.room,
+        ),
         wishes: all(
           "SELECT id,title,done FROM wishes WHERE room=? ORDER BY done,rowid DESC",
           me.room,
@@ -561,7 +583,7 @@ export function createService(
           me.room,
         ),
         photos: all(
-          "SELECT id,author,day,createdAt,caption,place,saved FROM photos WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+          "SELECT id,author,day,createdAt,caption,place,saved FROM photos WHERE room=? AND kind='daily' ORDER BY createdAt DESC,rowid DESC",
           me.room,
         ),
         dates: all(
@@ -586,11 +608,7 @@ export function createService(
         fail(400, "알림 토큰을 확인해 주세요.");
       // A device signed into a new space stops getting the old space's alerts.
       if (push)
-        run(
-          "UPDATE members SET push=NULL WHERE push=? AND id<>?",
-          push,
-          me.id,
-        );
+        run("UPDATE members SET push=NULL WHERE push=? AND id<>?", push, me.id);
       run("UPDATE members SET push=? WHERE id=?", push, me.id);
       return { ok: true };
     }
@@ -707,8 +725,7 @@ export function createService(
     }
     // A date counts only after the two actually went.
     if (method === "PUT" && /^\/plans\/[^/]+\/done$/.test(path)) {
-      if (typeof body.went !== "boolean")
-        fail(400, "다녀왔는지 골라 주세요.");
+      if (typeof body.went !== "boolean") fail(400, "다녀왔는지 골라 주세요.");
       const plan = get(
         "SELECT * FROM plans WHERE id=? AND room=?",
         path.split("/")[2],
@@ -753,7 +770,8 @@ export function createService(
         me.room,
       );
       if (!plan) fail(404, "제안을 찾지 못했어요.");
-      if (plan.author === me.id) fail(403, "내가 보낸 제안에는 답할 수 없어요.");
+      if (plan.author === me.id)
+        fail(403, "내가 보낸 제안에는 답할 수 없어요.");
       if (plan.status !== "pending" || plan.day !== today)
         fail(409, "이미 지나간 제안이에요.");
       run(
@@ -780,7 +798,11 @@ export function createService(
       if (last && now - new Date(last.at) < 30000)
         fail(429, "방금 마음을 보냈어요. 잠시 후 다시 눌러 주세요.");
       run("INSERT INTO nudges VALUES(?,?,?)", me.room, me.id, stamp);
-      tell(`${me.name}님이 보고 싶대요`, "꾹 눌러서 마음을 돌려줘 볼까요?", "/");
+      tell(
+        `${me.name}님이 보고 싶대요`,
+        "꾹 눌러서 마음을 돌려줘 볼까요?",
+        "/",
+      );
       return { ok: true };
     }
     if (method === "POST" && path === "/marks") {
@@ -799,6 +821,39 @@ export function createService(
         day,
         Number(body.yearly),
         clean(body.request, 100),
+      );
+      return { ok: true };
+    }
+    const attachment = (kind) => {
+      const photo = clean(body.photo, 80, false) || null;
+      if (
+        photo &&
+        !get(
+          "SELECT id FROM photos WHERE id=? AND room=? AND kind=?",
+          photo,
+          me.room,
+          kind,
+        )
+      )
+        fail(404, "사진을 찾지 못했어요.");
+      return photo;
+    };
+    if (method === "POST" && path === "/foods") {
+      if (!validDay(body.day) || body.day > today)
+        fail(400, "다녀온 날짜를 확인해 주세요.");
+      if (!Number.isInteger(body.stars) || body.stars < 1 || body.stars > 5)
+        fail(400, "별점을 1개에서 5개까지 골라 주세요.");
+      run(
+        "INSERT INTO foods(id,room,author,name,note,stars,day,request,photo) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        randomUUID(),
+        me.room,
+        me.id,
+        clean(body.name, 40),
+        clean(body.note, 100, false),
+        body.stars,
+        body.day,
+        clean(body.request, 100),
+        attachment("food"),
       );
       return { ok: true };
     }
@@ -853,7 +908,11 @@ export function createService(
         if (body.revision !== entry.revision)
           fail(409, "상대가 이 코스를 고쳤어요. 최신 코스를 확인해 주세요.");
         if (method === "DELETE")
-          run("DELETE FROM itineraries WHERE id=? AND room=?", parts[2], me.room);
+          run(
+            "DELETE FROM itineraries WHERE id=? AND room=?",
+            parts[2],
+            me.room,
+          );
         else {
           const f = itineraryFields(body, today);
           run(
@@ -924,6 +983,20 @@ export function createService(
         return { ok: true };
       });
     }
+    if (method === "DELETE" && parts[1] === "foods" && parts.length === 3) {
+      const food = get(
+        "SELECT photo FROM foods WHERE id=? AND room=?",
+        parts[2],
+        me.room,
+      );
+      if (!food) fail(404, "맛집 기록을 찾지 못했어요.");
+      transaction(() => {
+        run("DELETE FROM foods WHERE id=?", parts[2]);
+        if (food.photo)
+          run("DELETE FROM photos WHERE id=? AND kind='food'", food.photo);
+      });
+      return { ok: true };
+    }
     if (method === "DELETE" && parts[1] === "marks" && parts.length === 3) {
       run("DELETE FROM marks WHERE id=? AND room=?", parts[2], me.room);
       return { ok: true };
@@ -959,10 +1032,13 @@ export function createService(
           request,
         );
       if (existing) return existing;
+      const kind = body.kind ?? "daily";
+      if (!["daily", "food", "review"].includes(kind))
+        fail(400, "사진 종류를 확인해 주세요.");
       const { bytes, mime } = imageData(body.image),
         id = randomUUID();
       run(
-        "INSERT INTO photos(id,room,author,day,createdAt,caption,place,bytes,mime,request) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO photos(id,room,author,day,createdAt,caption,place,bytes,mime,request,kind) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
         id,
         me.room,
         me.id,
@@ -973,12 +1049,14 @@ export function createService(
         bytes,
         mime,
         request,
+        kind,
       );
-      tell(
-        `${me.name}님이 사진을 올렸어요`,
-        clean(body.caption, 200, false) || "오늘의 사진을 확인해 보세요.",
-        "/",
-      );
+      if (kind === "daily")
+        tell(
+          `${me.name}님이 사진을 올렸어요`,
+          clean(body.caption, 200, false) || "오늘의 사진을 확인해 보세요.",
+          "/",
+        );
       return { id };
     }
     if (
@@ -1098,12 +1176,13 @@ export function createService(
       if (!Number.isInteger(stars) || stars < 0 || stars > 5)
         fail(400, "별점은 1점에서 5점까지 줄 수 있어요.");
       run(
-        "INSERT INTO reviews(dateId,author,again,note,stars) VALUES(?,?,?,?,?) ON CONFLICT(dateId,author) DO UPDATE SET again=excluded.again,note=excluded.note,stars=excluded.stars",
+        "INSERT INTO reviews(dateId,author,again,note,stars,photo) VALUES(?,?,?,?,?,?) ON CONFLICT(dateId,author) DO UPDATE SET again=excluded.again,note=excluded.note,stars=excluded.stars,photo=excluded.photo",
         parts[2],
         me.id,
         Number(body.again),
         clean(body.note, 400, false),
         stars,
+        attachment("review"),
       );
       return { ok: true };
     }

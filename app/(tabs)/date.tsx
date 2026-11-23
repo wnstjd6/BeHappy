@@ -105,6 +105,11 @@ export default function Dates() {
           setEdit(true);
         }}
       />
+      <Button
+        secondary
+        title={`우리 데이트 지도 (${data.dates.length})`}
+        onPress={() => router.push("/date-map")}
+      />
       <MealPicker />
       <Conversation
         first={data.members.find((m) => m.id === data.me)?.name}

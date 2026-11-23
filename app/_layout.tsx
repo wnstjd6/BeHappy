@@ -25,6 +25,14 @@ function Navigation() {
           }}
         />
         <Stack.Screen
+          name="date-map"
+          options={{
+            headerShown: true,
+            title: "우리 데이트",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
           name="quiz"
           options={{
             headerShown: true,

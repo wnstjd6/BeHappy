@@ -13,13 +13,11 @@ import {
 import {
   Button,
   Card,
-  Entry,
   H,
   Hint,
   Invite,
   Pic,
   Screen,
-  Sheet,
   Title,
   color,
   radius,
@@ -29,9 +27,9 @@ import {
 import { QuestionCard } from "../../src/question";
 import { Compose, PhotoDetail, Upload } from "../../src/moments";
 
-import { HomeIconPicker } from "../../src/home-icon";
 import { SpaceIcon } from "../../src/space-icon";
 
+import { RenameSpace } from "../../src/rename-space";
 import { HomeEditor } from "../../src/home-editor";
 import { themes, type HomeBlock } from "../../src/home-settings";
 import { Conversation } from "../../src/conversation";
@@ -45,8 +43,7 @@ export default function Today() {
       null,
     ),
     [openedLetter, setOpenedLetter] = useState<Letter | null>(null),
-    [detail, setDetail] = useState<Photo | null>(null),
-    [name, setName] = useState("");
+    [detail, setDetail] = useState<Photo | null>(null);
   const { busy, run } = useSubmit();
   if (!data) return null;
   const today = data.photos.filter((p) => p.day === data.today),
@@ -270,7 +267,6 @@ export default function Today() {
             accessibilityLabel={data.title + " 이름 변경"}
             style={{ flex: 1, gap: 5 }}
             onPress={() => {
-              setName(data.title);
               setSheet("name");
             }}
           >
@@ -329,32 +325,11 @@ export default function Today() {
         <OpenLetter letter={openedLetter} close={() => setOpenedLetter(null)} />
       )}
       <Invite />
-      <HomeIconPicker />
       {sheet === "upload" && <Upload close={() => setSheet(null)} />}
       {sheet === "letter" && (
         <Compose photo={recent} close={() => setSheet(null)} />
       )}
-      {sheet === "name" && (
-        <Sheet title="둘이 부를 앱 이름" onClose={() => setSheet(null)}>
-          <Entry
-            accessibilityLabel="우리 공간 이름"
-            maxLength={30}
-            value={name}
-            onChangeText={setName}
-          />
-          <Hint>두 사람의 홈에 함께 표시돼요.</Hint>
-          <Button
-            title="이름 저장"
-            disabled={busy || !name.trim()}
-            onPress={() =>
-              void run(async () => {
-                await write("/room/title", { title: name }, "PUT");
-                setSheet(null);
-              })
-            }
-          />
-        </Sheet>
-      )}
+      {sheet === "name" && <RenameSpace close={() => setSheet(null)} />}
       {detail && <PhotoDetail photo={detail} close={() => setDetail(null)} />}
     </Screen>
   );

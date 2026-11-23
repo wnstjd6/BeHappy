@@ -30,6 +30,7 @@ import {
   useSubmit,
   Stars,
 } from "../../src/ui";
+import { searchRecords } from "../../src/search";
 import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
 
@@ -101,7 +102,8 @@ export default function Calendar() {
     [pic, setPic] = useState<Photo | null>(null),
     [letter, setLetter] = useState<Letter | null>(null),
     [log, setLog] = useState<DateLog | null>(null),
-    [upload, setUpload] = useState(false);
+    [upload, setUpload] = useState(false),
+    [query, setQuery] = useState("");
   useEffect(() => {
     if (params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day)) {
       setSelected(params.day);
@@ -136,6 +138,7 @@ export default function Calendar() {
     ...data!.questions.filter((q) => q.count > 0).map((q) => q.day),
   ]);
   const events = new Map(data!.upcoming.map((e) => [e.date, e.title]));
+  const hits = useMemo(() => searchRecords(data!, query), [data, query]);
   const shift = (n: number) => {
     const day = dateKey(
       new Date(start.getFullYear(), start.getMonth() + n, 1, 12),
@@ -153,191 +156,244 @@ export default function Calendar() {
           onPress={() => router.push("/recap")}
         />
       </View>
-      <View style={styles.row}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="이전 달"
-          hitSlop={8}
-          onPress={() => shift(-1)}
-          style={cal.arrow}
-        >
-          <SymbolView
-            name={{ ios: "chevron.left", android: "chevron_left" }}
-            size={18}
-            tintColor={color.ink}
-          />
-        </Pressable>
-        <H>
-          {start.getFullYear()}년 {start.getMonth() + 1}월
-        </H>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="다음 달"
-          hitSlop={8}
-          onPress={() => shift(1)}
-          style={cal.arrow}
-        >
-          <SymbolView
-            name={{ ios: "chevron.right", android: "chevron_right" }}
-            size={18}
-            tintColor={color.ink}
-          />
-        </Pressable>
-      </View>
-      <View style={cal.month}>
-        {["일", "월", "화", "수", "목", "금", "토"].map((w) => (
-          <Text key={w} style={cal.weekday}>
-            {w}
-          </Text>
-        ))}
-        {days.map((d, i) => {
-          if (!d) return <View key={i} style={cal.cell} />;
-          const dayPhotos = photos.get(d) || [],
-            covers = data!.members
-              .map((m) => dayPhotos.find((photo) => photo.author === m.id))
-              .filter((photo): photo is Photo => !!photo),
-            chosen = selected === d,
-            today = d === data!.today;
-          return (
+      <Entry
+        accessibilityLabel="기록 검색"
+        placeholder="편지, 장소, 질문, 우리 말로 찾기"
+        clearButtonMode="while-editing"
+        returnKeyType="search"
+        value={query}
+        onChangeText={setQuery}
+      />
+      {query.trim() ? (
+        <>
+          <Hint>
+            {hits.length
+              ? `‘${query.trim()}’ 기록 ${hits.length}개`
+              : `‘${query.trim()}’이(가) 들어간 기록이 없어요.`}
+          </Hint>
+          {hits.map((hit) => (
+            <Pressable
+              key={hit.key}
+              accessibilityRole="button"
+              accessibilityLabel={hit.kind + " " + hit.day + " " + hit.text}
+              onPress={() => {
+                setQuery("");
+                if (hit.route) return router.push(hit.route);
+                setSelected(hit.day);
+                setMonth(hit.day.slice(0, 7));
+              }}
+            >
+              <Card>
+                <Hint>
+                  {hit.kind}, {hit.day}
+                </Hint>
+                <Text numberOfLines={2} style={styles.text}>
+                  {hit.text}
+                </Text>
+              </Card>
+            </Pressable>
+          ))}
+        </>
+      ) : (
+        <>
+          <View style={styles.row}>
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ selected: chosen }}
-              accessibilityLabel={
-                d +
-                (events.has(d) ? " " + events.get(d) : "") +
-                " 사진 " +
-                dayPhotos.length +
-                "장"
-              }
-              key={i}
-              onPress={() => setSelected(d)}
-              style={cal.cell}
+              accessibilityLabel="이전 달"
+              hitSlop={8}
+              onPress={() => shift(-1)}
+              style={cal.arrow}
             >
-              <View
-                style={[cal.number, today && cal.today, chosen && cal.chosen]}
-              >
-                <Text
-                  style={[cal.numberText, chosen && { color: color.paper }]}
-                >
-                  {Number(d.slice(-2))}
-                </Text>
-                {events.has(d) && (
-                  <View style={cal.heart}>
-                    <SymbolView
-                      name={{ ios: "heart.fill", android: "favorite" }}
-                      size={10}
-                      tintColor={color.green}
-                    />
-                  </View>
-                )}
-              </View>
-              <View style={cal.peas}>
-                {covers.map((photo, n) => (
-                  <Image
-                    key={photo.id}
-                    source={photoSource(photo.id, token)}
-                    style={[cal.pea, n > 0 && { marginLeft: -7 }]}
-                  />
-                ))}
-                {!covers.length && marked.has(d) && <View style={cal.dot} />}
-              </View>
+              <SymbolView
+                name={{ ios: "chevron.left", android: "chevron_left" }}
+                size={18}
+                tintColor={color.ink}
+              />
             </Pressable>
-          );
-        })}
-      </View>
-      <View style={styles.row}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <H>
-            {asDate(selected).toLocaleDateString("ko-KR", {
-              month: "long",
-              day: "numeric",
-              weekday: "long",
-            })}
-          </H>
-          {selected >= data!.since && (
-            <Text style={styles.text}>
-              {events.get(selected) ??
-                "만난 지 " + (dayDiff(selected, data!.since) + 1) + "일째"}
-            </Text>
-          )}
-        </View>
-        {selected !== data!.today && (
-          <Button
-            secondary
-            title="오늘로"
-            onPress={() => {
-              setSelected(data!.today);
-              setMonth(data!.today.slice(0, 7));
-            }}
-          />
-        )}
-      </View>
-      {(photos.get(selected) || []).length ? (
-        <Gallery photos={photos.get(selected)!} open={setPic} />
-      ) : (
-        <Hint>이날 올린 사진이 아직 없어요.</Hint>
-      )}
-      {selected === data!.today && (
-        <Button
-          secondary
-          title="오늘 사진 남기기"
-          onPress={() => setUpload(true)}
-        />
-      )}
-      {data!.itineraries
-        .filter((i) => i.day === selected)
-        .map((i) => (
-          <Card key={i.id}>
-            <H>{i.title}</H>
-            {i.stops.map((s, n) => (
-              <Text key={n} style={styles.text}>
-                {s.time ? s.time + "  " : ""}
-                {s.place}
+            <H>
+              {start.getFullYear()}년 {start.getMonth() + 1}월
+            </H>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="다음 달"
+              hitSlop={8}
+              onPress={() => shift(1)}
+              style={cal.arrow}
+            >
+              <SymbolView
+                name={{ ios: "chevron.right", android: "chevron_right" }}
+                size={18}
+                tintColor={color.ink}
+              />
+            </Pressable>
+          </View>
+          <View style={cal.month}>
+            {["일", "월", "화", "수", "목", "금", "토"].map((w) => (
+              <Text key={w} style={cal.weekday}>
+                {w}
               </Text>
             ))}
+            {days.map((d, i) => {
+              if (!d) return <View key={i} style={cal.cell} />;
+              const dayPhotos = photos.get(d) || [],
+                covers = data!.members
+                  .map((m) => dayPhotos.find((photo) => photo.author === m.id))
+                  .filter((photo): photo is Photo => !!photo),
+                chosen = selected === d,
+                today = d === data!.today;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: chosen }}
+                  accessibilityLabel={
+                    d +
+                    (events.has(d) ? " " + events.get(d) : "") +
+                    " 사진 " +
+                    dayPhotos.length +
+                    "장"
+                  }
+                  key={i}
+                  onPress={() => setSelected(d)}
+                  style={cal.cell}
+                >
+                  <View
+                    style={[
+                      cal.number,
+                      today && cal.today,
+                      chosen && cal.chosen,
+                    ]}
+                  >
+                    <Text
+                      style={[cal.numberText, chosen && { color: color.paper }]}
+                    >
+                      {Number(d.slice(-2))}
+                    </Text>
+                    {events.has(d) && (
+                      <View style={cal.heart}>
+                        <SymbolView
+                          name={{ ios: "heart.fill", android: "favorite" }}
+                          size={10}
+                          tintColor={color.green}
+                        />
+                      </View>
+                    )}
+                  </View>
+                  <View style={cal.peas}>
+                    {covers.map((photo, n) => (
+                      <Image
+                        key={photo.id}
+                        source={photoSource(photo.id, token)}
+                        style={[cal.pea, n > 0 && { marginLeft: -7 }]}
+                      />
+                    ))}
+                    {!covers.length && marked.has(d) && (
+                      <View style={cal.dot} />
+                    )}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={styles.row}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <H>
+                {asDate(selected).toLocaleDateString("ko-KR", {
+                  month: "long",
+                  day: "numeric",
+                  weekday: "long",
+                })}
+              </H>
+              {selected >= data!.since && (
+                <Text style={styles.text}>
+                  {events.get(selected) ??
+                    "만난 지 " + (dayDiff(selected, data!.since) + 1) + "일째"}
+                </Text>
+              )}
+            </View>
+            {selected !== data!.today && (
+              <Button
+                secondary
+                title="오늘로"
+                onPress={() => {
+                  setSelected(data!.today);
+                  setMonth(data!.today.slice(0, 7));
+                }}
+              />
+            )}
+          </View>
+          {(photos.get(selected) || []).length ? (
+            <Gallery photos={photos.get(selected)!} open={setPic} />
+          ) : (
+            <Hint>이날 올린 사진이 아직 없어요.</Hint>
+          )}
+          {selected === data!.today && (
             <Button
               secondary
-              title="코스 보기"
-              onPress={() =>
-                router.push({ pathname: "/itinerary", params: { id: i.id } })
-              }
+              title="오늘 사진 남기기"
+              onPress={() => setUpload(true)}
             />
-          </Card>
-        ))}
-      {entries.map((entry) => (
-        <Card key={entry.id}>
-          <H>{entry.first}</H>
-          {!!entry.second && <Hint>이어서 · {entry.second}</Hint>}
-          {data!.reviews
-            .filter((v) => v.dateId === entry.id)
-            .map((v) => (
-              <ReviewLine key={v.author} data={data!} review={v} />
+          )}
+          {data!.itineraries
+            .filter((i) => i.day === selected)
+            .map((i) => (
+              <Card key={i.id}>
+                <H>{i.title}</H>
+                {i.stops.map((s, n) => (
+                  <Text key={n} style={styles.text}>
+                    {s.time ? s.time + "  " : ""}
+                    {s.place}
+                  </Text>
+                ))}
+                <Button
+                  secondary
+                  title="코스 보기"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/itinerary",
+                      params: { id: i.id },
+                    })
+                  }
+                />
+              </Card>
             ))}
+          {entries.map((entry) => (
+            <Card key={entry.id}>
+              <H>{entry.first}</H>
+              {!!entry.second && <Hint>이어서 · {entry.second}</Hint>}
+              {data!.reviews
+                .filter((v) => v.dateId === entry.id)
+                .map((v) => (
+                  <ReviewLine key={v.author} data={data!} review={v} />
+                ))}
+              <Button
+                secondary
+                title="내 평가 남기기"
+                onPress={() => setLog(entry)}
+              />
+            </Card>
+          ))}
+          {letters.map((l) => (
+            <Button
+              secondary
+              key={l.id}
+              title={memberName(data!, l.author) + "의 편지 읽기"}
+              onPress={() => setLetter(l)}
+            />
+          ))}
+          {question && <QuestionCard key={question.day} question={question} />}
+          {pic && <PhotoDetail photo={pic} close={() => setPic(null)} />}
+          {letter && (
+            <OpenLetter letter={letter} close={() => setLetter(null)} />
+          )}
+          {log && <Review item={log} close={() => setLog(null)} />}
+          {upload && <Upload close={() => setUpload(false)} />}
           <Button
             secondary
-            title="내 평가 남기기"
-            onPress={() => setLog(entry)}
+            title="우리 사전 열기"
+            onPress={() => router.push("/dictionary")}
           />
-        </Card>
-      ))}
-      {letters.map((l) => (
-        <Button
-          secondary
-          key={l.id}
-          title={memberName(data!, l.author) + "의 편지 읽기"}
-          onPress={() => setLetter(l)}
-        />
-      ))}
-      {question && <QuestionCard key={question.day} question={question} />}
-      {pic && <PhotoDetail photo={pic} close={() => setPic(null)} />}
-      {letter && <OpenLetter letter={letter} close={() => setLetter(null)} />}
-      {log && <Review item={log} close={() => setLog(null)} />}
-      {upload && <Upload close={() => setUpload(false)} />}
-      <Button
-        secondary
-        title="우리 사전 열기"
-        onPress={() => router.push("/dictionary")}
-      />
+        </>
+      )}
     </Screen>
   );
 }

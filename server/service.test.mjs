@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createService, upcoming } from "./service.mjs";
 import { recommendMeals } from "../src/meals.ts";
+import { searchRecords } from "../src/search.ts";
 const create = {
   name: "한결",
   title: "우리의 밤",
@@ -532,4 +533,18 @@ test("the dev-only partner token exists only in dev mode and opens the partner's
   const { token } = dev.handle("POST", "/dev/partner-token", x, {});
   const view = dev.handle("GET", "/state", token);
   assert.equal(view.members.find((m) => m.id === view.me).name, "이든");
+});
+test("record search matches every word across kinds, ignores spacing and case, newest first", (t) => {
+  const { a, b, r, state } = fixture(t);
+  r("POST", "/photos", a, { ...shot, caption: "석촌호수 산책", place: "잠실", request: "p" });
+  const { id } = r("POST", "/dates", b, { first: "송리단길 저녁", area: "잠실", request: "d" });
+  r("PUT", `/dates/${id}/review`, a, { again: true, stars: 4, note: "파스타 최고" });
+  r("POST", "/expressions", a, { term: "충전콩", meaning: "꼭 안아 달라는 신호", request: "e" });
+  const s = state(a);
+  assert.deepEqual(searchRecords(s, "잠실").map((h) => h.kind).sort(), ["데이트", "사진"]);
+  assert.deepEqual(searchRecords(s, "파스타").map((h) => h.kind), ["데이트"]);
+  assert.deepEqual(searchRecords(s, "석촌 호수").map((h) => h.kind), ["사진"]);
+  assert.deepEqual(searchRecords(s, "충전콩 신호")[0].route, { pathname: "/dictionary" });
+  assert.deepEqual(searchRecords(s, "잠실 파스타").map((h) => h.kind), ["데이트"]);
+  assert.deepEqual(searchRecords(s, "   "), []);
 });

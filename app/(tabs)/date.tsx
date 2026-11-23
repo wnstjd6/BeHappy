@@ -21,6 +21,8 @@ import {
 } from "../../src/ui";
 import courses from "../../src/courses.json";
 import { PlanStatus, useSendPlan } from "../../src/plan";
+import { datePins } from "../../src/date-pins";
+import MapView, { Marker } from "react-native-maps";
 
 const areas = [...new Set(courses.map((c) => c.area))];
 export default function Dates() {
@@ -36,6 +38,7 @@ export default function Dates() {
     [second, setSecond] = useState(""),
     [request, setRequest] = useState("");
   if (!data) return null;
+  const { pins, region } = datePins(data);
   const upcoming = data.itineraries.filter((i) => i.day >= data.today);
   const saved = data.photos.filter((p) => p.saved && p.place),
     list = area ? courses.filter((c) => c.area === area) : courses,
@@ -158,11 +161,50 @@ export default function Dates() {
           onPress={() => router.push("/itinerary")}
         />
       </Card>
-      <Button
-        secondary
-        title={`우리 데이트 지도 (${data.dates.length})`}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`우리 데이트 지도, 다녀온 동네 ${pins.length}곳`}
         onPress={() => router.push("/date-map")}
-      />
+      >
+        <Card>
+          <View style={styles.row}>
+            <H>우리 데이트 지도</H>
+            <SymbolView
+              name={{ ios: "chevron.right", android: "chevron_right" }}
+              size={16}
+              tintColor={color.muted}
+            />
+          </View>
+          <View pointerEvents="none" style={chip.preview}>
+            <MapView
+              style={{ flex: 1 }}
+              region={region}
+              mapType="mutedStandard"
+              showsPointsOfInterests={false}
+              scrollEnabled={false}
+              zoomEnabled={false}
+              rotateEnabled={false}
+              pitchEnabled={false}
+            >
+              {pins.map((p) => (
+                <Marker
+                  key={p.area}
+                  coordinate={{ latitude: p.lat, longitude: p.lng }}
+                >
+                  <View style={chip.pea}>
+                    <Text style={chip.peaText}>{p.count}</Text>
+                  </View>
+                </Marker>
+              ))}
+            </MapView>
+          </View>
+          <Text style={styles.text}>
+            {pins.length
+              ? `다녀온 동네 ${pins.length}곳, 데이트 ${data.dates.length}번`
+              : "다녀온 데이트를 기록하면 동네마다 완두콩이 놓여요."}
+          </Text>
+        </Card>
+      </Pressable>
       <MealPicker />
       <Conversation
         first={data.members.find((m) => m.id === data.me)?.name}
@@ -246,4 +288,23 @@ const chip = StyleSheet.create({
     lineHeight: 23,
   },
   link: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  preview: {
+    height: 150,
+    borderRadius: radius.control,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: color.line,
+  },
+  pea: {
+    minWidth: 24,
+    height: 24,
+    borderRadius: 12,
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.paper,
+    borderWidth: 2,
+    borderColor: color.green,
+  },
+  peaText: { fontSize: 12, fontWeight: "700", color: color.green },
 });

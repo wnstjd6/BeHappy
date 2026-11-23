@@ -13,24 +13,24 @@ import {
 import {
   Button,
   Card,
-  Entry,
   H,
   Hint,
   Invite,
   Pic,
   Screen,
-  Sheet,
   Title,
   color,
+  radius,
   styles,
-  useSubmit,
 } from "../../src/ui";
 import { QuestionCard } from "../../src/question";
 import { Compose, PhotoDetail, Upload } from "../../src/moments";
 
-import { HomeIconPicker } from "../../src/home-icon";
 import { SpaceIcon } from "../../src/space-icon";
 
+import { RenameSpace } from "../../src/rename-space";
+import { MissYouButton } from "../../src/miss-you";
+import { PlanCard } from "../../src/plan";
 import { HomeEditor } from "../../src/home-editor";
 import { themes, type HomeBlock } from "../../src/home-settings";
 import { Conversation } from "../../src/conversation";
@@ -44,9 +44,7 @@ export default function Today() {
       null,
     ),
     [openedLetter, setOpenedLetter] = useState<Letter | null>(null),
-    [detail, setDetail] = useState<Photo | null>(null),
-    [name, setName] = useState("");
-  const { busy, run } = useSubmit();
+    [detail, setDetail] = useState<Photo | null>(null);
   if (!data) return null;
   const today = data.photos.filter((p) => p.day === data.today),
     next = anniversary(data.since, data.today);
@@ -56,22 +54,33 @@ export default function Today() {
     (l) => l.author !== data.me && l.opensOn === data.today && l.body !== null,
   );
   const cover = themes[data.home.theme];
+  // Daytime leads with meeting up, evening with the night letter.
+  const hour = new Date().getHours();
+  const lead: HomeBlock = hour >= 18 || hour < 5 ? "letter" : "plan";
+  const ordered = data.home.blocks.includes(lead)
+    ? [lead, ...data.home.blocks.filter((id) => id !== lead)]
+    : data.home.blocks;
+  const missed =
+    data.nudge && Date.now() - Date.parse(data.nudge) < 12 * 3600000
+      ? new Date(data.nudge).toLocaleTimeString("ko-KR", {
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : null;
   const blocks: Record<HomeBlock, React.ReactNode> = {
     letter: (
-      <Card peach>
+      <Card>
         <View style={styles.row}>
           <H>오늘 끝에, 너에게</H>
           <SymbolView
             name={{ ios: "envelope.open", android: "drafts" }}
-            size={26}
-            tintColor="#936350"
+            size={24}
+            tintColor={color.muted}
           />
         </View>
-        <Hint>
-          {recent
-            ? "오늘의 사진을 뒤집어, 못다 한 말을 건네 보세요."
-            : "잠들기 전, 오늘 고마웠던 순간을 편지에 담아 보세요."}
-        </Hint>
+        {!data.letters.length && (
+          <Hint>잠들기 전, 오늘 고마웠던 순간을 편지에 담아 보세요.</Hint>
+        )}
         {incoming && (
           <Button
             secondary
@@ -149,30 +158,29 @@ export default function Today() {
             />
           </>
         ) : (
-          <Hint>
-            오늘 마신 커피도, 걷다가 만난 고양이도 좋아요. 보여주고 싶은 순간을
-            남겨 보세요.
-          </Hint>
+          <Hint>오늘 보여 주고 싶은 순간을 올려 보세요.</Hint>
         )}
       </Card>
     ),
     anniversary: (
-      <Card green>
-        <Hint>우리가 만난 지</Hint>
-        <View style={styles.row}>
-          <Text style={{ fontSize: 38, fontWeight: "700", color: color.ink }}>
-            {dayDiff(data.today, data.since) + 1}
-            <Text style={{ fontSize: 17 }}> 일째</Text>
-          </Text>
-          <Text style={styles.bold}>
-            {next.count}주년{" "}
-            {next.date === data.today
-              ? "D-DAY"
-              : "D−" + dayDiff(next.date, data.today)}
-          </Text>
-        </View>
+      <Card>
+        <H>다가오는 날</H>
+        {data.upcoming.slice(0, 2).map((event) => (
+          <View key={event.title + event.date} style={styles.row}>
+            <Text style={styles.text}>{event.title}</Text>
+            <Text style={styles.bold}>
+              {event.days ? "D−" + event.days : "오늘"}
+            </Text>
+          </View>
+        ))}
+        <Button
+          secondary
+          title="기념일 모두 보기"
+          onPress={() => router.push("/anniversaries")}
+        />
       </Card>
     ),
+    plan: <PlanCard />,
     question: data.questions[0] && (
       <QuestionCard key={data.questions[0].day} question={data.questions[0]} />
     ),
@@ -199,8 +207,23 @@ export default function Today() {
     ),
     places: <PlacesBlock data={data} />,
     wishes: <WishesBlock data={data} />,
+    quiz: (
+      <Card>
+        <H>서로 얼마나 알까</H>
+        <Hint>
+          {data.quiz.some((q) => q.waiting)
+            ? `${other?.name ?? "상대"}님이 먼저 답한 문항이 있어요.`
+            : "취향과 마음을 서로 얼마나 아는지 맞혀 봐요."}
+        </Hint>
+        <Button
+          secondary
+          title="퀴즈 열기"
+          onPress={() => router.push("/quiz")}
+        />
+      </Card>
+    ),
     dictionary: (
-      <Card green>
+      <Card>
         <H>우리 사전</H>
         {data.expressions[0] ? (
           <View style={{ gap: 4 }}>
@@ -222,13 +245,13 @@ export default function Today() {
     <Screen>
       <View style={[homeStyles.cover, { backgroundColor: cover.cover }]}>
         <View style={styles.row}>
-          <Hint>
+          <Text style={styles.bold}>
             {asDate(data.today).toLocaleDateString("ko-KR", {
               month: "long",
               day: "numeric",
               weekday: "long",
             })}
-          </Hint>
+          </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="우리 홈 꾸미기"
@@ -238,9 +261,9 @@ export default function Today() {
             <SymbolView
               name={{ ios: "slider.horizontal.3", android: "tune" }}
               size={16}
-              tintColor={cover.ink}
+              tintColor={color.ink}
             />
-            <Text style={{ fontWeight: "600", color: cover.ink }}>
+            <Text style={{ fontWeight: "600", color: color.ink }}>
               홈 꾸미기
             </Text>
           </Pressable>
@@ -251,17 +274,26 @@ export default function Today() {
             accessibilityLabel={data.title + " 이름 변경"}
             style={{ flex: 1, gap: 5 }}
             onPress={() => {
-              setName(data.title);
               setSheet("name");
             }}
           >
             <Title>{data.title}</Title>
-            <Hint>{data.members.map((m) => m.name).join(" · ")}</Hint>
+            <Text style={styles.text}>
+              만난 지 {dayDiff(data.today, data.since) + 1}일째
+            </Text>
           </Pressable>
           <SpaceIcon size={75} />
         </View>
+        <View style={styles.row}>
+          <Text style={[styles.text, { flex: 1 }]}>
+            {missed
+              ? `${other?.name ?? "상대"}님이 ${missed}에 보고 싶대요`
+              : `${next.count}주년까지 ${dayDiff(next.date, data.today)}일`}
+          </Text>
+          <MissYouButton />
+        </View>
       </View>
-      {data.home.blocks.map((id) => (
+      {ordered.map((id) => (
         <React.Fragment key={id}>{blocks[id]}</React.Fragment>
       ))}
       {!data.home.blocks.length && (
@@ -285,32 +317,11 @@ export default function Today() {
         <OpenLetter letter={openedLetter} close={() => setOpenedLetter(null)} />
       )}
       <Invite />
-      <HomeIconPicker />
       {sheet === "upload" && <Upload close={() => setSheet(null)} />}
       {sheet === "letter" && (
         <Compose photo={recent} close={() => setSheet(null)} />
       )}
-      {sheet === "name" && (
-        <Sheet title="둘이 부를 앱 이름" onClose={() => setSheet(null)}>
-          <Entry
-            accessibilityLabel="우리 공간 이름"
-            maxLength={30}
-            value={name}
-            onChangeText={setName}
-          />
-          <Hint>두 사람의 홈에 함께 표시돼요.</Hint>
-          <Button
-            title="이름 저장"
-            disabled={busy || !name.trim()}
-            onPress={() =>
-              void run(async () => {
-                await write("/room/title", { title: name }, "PUT");
-                setSheet(null);
-              })
-            }
-          />
-        </Sheet>
-      )}
+      {sheet === "name" && <RenameSpace close={() => setSheet(null)} />}
       {detail && <PhotoDetail photo={detail} close={() => setDetail(null)} />}
     </Screen>
   );
@@ -322,19 +333,17 @@ const homeStyles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
     minHeight: 44,
-    paddingHorizontal: 10,
-    borderRadius: 22,
-    backgroundColor: color.faint,
+    paddingHorizontal: 4,
   },
   moment: { width: 156, marginRight: 12, gap: 6, paddingBottom: 6 },
-  cover: { borderRadius: 30, borderCurve: "continuous", padding: 19, gap: 10 },
+  cover: { borderRadius: radius.card, padding: 18, gap: 10 },
   edit: {
     flexDirection: "row",
     gap: 6,
     minHeight: 44,
     alignItems: "center",
-    paddingHorizontal: 13,
-    borderRadius: 24,
-    backgroundColor: "rgba(255,255,255,0.72)",
+    paddingHorizontal: 12,
+    borderRadius: radius.control,
+    backgroundColor: color.paper,
   },
 });

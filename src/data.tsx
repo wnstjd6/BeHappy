@@ -10,6 +10,29 @@ import { AppState, Platform } from "react-native";
 import Constants from "expo-constants";
 import { defaultHome, type HomeLayout } from "./home-settings";
 import * as SecureStore from "expo-secure-store";
+import * as Notifications from "expo-notifications";
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+  }),
+});
+// Simulators and builds without an EAS project id cannot get a push token.
+async function pushToken() {
+  const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+  if (!projectId) return null;
+  if (Platform.OS === "android")
+    await Notifications.setNotificationChannelAsync("default", {
+      name: "BeHappy",
+      importance: Notifications.AndroidImportance.HIGH,
+    });
+  const { status } = await Notifications.requestPermissionsAsync();
+  if (status !== "granted") return null;
+  return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+}
 
 export type Photo = {
   id: string;
@@ -34,6 +57,33 @@ export type DateLog = {
   day: string;
   first: string;
   second: string;
+  area: string;
+};
+export type Stop = { time: string; place: string; note: string };
+export type Itinerary = {
+  id: string;
+  author: string;
+  title: string;
+  day: string;
+  area: string;
+  stops: Stop[];
+  revision: number;
+};
+export type Review = {
+  dateId: string;
+  author: string;
+  again: number;
+  note: string;
+  stars: number;
+};
+export type Plan = {
+  id: string;
+  author: string;
+  first: string;
+  second: string;
+  area: string;
+  day: string;
+  status: "pending" | "accepted" | "declined" | "replaced" | "done" | "missed";
 };
 export type Question = {
   day: string;
@@ -41,6 +91,15 @@ export type Question = {
   unlocked: boolean;
   count: number;
   answers: { author: string; body: string }[];
+};
+type QuizPick = { self: number; guess: number };
+export type QuizItem = {
+  item: number;
+  prompt: string;
+  options: string[];
+  mine: QuizPick | null;
+  partner: QuizPick | null;
+  waiting: boolean;
 };
 export type Expression = {
   id: string;
@@ -57,7 +116,20 @@ export type Space = {
   expressions: Expression[];
   home: HomeLayout;
   wishes: { id: string; title: string; done: number }[];
+  marks: {
+    id: string;
+    author: string;
+    title: string;
+    day: string;
+    yearly: number;
+  }[];
+  upcoming: { id: string | null; title: string; date: string; days: number }[];
   questions: Question[];
+  streak: number;
+  nudge: string | null;
+  plans: Plan[];
+  itineraries: Itinerary[];
+  quiz: QuizItem[];
   me: string;
   title: string;
   today: string;
@@ -68,7 +140,7 @@ export type Space = {
   photos: Photo[];
   letters: Letter[];
   dates: DateLog[];
-  reviews: { dateId: string; author: string; again: number; note: string }[];
+  reviews: Review[];
 };
 const metroAddress = Constants.expoConfig?.hostUri;
 const host = metroAddress
@@ -80,6 +152,15 @@ export const API = (
   process.env.EXPO_PUBLIC_API_URL || "http://" + host + ":4318"
 ).replace(/\/$/, "");
 const credentialKey = "twocut.session.v1";
+// Development builds remember every member signed in on this device.
+const devSessionsKey = "twocut.dev-sessions.v1";
+async function devSessions(): Promise<Record<string, string>> {
+  try {
+    return JSON.parse((await SecureStore.getItemAsync(devSessionsKey)) || "{}");
+  } catch {
+    return {};
+  }
+}
 export const keyForWrite = () =>
   Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
 export function dateKey(date: Date) {
@@ -178,6 +259,7 @@ type Session = {
   refresh: () => Promise<void>;
   connect: (action: "rooms" | "join", input: object) => Promise<void>;
   write: (path: string, body: object, method?: string) => Promise<any>;
+  switchToPartner: () => Promise<void>;
 };
 const Context = createContext<Session | null>(null);
 export function Provider({ children }: { children: React.ReactNode }) {
@@ -204,6 +286,13 @@ export function Provider({ children }: { children: React.ReactNode }) {
           home: state.home ?? defaultHome,
           expressions: state.expressions ?? [],
           wishes: state.wishes ?? [],
+          marks: state.marks ?? [],
+          streak: state.streak ?? 0,
+          nudge: state.nudge ?? null,
+          plans: state.plans ?? [],
+          itineraries: state.itineraries ?? [],
+          quiz: state.quiz ?? [],
+          upcoming: state.upcoming ?? [],
         });
         setError("");
       }
@@ -224,6 +313,14 @@ export function Provider({ children }: { children: React.ReactNode }) {
   }, [token]);
   useEffect(() => {
     if (!token) return;
+    pushToken()
+      .then(
+        (push) => push && request("/push-token", token, "PUT", { token: push }),
+      )
+      .catch(() => undefined);
+  }, [token]);
+  useEffect(() => {
+    if (!token) return;
     void refresh();
     const id = setInterval(() => {
       if (AppState.currentState === "active") void refresh();
@@ -241,6 +338,32 @@ export function Provider({ children }: { children: React.ReactNode }) {
     await SecureStore.setItemAsync(credentialKey, result.token);
     setToken(result.token);
   }
+  useEffect(() => {
+    if (!__DEV__ || !token || !data) return;
+    devSessions()
+      .then((all) =>
+        SecureStore.setItemAsync(
+          devSessionsKey,
+          JSON.stringify({ ...all, [data.me]: token }),
+        ),
+      )
+      .catch(() => undefined);
+  }, [token, data?.me]);
+  async function switchToPartner() {
+    const partner = data?.members.find((m) => m.id !== data.me);
+    if (!__DEV__ || !partner) return;
+    const all = await devSessions();
+    const next =
+      all[partner.id] ||
+      (await request("/dev/partner-token", token, "POST", {})).token;
+    await SecureStore.setItemAsync(
+      devSessionsKey,
+      JSON.stringify({ ...all, [partner.id]: next }),
+    );
+    await SecureStore.setItemAsync(credentialKey, next);
+    setData(null);
+    setToken(next);
+  }
   async function write(path: string, body: object, method = "POST") {
     const r = await request(path, token, method, body);
     await refresh();
@@ -248,7 +371,16 @@ export function Provider({ children }: { children: React.ReactNode }) {
   }
   return (
     <Context.Provider
-      value={{ token, data, ready, error, refresh, connect, write }}
+      value={{
+        token,
+        data,
+        ready,
+        error,
+        refresh,
+        connect,
+        write,
+        switchToPartner,
+      }}
     >
       {children}
     </Context.Provider>

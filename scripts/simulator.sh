@@ -22,7 +22,7 @@ if ! api_ready; then
     exit 1
   fi
   npm --prefix server run build --silent
-  HOST=127.0.0.1 PORT=4318 node server/dist/main.js &
+  BEHAPPY_DEV=1 HOST=127.0.0.1 PORT=4318 node server/dist/main.js &
   api_pid=$!
   for ((i=0; i<40; i++)); do
     if api_ready || ! kill -0 "$api_pid" 2>/dev/null; then break; fi

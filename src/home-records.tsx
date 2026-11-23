@@ -9,6 +9,7 @@ import {
   memberName,
   useRoom,
   type Space,
+  type Review,
 } from "./data";
 import {
   Button,
@@ -20,6 +21,8 @@ import {
   color,
   styles,
   useSubmit,
+  radius,
+  Stars,
 } from "./ui";
 
 function openDay(day: string) {
@@ -53,7 +56,7 @@ export function WeekBlock({ data }: { data: Space }) {
                 key + (marked.has(key) ? " 기록 있음" : " 기록 보기")
               }
               onPress={() => openDay(key)}
-              style={[record.day, current && { backgroundColor: color.mint }]}
+              style={[record.day, current && record.today]}
             >
               <Text style={styles.hint}>{weekday}</Text>
               <Text style={styles.bold}>{date.getDate()}</Text>
@@ -80,6 +83,28 @@ export function WeekBlock({ data }: { data: Space }) {
   );
 }
 
+function average(data: Space, dateId: string) {
+  const stars = data.reviews
+    .filter((r) => r.dateId === dateId && r.stars > 0)
+    .map((r) => r.stars);
+  return stars.length ? stars.reduce((a, b) => a + b, 0) / stars.length : 0;
+}
+
+export function ReviewLine({ data, review }: { data: Space; review: Review }) {
+  return (
+    <View style={{ gap: 2 }}>
+      <View style={[styles.row, { justifyContent: "flex-start" }]}>
+        <Text style={styles.bold}>{memberName(data, review.author)}</Text>
+        {review.stars > 0 && <Stars value={review.stars} size={14} />}
+        <Text style={styles.text}>
+          {review.again ? "또 갈래요" : "한 번이면 충분"}
+        </Text>
+      </View>
+      {!!review.note && <Text style={styles.text}>{review.note}</Text>}
+    </View>
+  );
+}
+
 export function PlacesBlock({ data }: { data: Space }) {
   const [open, setOpen] = useState(false);
   const reviewed = data.dates.filter((d) =>
@@ -93,10 +118,14 @@ export function PlacesBlock({ data }: { data: Space }) {
         {latest ? (
           <>
             <Text style={styles.bold}>{latest.first}</Text>
-            <Hint>
-              {data.reviews.find((r) => r.dateId === latest.id)?.note ||
-                "다시 가고 싶은지 남긴 곳이에요."}
-            </Hint>
+            {average(data, latest.id) > 0 && (
+              <View style={[styles.row, { justifyContent: "flex-start" }]}>
+                <Stars value={Math.round(average(data, latest.id))} />
+                <Text style={styles.text}>
+                  {average(data, latest.id).toFixed(1)}
+                </Text>
+              </View>
+            )}
           </>
         ) : (
           <Hint>
@@ -132,11 +161,7 @@ export function PlacesBlock({ data }: { data: Space }) {
               {data.reviews
                 .filter((r) => r.dateId === d.id)
                 .map((r) => (
-                  <Hint key={r.author}>
-                    {memberName(data, r.author)} ·{" "}
-                    {r.again ? "또 갈래요" : "한 번이면 충분"}
-                    {r.note ? " · " + r.note : ""}
-                  </Hint>
+                  <ReviewLine key={r.author} data={data} review={r} />
                 ))}
               <Button
                 secondary
@@ -163,7 +188,7 @@ export function WishesBlock({ data }: { data: Space }) {
   const pending = data.wishes.filter((w) => !w.done);
   return (
     <>
-      <Card green>
+      <Card>
         <H>둘의 버킷리스트</H>
         <Hint>
           {data.wishes.length
@@ -262,15 +287,18 @@ const record = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 2,
-    borderRadius: 16,
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: "transparent",
   },
+  today: { borderColor: color.green },
   dot: { width: 4, height: 4, borderRadius: 2 },
   wish: {
     flexDirection: "row",
     gap: 12,
     alignItems: "center",
     backgroundColor: color.paper,
-    borderRadius: 18,
+    borderRadius: radius.control,
     padding: 14,
     minHeight: 50,
   },

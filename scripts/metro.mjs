@@ -6,7 +6,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const root = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
 const port = 8431;
-const origin = `http://127.0.0.1:${port}`;
+// Metro --localhost may bind only ::1, so let Node try both families.
+const origin = `http://localhost:${port}`;
 
 async function isBeHappy() {
   try {
@@ -26,7 +27,7 @@ async function isBeHappy() {
 
 function occupied() {
   return new Promise((resolve) => {
-    const socket = createConnection(port, "127.0.0.1");
+    const socket = createConnection(port, "localhost");
     socket.setTimeout(500);
     socket.once("connect", () => {
       socket.destroy();

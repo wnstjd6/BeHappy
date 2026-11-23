@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { Text } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import { keyForWrite, useRoom } from "../../src/data";
 import { Conversation } from "../../src/conversation";
 import { MealPicker } from "../../src/meal-picker";
@@ -13,54 +14,197 @@ import {
   Screen,
   Sheet,
   Title,
+  color,
+  radius,
   styles,
   useSubmit,
 } from "../../src/ui";
-const ideas = [
-  ["동네 카페", "가까운 공원 산책"],
-  ["따뜻한 점심", "동네 서점 구경"],
-  ["작은 빵집", "마음에 드는 골목에서 사진 찍기"],
-  ["디저트 가게", "소품 가게 둘러보기"],
-];
+import courses from "../../src/courses.json";
+import { PlanStatus, useSendPlan } from "../../src/plan";
+import { datePins } from "../../src/date-pins";
+import MapView, { Marker } from "react-native-maps";
+
+const areas = [...new Set(courses.map((c) => c.area))];
 export default function Dates() {
   const { data, write } = useRoom(),
-    { busy, run } = useSubmit();
-  const [cursor, setCursor] = useState(0),
+    { busy, run } = useSubmit(),
+    send = useSendPlan();
+  const [cursor, setCursor] = useState(() =>
+      Math.floor(Math.random() * courses.length),
+    ),
+    [area, setArea] = useState<string | null>(null),
     [edit, setEdit] = useState(false),
     [first, setFirst] = useState(""),
     [second, setSecond] = useState(""),
     [request, setRequest] = useState("");
   if (!data) return null;
+  const { pins, region } = datePins(data);
+  const upcoming = data.itineraries.filter((i) => i.day >= data.today);
   const saved = data.photos.filter((p) => p.saved && p.place),
-    fallback = ideas[cursor % ideas.length];
-  const place = saved.length ? saved[cursor % saved.length].place : fallback[0];
+    list = area ? courses.filter((c) => c.area === area) : courses,
+    course = list[cursor % list.length],
+    fromSaved = !area && saved.length > 0;
+  const place = fromSaved ? saved[cursor % saved.length].place : course.first;
   return (
     <Screen>
       <Title>일단 만나</Title>
-      <Hint>
-        {saved.length
-          ? "‘같이 가자’에 담은 장소에서 시작해요."
-          : "아직 찜한 장소가 없어요. 아래 아이디어로 시작해 보세요."}
-      </Hint>
-      <Card green>
-        <H>오늘의 데이트 코스</H>
-        <Text style={styles.bold}>1　{place}</Text>
-        <Text style={styles.bold}>2　{fallback[1]}</Text>
+      <PlanStatus />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 8 }}
+      >
+        {[null, ...areas].map((a) => (
+          <Pressable
+            key={a ?? "all"}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: area === a }}
+            onPress={() => {
+              setArea(a);
+              setCursor(Math.floor(Math.random() * courses.length));
+            }}
+            style={[chip.base, area === a && chip.on]}
+          >
+            <Text style={[styles.bold, area === a && { color: color.paper }]}>
+              {a ?? "전체"}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      <Card>
+        <View style={styles.row}>
+          <H>{fromSaved ? "찜한 곳에서 시작" : course.area + " 코스"}</H>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="다른 코스 보기"
+            onPress={() => {
+              const length = fromSaved ? saved.length : list.length;
+              setCursor(
+                // Any other course at random, never the one on screen.
+                length > 1
+                  ? (cursor % length) +
+                      1 +
+                      Math.floor(Math.random() * (length - 1))
+                  : cursor,
+              );
+            }}
+            style={chip.icon}
+          >
+            <SymbolView
+              name={{ ios: "shuffle", android: "shuffle" }}
+              size={18}
+              tintColor={color.ink}
+            />
+          </Pressable>
+        </View>
+        {[place, course.second].map((step, n) => (
+          <View key={n} style={chip.step}>
+            <Text style={chip.number}>{n + 1}</Text>
+            <Text style={[styles.text, { flex: 1 }]}>{step}</Text>
+          </View>
+        ))}
+        <Button
+          title="이 코스로 오늘 볼래?"
+          disabled={busy}
+          onPress={() =>
+            void run(async () => {
+              await send({
+                area: fromSaved ? "" : course.area,
+                first: place,
+                second: course.second,
+              });
+            })
+          }
+        />
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setFirst(place);
+            setSecond(course.second);
+            setRequest(keyForWrite());
+            setEdit(true);
+          }}
+          style={chip.link}
+        >
+          <Text style={[styles.bold, { color: color.green }]}>
+            바로 기록하기
+          </Text>
+        </Pressable>
+      </Card>
+      <Card>
+        <H>함께 짜는 코스</H>
+        {upcoming.length ? (
+          upcoming.map((i) => (
+            <Pressable
+              key={i.id}
+              accessibilityRole="button"
+              accessibilityLabel={i.day + " " + i.title + " 코스 보기"}
+              onPress={() =>
+                router.push({ pathname: "/itinerary", params: { id: i.id } })
+              }
+              style={{ minHeight: 44, justifyContent: "center", gap: 2 }}
+            >
+              <Text style={styles.bold}>{i.title}</Text>
+              <Text style={styles.text}>
+                {i.day}, {i.stops.length}곳
+              </Text>
+            </Pressable>
+          ))
+        ) : (
+          <Hint>
+            계획하고 싶은 날엔 시간과 장소를 미리 짜 두고 둘이 같이 봐요.
+          </Hint>
+        )}
         <Button
           secondary
-          title="다른 코스 보기"
-          onPress={() => setCursor(cursor + 1)}
+          title="코스 짜기"
+          onPress={() => router.push("/itinerary")}
         />
       </Card>
-      <Button
-        title="이 코스로 데이트 기록하기"
-        onPress={() => {
-          setFirst(place);
-          setSecond(fallback[1]);
-          setRequest(keyForWrite());
-          setEdit(true);
-        }}
-      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`우리 데이트 지도, 다녀온 동네 ${pins.length}곳`}
+        onPress={() => router.push("/date-map")}
+      >
+        <Card>
+          <View style={styles.row}>
+            <H>우리 데이트 지도</H>
+            <SymbolView
+              name={{ ios: "chevron.right", android: "chevron_right" }}
+              size={16}
+              tintColor={color.muted}
+            />
+          </View>
+          <View pointerEvents="none" style={chip.preview}>
+            <MapView
+              style={{ flex: 1 }}
+              region={region}
+              mapType="mutedStandard"
+              showsPointsOfInterests={false}
+              scrollEnabled={false}
+              zoomEnabled={false}
+              rotateEnabled={false}
+              pitchEnabled={false}
+            >
+              {pins.map((p) => (
+                <Marker
+                  key={p.area}
+                  coordinate={{ latitude: p.lat, longitude: p.lng }}
+                >
+                  <View style={chip.pea}>
+                    <Text style={chip.peaText}>{p.count}</Text>
+                  </View>
+                </Marker>
+              ))}
+            </MapView>
+          </View>
+          <Text style={styles.text}>
+            {pins.length
+              ? `다녀온 동네 ${pins.length}곳, 데이트 ${data.dates.length}번`
+              : "다녀온 데이트를 기록하면 동네마다 완두콩이 놓여요."}
+          </Text>
+        </Card>
+      </Pressable>
       <MealPicker />
       <Conversation
         first={data.members.find((m) => m.id === data.me)?.name}
@@ -91,7 +235,12 @@ export default function Dates() {
             disabled={busy || !first.trim()}
             onPress={() =>
               void run(async () => {
-                await write("/dates", { first, second, request });
+                await write("/dates", {
+                  first,
+                  second,
+                  request,
+                  area: fromSaved ? "" : course.area,
+                });
                 setEdit(false);
                 router.navigate({
                   pathname: "/calendar",
@@ -105,3 +254,57 @@ export default function Dates() {
     </Screen>
   );
 }
+
+const chip = StyleSheet.create({
+  base: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    justifyContent: "center",
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.paper,
+  },
+  on: { backgroundColor: color.green, borderColor: color.green },
+  icon: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: color.line,
+  },
+  step: { flexDirection: "row", alignItems: "center", gap: 12 },
+  number: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1.5,
+    borderColor: color.green,
+    color: color.green,
+    fontWeight: "700",
+    textAlign: "center",
+    lineHeight: 23,
+  },
+  link: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  preview: {
+    height: 150,
+    borderRadius: radius.control,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: color.line,
+  },
+  pea: {
+    minWidth: 24,
+    height: 24,
+    borderRadius: 12,
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.paper,
+    borderWidth: 2,
+    borderColor: color.green,
+  },
+  peaText: { fontSize: 12, fontWeight: "700", color: color.green },
+});

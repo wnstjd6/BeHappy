@@ -14,6 +14,7 @@ import {
   color,
   styles,
   useSubmit,
+  radius,
 } from "../src/ui";
 
 type Words = Pick<Expression, "term" | "meaning" | "origin" | "example">;
@@ -102,7 +103,7 @@ function EditExpression({
       }}
     >
       {stale && (
-        <Card peach>
+        <Card>
           <Hint>
             {current
               ? "상대가 이 표현을 다듬었어요. 바뀐 내용을 보고 이어서 적어 주세요."
@@ -233,12 +234,14 @@ const book = StyleSheet.create({
   cover: {
     padding: 22,
     gap: 10,
-    borderRadius: 28,
-    backgroundColor: color.mint,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.paper,
   },
   quote: {
     borderLeftWidth: 3,
-    borderColor: color.mint,
+    borderColor: color.line,
     paddingLeft: 12,
     paddingVertical: 3,
   },

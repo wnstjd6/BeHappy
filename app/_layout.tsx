@@ -1,9 +1,17 @@
-import { Stack } from "expo-router";
+import { useEffect } from "react";
+import { Stack, router } from "expo-router";
+import * as Notifications from "expo-notifications";
 import { Provider, useRoom } from "../src/data";
 import { SpaceIconProvider } from "../src/space-icon";
 
 function Navigation() {
   const { data } = useRoom();
+  const opened = Notifications.useLastNotificationResponse();
+  const connected = Boolean(data);
+  useEffect(() => {
+    const path = opened?.notification.request.content.data?.path;
+    if (connected && typeof path === "string") router.navigate(path as any);
+  }, [opened, connected]);
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Protected guard={Boolean(data)}>
@@ -13,6 +21,46 @@ function Navigation() {
           options={{
             headerShown: true,
             title: "우리 사전",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
+          name="date-map"
+          options={{
+            headerShown: true,
+            title: "우리 데이트",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
+          name="itinerary"
+          options={{
+            headerShown: true,
+            title: "데이트 코스 짜기",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
+          name="recap"
+          options={{
+            headerShown: true,
+            title: "돌아보기",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
+          name="quiz"
+          options={{
+            headerShown: true,
+            title: "서로 얼마나 알까",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
+          name="anniversaries"
+          options={{
+            headerShown: true,
+            title: "기념일",
             headerBackButtonDisplayMode: "minimal",
           }}
         />

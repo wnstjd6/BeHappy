@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Image, Pressable, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { ReviewLine } from "../../src/home-records";
 import { router, useLocalSearchParams } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import {
   asDate,
   dateKey,
+  dayDiff,
   memberName,
   photoSource,
   useRoom,
@@ -18,16 +21,20 @@ import {
   Gallery,
   H,
   Hint,
-  P,
   Screen,
   Sheet,
   Title,
   color,
+  radius,
   styles,
   useSubmit,
+  Stars,
 } from "../../src/ui";
+import { searchRecords } from "../../src/search";
+import { EditDate } from "../../src/edit-date";
 import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
+
 import { QuestionCard } from "../../src/question";
 function Review({ item, close }: { item: DateLog; close: () => void }) {
   const { data, write } = useRoom(),
@@ -38,7 +45,8 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
   const [again, setAgain] = useState<boolean | null>(
       existing ? !!existing.again : null,
     ),
-    [note, setNote] = useState(existing?.note || "");
+    [note, setNote] = useState(existing?.note || ""),
+    [stars, setStars] = useState(existing?.stars ?? 0);
   return (
     <Sheet
       title="데이트 한 줄 평"
@@ -47,6 +55,8 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
       }}
     >
       <H>{item.first}</H>
+      <Hint>별점을 매겨 주세요.</Hint>
+      <Stars value={stars} onChange={setStars} size={26} />
       <Hint>다시 가고 싶은 곳인가요?</Hint>
       <View style={styles.row}>
         <Button
@@ -70,12 +80,12 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
       />
       <Button
         title="내 평가 저장"
-        disabled={busy || again === null}
+        disabled={busy || again === null || !stars}
         onPress={() =>
           void run(async () => {
             await write(
               "/dates/" + item.id + "/review",
-              { again, note },
+              { again, note, stars },
               "PUT",
             );
             close();
@@ -87,19 +97,26 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
 }
 export default function Calendar() {
   const { data, token } = useRoom();
-  const params = useLocalSearchParams<{ day?: string }>();
+  const params = useLocalSearchParams<{ day?: string; review?: string }>();
   const [selected, setSelected] = useState(data!.today),
     [month, setMonth] = useState(data!.today.slice(0, 7)),
     [pic, setPic] = useState<Photo | null>(null),
     [letter, setLetter] = useState<Letter | null>(null),
     [log, setLog] = useState<DateLog | null>(null),
-    [upload, setUpload] = useState(false);
+    [upload, setUpload] = useState(false),
+    [query, setQuery] = useState(""),
+    [fixing, setFixing] = useState<DateLog | null>(null);
   useEffect(() => {
     if (params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day)) {
       setSelected(params.day);
       setMonth(params.day.slice(0, 7));
     }
   }, [params.day]);
+  // Coming back from "다녀왔어요": open the rating sheet right away.
+  const reviewing = data!.dates.find((d) => d.id === params.review);
+  useEffect(() => {
+    if (reviewing) setLog(reviewing);
+  }, [reviewing?.id]);
   const photos = useMemo(() => {
     const groups = new Map<string, Photo[]>();
     for (const p of data!.photos) {
@@ -124,8 +141,11 @@ export default function Calendar() {
   const marked = new Set([
     ...data!.letters.map((l) => l.opensOn),
     ...data!.dates.map((d) => d.day),
+    ...data!.itineraries.map((i) => i.day),
     ...data!.questions.filter((q) => q.count > 0).map((q) => q.day),
   ]);
+  const events = new Map(data!.upcoming.map((e) => [e.date, e.title]));
+  const hits = useMemo(() => searchRecords(data!, query), [data, query]);
   const shift = (n: number) => {
     const day = dateKey(
       new Date(start.getFullYear(), start.getMonth() + n, 1, 12),
@@ -136,179 +156,320 @@ export default function Calendar() {
   return (
     <Screen>
       <View style={styles.row}>
-        <View style={{ flex: 1 }}>
-          <Title>커플 캘린더</Title>
-        </View>
+        <Title>우리 캘린더</Title>
         <Button
           secondary
-          title="우리 사전"
-          onPress={() => router.push("/dictionary")}
+          title="돌아보기"
+          onPress={() => router.push("/recap")}
         />
       </View>
-      <View style={styles.row}>
-        <Button secondary title="‹ 이전" onPress={() => shift(-1)} />
-        <H>
-          {start.getFullYear()}년 {start.getMonth() + 1}월
-        </H>
-        <Button secondary title="다음 ›" onPress={() => shift(1)} />
-      </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        {["일", "월", "화", "수", "목", "금", "토"].map((w) => (
-          <Text
-            key={w}
-            style={{
-              width: "14.2857%",
-              textAlign: "center",
-              color: color.muted,
-              paddingBottom: 8,
-            }}
-          >
-            {w}
-          </Text>
-        ))}
-        {days.map((d, i) => {
-          if (!d) return <View key={i} style={{ width: "14.2857%" }} />;
-          const dayPhotos = photos.get(d) || [],
-            covers = data!.members
-              .map((m) => dayPhotos.find((photo) => photo.author === m.id))
-              .filter((photo): photo is Photo => !!photo),
-            chosen = selected === d;
-          return (
+      <Entry
+        accessibilityLabel="기록 검색"
+        placeholder="편지, 장소, 질문, 우리 말로 찾기"
+        clearButtonMode="while-editing"
+        returnKeyType="search"
+        value={query}
+        onChangeText={setQuery}
+      />
+      {query.trim() ? (
+        <>
+          <Hint>
+            {hits.length
+              ? `‘${query.trim()}’ 기록 ${hits.length}개`
+              : `‘${query.trim()}’이(가) 들어간 기록이 없어요.`}
+          </Hint>
+          {hits.map((hit) => (
             <Pressable
+              key={hit.key}
               accessibilityRole="button"
-              accessibilityState={{ selected: chosen }}
-              accessibilityLabel={d + " 사진 " + dayPhotos.length + "장"}
-              key={i}
-              onPress={() => setSelected(d)}
-              style={{
-                width: "14.2857%",
-                minHeight: 53,
-                alignItems: "center",
-                padding: 2,
+              accessibilityLabel={hit.kind + " " + hit.day + " " + hit.text}
+              onPress={() => {
+                setQuery("");
+                if (hit.route) return router.push(hit.route);
+                setSelected(hit.day);
+                setMonth(hit.day.slice(0, 7));
               }}
             >
-              <View
-                style={{
-                  width: "100%",
-                  height: 49,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: chosen ? color.mint : color.paper,
-                  borderRadius: 10,
-                  borderColor: chosen ? color.green : "transparent",
-                  borderWidth: 1,
-                  overflow: "hidden",
-                }}
-              >
-                {covers.length > 0 && (
+              <Card>
+                <Hint>
+                  {hit.kind}, {hit.day}
+                </Hint>
+                <Text numberOfLines={2} style={styles.text}>
+                  {hit.text}
+                </Text>
+              </Card>
+            </Pressable>
+          ))}
+        </>
+      ) : (
+        <>
+          <View style={styles.row}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="이전 달"
+              hitSlop={8}
+              onPress={() => shift(-1)}
+              style={cal.arrow}
+            >
+              <SymbolView
+                name={{ ios: "chevron.left", android: "chevron_left" }}
+                size={18}
+                tintColor={color.ink}
+              />
+            </Pressable>
+            <H>
+              {start.getFullYear()}년 {start.getMonth() + 1}월
+            </H>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="다음 달"
+              hitSlop={8}
+              onPress={() => shift(1)}
+              style={cal.arrow}
+            >
+              <SymbolView
+                name={{ ios: "chevron.right", android: "chevron_right" }}
+                size={18}
+                tintColor={color.ink}
+              />
+            </Pressable>
+          </View>
+          <View style={cal.month}>
+            {["일", "월", "화", "수", "목", "금", "토"].map((w) => (
+              <Text key={w} style={cal.weekday}>
+                {w}
+              </Text>
+            ))}
+            {days.map((d, i) => {
+              if (!d) return <View key={i} style={cal.cell} />;
+              const dayPhotos = photos.get(d) || [],
+                covers = data!.members
+                  .map((m) => dayPhotos.find((photo) => photo.author === m.id))
+                  .filter((photo): photo is Photo => !!photo),
+                chosen = selected === d,
+                today = d === data!.today;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: chosen }}
+                  accessibilityLabel={
+                    d +
+                    (events.has(d) ? " " + events.get(d) : "") +
+                    " 사진 " +
+                    dayPhotos.length +
+                    "장"
+                  }
+                  key={i}
+                  onPress={() => setSelected(d)}
+                  style={cal.cell}
+                >
                   <View
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      flexDirection: "row",
-                    }}
+                    style={[
+                      cal.number,
+                      today && cal.today,
+                      chosen && cal.chosen,
+                    ]}
                   >
-                    {covers.map((photo) => (
+                    <Text
+                      style={[cal.numberText, chosen && { color: color.paper }]}
+                    >
+                      {Number(d.slice(-2))}
+                    </Text>
+                    {events.has(d) && (
+                      <View style={cal.heart}>
+                        <SymbolView
+                          name={{ ios: "heart.fill", android: "favorite" }}
+                          size={10}
+                          tintColor={color.green}
+                        />
+                      </View>
+                    )}
+                  </View>
+                  <View style={cal.peas}>
+                    {covers.map((photo, n) => (
                       <Image
                         key={photo.id}
                         source={photoSource(photo.id, token)}
-                        style={{ flex: 1, height: "100%" }}
+                        style={[cal.pea, n > 0 && { marginLeft: -7 }]}
                       />
                     ))}
+                    {!covers.length && marked.has(d) && (
+                      <View style={cal.dot} />
+                    )}
                   </View>
-                )}
-                <Text
-                  style={{
-                    fontWeight: d === data!.today ? "800" : "500",
-                    color: covers.length ? "white" : color.ink,
-                    backgroundColor: covers.length
-                      ? "#26362BA8"
-                      : "transparent",
-                    borderRadius: 6,
-                    paddingHorizontal: 4,
-                  }}
-                >
-                  {Number(d.slice(-2))}
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={styles.row}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <H>
+                {asDate(selected).toLocaleDateString("ko-KR", {
+                  month: "long",
+                  day: "numeric",
+                  weekday: "long",
+                })}
+              </H>
+              {selected >= data!.since && (
+                <Text style={styles.text}>
+                  {events.get(selected) ??
+                    "만난 지 " + (dayDiff(selected, data!.since) + 1) + "일째"}
                 </Text>
-                {marked.has(d) && (
-                  <View
-                    style={{
-                      width: 5,
-                      height: 5,
-                      borderRadius: 3,
-                      backgroundColor: covers.length ? "white" : color.green,
-                      position: "absolute",
-                      bottom: 3,
-                    }}
-                  />
-                )}
-              </View>
-            </Pressable>
-          );
-        })}
-      </View>
-      <View style={styles.row}>
-        <H>
-          {asDate(selected).toLocaleDateString("ko-KR", {
-            month: "long",
-            day: "numeric",
-          })}
-          의 기록
-        </H>
-        <Button
-          secondary
-          title="오늘"
-          onPress={() => {
-            setSelected(data!.today);
-            setMonth(data!.today.slice(0, 7));
-          }}
-        />
-      </View>
-      {(photos.get(selected) || []).length ? (
-        <Gallery photos={photos.get(selected)!} open={setPic} />
-      ) : (
-        <Hint>이날 올린 사진이 아직 없어요.</Hint>
-      )}
-      {selected === data!.today && (
-        <Button
-          secondary
-          title="오늘 사진 남기기"
-          onPress={() => setUpload(true)}
-        />
-      )}
-      {entries.map((entry) => (
-        <Card key={entry.id}>
-          <H>{entry.first}</H>
-          {!!entry.second && <Hint>이어서 · {entry.second}</Hint>}
-          {data!.reviews
-            .filter((v) => v.dateId === entry.id)
-            .map((v) => (
-              <P key={v.author}>
-                {memberName(data!, v.author)} ·{" "}
-                {v.again ? "또 갈래요" : "한 번이면 충분"}
-                {v.note ? " · " + v.note : ""}
-              </P>
+              )}
+            </View>
+            {selected !== data!.today && (
+              <Button
+                secondary
+                title="오늘로"
+                onPress={() => {
+                  setSelected(data!.today);
+                  setMonth(data!.today.slice(0, 7));
+                }}
+              />
+            )}
+          </View>
+          {(photos.get(selected) || []).length ? (
+            <Gallery photos={photos.get(selected)!} open={setPic} />
+          ) : (
+            <Hint>이날 올린 사진이 아직 없어요.</Hint>
+          )}
+          {selected === data!.today && (
+            <Button
+              secondary
+              title="오늘 사진 남기기"
+              onPress={() => setUpload(true)}
+            />
+          )}
+          {data!.itineraries
+            .filter((i) => i.day === selected)
+            .map((i) => (
+              <Card key={i.id}>
+                <H>{i.title}</H>
+                {i.stops.map((s, n) => (
+                  <Text key={n} style={styles.text}>
+                    {s.time ? s.time + "  " : ""}
+                    {s.place}
+                  </Text>
+                ))}
+                <Button
+                  secondary
+                  title="코스 보기"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/itinerary",
+                      params: { id: i.id },
+                    })
+                  }
+                />
+              </Card>
             ))}
+          {entries.map((entry) => (
+            <Card key={entry.id}>
+              <View style={styles.row}>
+                <View style={{ flex: 1 }}>
+                  <H>{entry.first}</H>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="이 데이트 기록 고치기"
+                  onPress={() => setFixing(entry)}
+                  style={{ minHeight: 44, justifyContent: "center" }}
+                >
+                  <Text style={[styles.bold, { color: color.green }]}>
+                    고치기
+                  </Text>
+                </Pressable>
+              </View>
+              {!!entry.second && (
+                <Text style={styles.text}>이어서 {entry.second}</Text>
+              )}
+              {data!.reviews
+                .filter((v) => v.dateId === entry.id)
+                .map((v) => (
+                  <ReviewLine key={v.author} data={data!} review={v} />
+                ))}
+              <Button
+                secondary
+                title="내 평가 남기기"
+                onPress={() => setLog(entry)}
+              />
+            </Card>
+          ))}
+          {letters.map((l) => (
+            <Button
+              secondary
+              key={l.id}
+              title={memberName(data!, l.author) + "의 편지 읽기"}
+              onPress={() => setLetter(l)}
+            />
+          ))}
+          {question && <QuestionCard key={question.day} question={question} />}
+          {pic && <PhotoDetail photo={pic} close={() => setPic(null)} />}
+          {letter && (
+            <OpenLetter letter={letter} close={() => setLetter(null)} />
+          )}
+          {log && <Review item={log} close={() => setLog(null)} />}
+          {fixing && <EditDate item={fixing} close={() => setFixing(null)} />}
+          {upload && <Upload close={() => setUpload(false)} />}
           <Button
             secondary
-            title="내 평가 남기기"
-            onPress={() => setLog(entry)}
+            title="우리 사전 열기"
+            onPress={() => router.push("/dictionary")}
           />
-        </Card>
-      ))}
-      {letters.map((l) => (
-        <Button
-          secondary
-          key={l.id}
-          title={memberName(data!, l.author) + "의 편지 읽기"}
-          onPress={() => setLetter(l)}
-        />
-      ))}
-      {question && <QuestionCard key={question.day} question={question} />}
-      {pic && <PhotoDetail photo={pic} close={() => setPic(null)} />}
-      {letter && <OpenLetter letter={letter} close={() => setLetter(null)} />}
-      {log && <Review item={log} close={() => setLog(null)} />}
-      {upload && <Upload close={() => setUpload(false)} />}
+        </>
+      )}
     </Screen>
   );
 }
+
+const cal = StyleSheet.create({
+  arrow: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.paper,
+  },
+  month: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    backgroundColor: color.paper,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: color.line,
+    paddingVertical: 10,
+  },
+  weekday: {
+    width: "14.2857%",
+    textAlign: "center",
+    color: color.muted,
+    fontSize: 14,
+    paddingBottom: 6,
+  },
+  cell: { width: "14.2857%", height: 70, alignItems: "center", gap: 4 },
+  number: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
+    borderColor: "transparent",
+  },
+  today: { borderColor: color.green },
+  chosen: { backgroundColor: color.green, borderColor: color.green },
+  numberText: { fontSize: 16, color: color.ink, fontWeight: "600" },
+  heart: { position: "absolute", top: -3, right: -5 },
+  peas: { flexDirection: "row", height: 24, alignItems: "center" },
+  pea: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: color.paper,
+  },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: color.green },
+});

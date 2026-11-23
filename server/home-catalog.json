@@ -1,5 +1,6 @@
 {
   "blocks": {
+    "plan": "오늘 볼래?",
     "letter": "밤 편지",
     "photos": "일상 공유",
     "anniversary": "디데이",
@@ -9,6 +10,7 @@
     "talk": "대화주제 추천",
     "places": "맛집 기록장",
     "wishes": "둘의 버킷리스트",
+    "quiz": "서로 얼마나 알까",
     "dictionary": "우리 사전"
   },
   "themes": {
@@ -19,6 +21,7 @@
   "defaultBlocks": [
     "letter",
     "photos",
+    "plan",
     "anniversary",
     "question",
     "calendar",

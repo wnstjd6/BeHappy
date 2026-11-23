@@ -32,6 +32,7 @@ import {
 } from "../../src/ui";
 import { searchRecords } from "../../src/search";
 import { EditDate } from "../../src/edit-date";
+import { AddMark } from "../../src/add-mark";
 import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
 
@@ -105,7 +106,8 @@ export default function Calendar() {
     [log, setLog] = useState<DateLog | null>(null),
     [upload, setUpload] = useState(false),
     [query, setQuery] = useState(""),
-    [fixing, setFixing] = useState<DateLog | null>(null);
+    [fixing, setFixing] = useState<DateLog | null>(null),
+    [marking, setMarking] = useState(false);
   useEffect(() => {
     if (params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day)) {
       setSelected(params.day);
@@ -357,6 +359,11 @@ export default function Calendar() {
               onPress={() => setUpload(true)}
             />
           )}
+          <Button
+            secondary
+            title="이날을 기념일로 추가"
+            onPress={() => setMarking(true)}
+          />
           {data!.itineraries
             .filter((i) => i.day === selected)
             .map((i) => (
@@ -428,6 +435,9 @@ export default function Calendar() {
           {log && <Review item={log} close={() => setLog(null)} />}
           {fixing && <EditDate item={fixing} close={() => setFixing(null)} />}
           {upload && <Upload close={() => setUpload(false)} />}
+          {marking && (
+            <AddMark day={selected} close={() => setMarking(false)} />
+          )}
           <Button
             secondary
             title="우리 사전 열기"

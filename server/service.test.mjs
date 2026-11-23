@@ -476,3 +476,17 @@ test("'오늘 볼래?' plan: only the partner answers, accepting logs today's da
     ["ExpoPushToken[a]", "이든님이 좋대요"],
   ]);
 });
+test("the first morning of a month tells both partners last month's recap is ready", (t) => {
+  const sent = [];
+  let now = new Date("2026-11-30T03:00:00Z");
+  const service = createService(":memory:", () => now, (m) => sent.push(...m));
+  t.after(() => service.close());
+  const r = service.handle;
+  const a = r("POST", "/rooms", null, { ...create, since: "2026-11-01" }).token;
+  r("PUT", "/push-token", a, { token: "ExpoPushToken[a]" });
+  service.tick();
+  assert.ok(!sent.some((m) => m.data.path === "/recap"));
+  now = new Date("2026-12-01T00:30:00Z");
+  service.tick();
+  assert.deepEqual(sent.filter((m) => m.data.path === "/recap").map((m) => m.title), ["지난달 돌아보기가 준비됐어요"]);
+});

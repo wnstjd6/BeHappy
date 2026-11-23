@@ -33,6 +33,14 @@ function Navigation() {
           }}
         />
         <Stack.Screen
+          name="recap"
+          options={{
+            headerShown: true,
+            title: "돌아보기",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
           name="quiz"
           options={{
             headerShown: true,

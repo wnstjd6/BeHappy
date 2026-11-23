@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Linking, Text, View } from "react-native";
 import { router } from "expo-router";
-import Constants from "expo-constants";
+// Read from the bundle, not the native build, so a version bump shows without rebuilding.
+import { version } from "../../package.json";
 import * as Notifications from "expo-notifications";
 import { useRoom } from "../../src/data";
 import { RenameMe, RenameSpace } from "../../src/rename-space";
@@ -150,7 +151,7 @@ export default function Settings() {
           />
         </Card>
       )}
-      <Hint>BeHappy {Constants.expoConfig?.version}</Hint>
+      <Hint>BeHappy {version}</Hint>
       {sheet === "since" && <EditSince close={() => setSheet(null)} />}
       {sheet === "home" && (
         <HomeEditor

@@ -33,6 +33,7 @@ import {
 import { searchRecords } from "../../src/search";
 import { EditDate } from "../../src/edit-date";
 import { AttachPhoto } from "../../src/attach-photo";
+import { AddMark } from "../../src/add-mark";
 import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
 
@@ -108,7 +109,8 @@ export default function Calendar() {
     [log, setLog] = useState<DateLog | null>(null),
     [upload, setUpload] = useState(false),
     [query, setQuery] = useState(""),
-    [fixing, setFixing] = useState<DateLog | null>(null);
+    [fixing, setFixing] = useState<DateLog | null>(null),
+    [marking, setMarking] = useState(false);
   useEffect(() => {
     if (params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day)) {
       setSelected(params.day);
@@ -321,45 +323,60 @@ export default function Calendar() {
               );
             })}
           </View>
-          <View style={styles.row}>
-            <View style={{ flex: 1, gap: 2 }}>
-              <H>
-                {asDate(selected).toLocaleDateString("ko-KR", {
-                  month: "long",
-                  day: "numeric",
-                  weekday: "long",
-                })}
-              </H>
-              {selected >= data!.since && (
-                <Text style={styles.text}>
-                  {events.get(selected) ??
-                    "만난 지 " + (dayDiff(selected, data!.since) + 1) + "일째"}
-                </Text>
+          <Card>
+            <View style={styles.row}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <H>
+                  {asDate(selected).toLocaleDateString("ko-KR", {
+                    month: "long",
+                    day: "numeric",
+                    weekday: "long",
+                  })}
+                </H>
+                {selected >= data!.since && (
+                  <Text style={styles.text}>
+                    {events.get(selected) ??
+                      "만난 지 " +
+                        (dayDiff(selected, data!.since) + 1) +
+                        "일째"}
+                  </Text>
+                )}
+              </View>
+              {selected !== data!.today && (
+                <Button
+                  secondary
+                  title="오늘로"
+                  onPress={() => {
+                    setSelected(data!.today);
+                    setMonth(data!.today.slice(0, 7));
+                  }}
+                />
               )}
             </View>
-            {selected !== data!.today && (
-              <Button
-                secondary
-                title="오늘로"
-                onPress={() => {
-                  setSelected(data!.today);
-                  setMonth(data!.today.slice(0, 7));
-                }}
-              />
+            {(photos.get(selected) || []).length ? (
+              <Gallery photos={photos.get(selected)!} open={setPic} />
+            ) : (
+              <Hint>이날 올린 사진이 아직 없어요.</Hint>
             )}
-          </View>
-          {(photos.get(selected) || []).length ? (
-            <Gallery photos={photos.get(selected)!} open={setPic} />
-          ) : (
-            <Hint>이날 올린 사진이 아직 없어요.</Hint>
-          )}
-          {selected === data!.today && (
-            <Button
-              secondary
-              title="오늘 사진 남기기"
-              onPress={() => setUpload(true)}
-            />
-          )}
+            <View style={[styles.row, { gap: 8 }]}>
+              {selected === data!.today && (
+                <View style={{ flex: 1 }}>
+                  <Button
+                    secondary
+                    title="사진 남기기"
+                    onPress={() => setUpload(true)}
+                  />
+                </View>
+              )}
+              <View style={{ flex: 1 }}>
+                <Button
+                  secondary
+                  title="기념일 추가"
+                  onPress={() => setMarking(true)}
+                />
+              </View>
+            </View>
+          </Card>
           {data!.itineraries
             .filter((i) => i.day === selected)
             .map((i) => (
@@ -431,6 +448,9 @@ export default function Calendar() {
           {log && <Review item={log} close={() => setLog(null)} />}
           {fixing && <EditDate item={fixing} close={() => setFixing(null)} />}
           {upload && <Upload close={() => setUpload(false)} />}
+          {marking && (
+            <AddMark day={selected} close={() => setMarking(false)} />
+          )}
           <Button
             secondary
             title="우리 사전 열기"

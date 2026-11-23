@@ -89,6 +89,7 @@ export type Space = {
   }[];
   upcoming: { id: string | null; title: string; date: string; days: number }[];
   questions: Question[];
+  streak: number;
   me: string;
   title: string;
   today: string;
@@ -236,6 +237,7 @@ export function Provider({ children }: { children: React.ReactNode }) {
           expressions: state.expressions ?? [],
           wishes: state.wishes ?? [],
           marks: state.marks ?? [],
+          streak: state.streak ?? 0,
           upcoming: state.upcoming ?? [],
         });
         setError("");

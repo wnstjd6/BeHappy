@@ -384,3 +384,19 @@ test("morning tick reminds both partners once a day and opens scheduled letters"
   r("DELETE", "/marks/" + id, b);
   assert.deepEqual(r("GET", "/state", a).marks, []);
 });
+test("streak counts consecutive days both partners answered, keeping yesterday's run until today ends", (t) => {
+  const { a, b, r, state, move } = fixture(t);
+  const answer = (token) => r("PUT", "/answers", token, { day: state(token).today, answer: "응" });
+  assert.equal(state(a).streak, 0);
+  answer(a);
+  answer(b);
+  assert.equal(state(a).streak, 1);
+  move("2026-11-21T03:00:00Z");
+  assert.equal(state(a).streak, 1);
+  answer(a);
+  assert.equal(state(b).streak, 1);
+  answer(b);
+  assert.equal(state(b).streak, 2);
+  move("2026-11-23T03:00:00Z");
+  assert.equal(state(a).streak, 0);
+});

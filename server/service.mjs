@@ -421,6 +421,15 @@ export function createService(
         if (!buckets.has(row.day)) buckets.set(row.day, []);
         buckets.get(row.day).push(row);
       }
+      // Today still counts as pending, so an unanswered today keeps yesterday's run.
+      const both = (day) => buckets.get(day)?.length === 2;
+      let streak = 0;
+      for (
+        let day = both(today) ? today : shiftDay(today, -1);
+        both(day);
+        day = shiftDay(day, -1)
+      )
+        streak++;
       const questions = all(
         "SELECT day,prompt FROM daily WHERE room=? ORDER BY day DESC",
         me.room,
@@ -438,6 +447,7 @@ export function createService(
       });
       return {
         questions,
+        streak,
         mealPreferences: all(
           "SELECT author,avoid FROM meal_preferences WHERE room=? AND day=? ORDER BY author",
           me.room, today,

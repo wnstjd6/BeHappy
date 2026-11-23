@@ -10,6 +10,7 @@ import {
   color,
   styles,
   useSubmit,
+  radius,
 } from "../src/ui";
 
 function Choices({
@@ -32,10 +33,10 @@ function Choices({
           style={{
             paddingVertical: 8,
             paddingHorizontal: 12,
-            borderRadius: 8,
+            borderRadius: radius.control,
             borderWidth: 1,
-            borderColor: value === i ? color.green : color.faint,
-            backgroundColor: value === i ? color.green : "transparent",
+            borderColor: value === i ? color.green : color.line,
+            backgroundColor: value === i ? color.green : color.paper,
           }}
         >
           <Text style={{ color: value === i ? "#fff" : color.ink }}>
@@ -56,7 +57,7 @@ function Item({ q, partner }: { q: QuizItem; partner: string }) {
     const right = q.mine.guess === q.partner.self;
     const known = q.partner.guess === q.mine.self;
     return (
-      <Card green={right && known}>
+      <Card>
         <H>{q.prompt}</H>
         <Hint>
           {partner}님은 ‘{q.options[q.partner.self]}’ · 나는 ‘

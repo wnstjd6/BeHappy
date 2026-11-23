@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { requireOptionalNativeModule } from "expo";
 import * as Picker from "expo-image-picker";
-import { Button, Card, H, Hint, Sheet, color, useSubmit } from "./ui";
+import { Button, Card, H, Hint, Sheet, color, useSubmit, radius } from "./ui";
 import { SpaceIcon, useSpaceIcon } from "./space-icon";
 import { useRoom } from "./data";
 
@@ -80,7 +80,7 @@ export function HomeIconPicker() {
         >
           {(Platform.OS === "ios" || Platform.OS === "android") && (
             <>
-              <Card green>
+              <Card>
                 <View
                   style={{
                     flexDirection: "row",
@@ -215,7 +215,7 @@ export function HomeIconPicker() {
                   alignItems: "center",
                   gap: 9,
                   paddingVertical: 12,
-                  borderRadius: 16,
+                  borderRadius: radius.control,
                   borderWidth: 2,
                   borderColor:
                     selected === item.name ? color.green : "transparent",
@@ -223,7 +223,7 @@ export function HomeIconPicker() {
               >
                 <Image
                   source={item.image}
-                  style={{ width: 62, height: 62, borderRadius: 14 }}
+                  style={{ width: 62, height: 62, borderRadius: radius.photo }}
                 />
                 <Text
                   style={{

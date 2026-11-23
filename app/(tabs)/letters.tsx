@@ -23,7 +23,7 @@ export default function Letters() {
   return (
     <Screen>
       <Title>우리 편지함</Title>
-      <Card peach>
+      <Card>
         <H>오늘 끝에, 너에게</H>
         <Hint>오늘 얼굴을 보고도 못 했던 말이 있나요?</Hint>
         <Button title="밤 편지 쓰기" onPress={() => setMode("night")} />

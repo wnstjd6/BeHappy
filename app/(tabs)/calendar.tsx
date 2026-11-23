@@ -233,7 +233,7 @@ export default function Calendar() {
                   height: 49,
                   alignItems: "center",
                   justifyContent: "center",
-                  backgroundColor: chosen ? color.mint : color.paper,
+                  backgroundColor: color.paper,
                   borderRadius: 10,
                   borderColor: chosen ? color.green : "transparent",
                   borderWidth: 1,

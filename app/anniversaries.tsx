@@ -94,7 +94,7 @@ export default function Anniversaries() {
       <Hint>기념일 전날과 당일 아침 9시에 두 사람에게 알려 드려요.</Hint>
       <Button title="기념일 추가하기" onPress={() => setAdding(true)} />
       {data.upcoming.map((event) => (
-        <Card key={(event.id ?? event.title) + event.date} green={!event.id}>
+        <Card key={(event.id ?? event.title) + event.date}>
           <View style={styles.row}>
             <View style={{ gap: 4, flex: 1 }}>
               <H>{event.title}</H>

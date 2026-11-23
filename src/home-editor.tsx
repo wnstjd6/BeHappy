@@ -1,7 +1,17 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SymbolView } from "expo-symbols";
-import { Button, Card, H, Hint, Sheet, color, styles, useSubmit } from "./ui";
+import {
+  Button,
+  Card,
+  H,
+  Hint,
+  Sheet,
+  color,
+  styles,
+  useSubmit,
+  radius,
+} from "./ui";
 import { SpaceIcon } from "./space-icon";
 import {
   blockIds,
@@ -108,7 +118,7 @@ export function HomeEditor({
         ))}
       </View>
       {changedElsewhere && (
-        <Card peach>
+        <Card>
           <Hint>
             상대가 홈을 바꿨어요. 최신 구성을 불러와 이어서 꾸며 주세요.
           </Hint>
@@ -193,13 +203,13 @@ const editor = StyleSheet.create({
     alignItems: "center",
     padding: 19,
     gap: 12,
-    borderRadius: 25,
+    borderRadius: radius.card,
   },
   swatches: { flexDirection: "row", gap: 8 },
   swatch: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 20,
+    borderRadius: radius.control,
     alignItems: "center",
     justifyContent: "center",
     padding: 6,
@@ -223,7 +233,9 @@ const editor = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     justifyContent: "center",
-    borderRadius: 22,
-    backgroundColor: color.faint,
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.paper,
   },
 });

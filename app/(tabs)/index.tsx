@@ -22,6 +22,7 @@ import {
   Sheet,
   Title,
   color,
+  radius,
   styles,
   useSubmit,
 } from "../../src/ui";
@@ -56,22 +57,27 @@ export default function Today() {
     (l) => l.author !== data.me && l.opensOn === data.today && l.body !== null,
   );
   const cover = themes[data.home.theme];
+  const missed =
+    data.nudge && Date.now() - Date.parse(data.nudge) < 12 * 3600000
+      ? new Date(data.nudge).toLocaleTimeString("ko-KR", {
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : null;
   const blocks: Record<HomeBlock, React.ReactNode> = {
     letter: (
-      <Card peach>
+      <Card>
         <View style={styles.row}>
           <H>오늘 끝에, 너에게</H>
           <SymbolView
             name={{ ios: "envelope.open", android: "drafts" }}
-            size={26}
-            tintColor="#936350"
+            size={24}
+            tintColor={color.muted}
           />
         </View>
-        <Hint>
-          {recent
-            ? "오늘의 사진을 뒤집어, 못다 한 말을 건네 보세요."
-            : "잠들기 전, 오늘 고마웠던 순간을 편지에 담아 보세요."}
-        </Hint>
+        {!data.letters.length && (
+          <Hint>잠들기 전, 오늘 고마웠던 순간을 편지에 담아 보세요.</Hint>
+        )}
         {incoming && (
           <Button
             secondary
@@ -149,52 +155,25 @@ export default function Today() {
             />
           </>
         ) : (
-          <Hint>
-            오늘 마신 커피도, 걷다가 만난 고양이도 좋아요. 보여주고 싶은 순간을
-            남겨 보세요.
-          </Hint>
+          <Hint>오늘 보여 주고 싶은 순간을 올려 보세요.</Hint>
         )}
       </Card>
     ),
     anniversary: (
-      <Card green>
-        <Hint>우리가 만난 지</Hint>
-        <View style={styles.row}>
-          <Text style={{ fontSize: 38, fontWeight: "700", color: color.ink }}>
-            {dayDiff(data.today, data.since) + 1}
-            <Text style={{ fontSize: 17 }}> 일째</Text>
-          </Text>
-          <Text style={styles.bold}>
-            {next.count}주년{" "}
-            {next.date === data.today
-              ? "D-DAY"
-              : "D−" + dayDiff(next.date, data.today)}
-          </Text>
-        </View>
+      <Card>
+        <H>다가오는 날</H>
+        {data.upcoming.slice(0, 2).map((event) => (
+          <View key={event.title + event.date} style={styles.row}>
+            <Text style={styles.text}>{event.title}</Text>
+            <Text style={styles.bold}>
+              {event.days ? "D−" + event.days : "오늘"}
+            </Text>
+          </View>
+        ))}
         <Button
           secondary
           title="기념일 모두 보기"
           onPress={() => router.push("/anniversaries")}
-        />
-      </Card>
-    ),
-    nudge: (
-      <Card>
-        <H>보고 싶어</H>
-        <Hint>
-          {data.nudge && Date.now() - Date.parse(data.nudge) < 12 * 3600000
-            ? `${other?.name ?? "상대"}님이 ${new Date(
-                data.nudge,
-              ).toLocaleTimeString("ko-KR", {
-                hour: "numeric",
-                minute: "2-digit",
-              })}에 보고 싶다고 했어요.`
-            : "글로 다 못 할 때, 한 번 눌러서 마음만 보내요."}
-        </Hint>
-        <Button
-          title="보고 싶어 보내기"
-          disabled={busy}
-          onPress={() => void run(() => write("/nudge", {}))}
         />
       </Card>
     ),
@@ -240,7 +219,7 @@ export default function Today() {
       </Card>
     ),
     dictionary: (
-      <Card green>
+      <Card>
         <H>우리 사전</H>
         {data.expressions[0] ? (
           <View style={{ gap: 4 }}>
@@ -262,13 +241,13 @@ export default function Today() {
     <Screen>
       <View style={[homeStyles.cover, { backgroundColor: cover.cover }]}>
         <View style={styles.row}>
-          <Hint>
+          <Text style={styles.bold}>
             {asDate(data.today).toLocaleDateString("ko-KR", {
               month: "long",
               day: "numeric",
               weekday: "long",
             })}
-          </Hint>
+          </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="우리 홈 꾸미기"
@@ -278,9 +257,9 @@ export default function Today() {
             <SymbolView
               name={{ ios: "slider.horizontal.3", android: "tune" }}
               size={16}
-              tintColor={cover.ink}
+              tintColor={color.ink}
             />
-            <Text style={{ fontWeight: "600", color: cover.ink }}>
+            <Text style={{ fontWeight: "600", color: color.ink }}>
               홈 꾸미기
             </Text>
           </Pressable>
@@ -296,9 +275,34 @@ export default function Today() {
             }}
           >
             <Title>{data.title}</Title>
-            <Hint>{data.members.map((m) => m.name).join(" · ")}</Hint>
+            <Text style={styles.text}>
+              만난 지 {dayDiff(data.today, data.since) + 1}일째
+            </Text>
           </Pressable>
           <SpaceIcon size={75} />
+        </View>
+        <View style={styles.row}>
+          <Text style={[styles.text, { flex: 1 }]}>
+            {missed
+              ? `${other?.name ?? "상대"}님이 ${missed}에 보고 싶대요`
+              : `${next.count}주년까지 ${dayDiff(next.date, data.today)}일`}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="보고 싶어 보내기"
+            disabled={busy}
+            onPress={() => void run(() => write("/nudge", {}))}
+            style={homeStyles.edit}
+          >
+            <SymbolView
+              name={{ ios: "heart", android: "favorite" }}
+              size={16}
+              tintColor={color.ink}
+            />
+            <Text style={{ fontWeight: "600", color: color.ink }}>
+              보고 싶어
+            </Text>
+          </Pressable>
         </View>
       </View>
       {data.home.blocks.map((id) => (
@@ -362,19 +366,17 @@ const homeStyles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
     minHeight: 44,
-    paddingHorizontal: 10,
-    borderRadius: 22,
-    backgroundColor: color.faint,
+    paddingHorizontal: 4,
   },
   moment: { width: 156, marginRight: 12, gap: 6, paddingBottom: 6 },
-  cover: { borderRadius: 30, borderCurve: "continuous", padding: 19, gap: 10 },
+  cover: { borderRadius: radius.card, padding: 18, gap: 10 },
   edit: {
     flexDirection: "row",
     gap: 6,
     minHeight: 44,
     alignItems: "center",
-    paddingHorizontal: 13,
-    borderRadius: 24,
-    backgroundColor: "rgba(255,255,255,0.72)",
+    paddingHorizontal: 12,
+    borderRadius: radius.control,
+    backgroundColor: color.paper,
   },
 });

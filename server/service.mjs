@@ -234,6 +234,14 @@ export function createService(
       if (room.notified === today || hour < 9) continue;
       run("UPDATE rooms SET notified=? WHERE id=?", today, room.id);
       const tomorrow = shiftDay(today, 1);
+      if (today.endsWith("-01"))
+        pushTo(
+          room.id,
+          null,
+          "지난달 돌아보기가 준비됐어요",
+          "한 달 동안 함께 남긴 것들을 모아 봤어요.",
+          "/recap",
+        );
       for (const e of upcoming(room.since, today, marksOf(room.id))) {
         if (e.date === today)
           pushTo(

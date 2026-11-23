@@ -140,7 +140,14 @@ export default function Calendar() {
   };
   return (
     <Screen>
-      <Title>우리 캘린더</Title>
+      <View style={styles.row}>
+        <Title>우리 캘린더</Title>
+        <Button
+          secondary
+          title="돌아보기"
+          onPress={() => router.push("/recap")}
+        />
+      </View>
       <View style={styles.row}>
         <Pressable
           accessibilityRole="button"

@@ -43,7 +43,7 @@ function Row({
 }
 
 export default function Settings() {
-  const { data, write } = useRoom();
+  const { data, write, switchToPartner } = useRoom();
   const [sheet, setSheet] = useState<"name" | "me" | "since" | "home" | null>(
     null,
   );
@@ -130,6 +130,26 @@ export default function Settings() {
           }
         />
       </Card>
+      {__DEV__ && data.members.length > 1 && (
+        <Card>
+          <H>개발용</H>
+          <Hint>
+            개발 빌드에서만 보여요. 한 기기에서 두 사람의 화면을 오가요.
+          </Hint>
+          <Button
+            secondary
+            title={
+              data.members.find((m) => m.id !== data.me)!.name +
+              " 화면으로 전환"
+            }
+            onPress={() =>
+              void switchToPartner().catch((e: Error) =>
+                Alert.alert("전환하지 못했어요", e.message),
+              )
+            }
+          />
+        </Card>
+      )}
       <Hint>BeHappy {Constants.expoConfig?.version}</Hint>
       {sheet === "since" && <EditSince close={() => setSheet(null)} />}
       {sheet === "home" && (

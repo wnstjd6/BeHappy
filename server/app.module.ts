@@ -51,6 +51,7 @@ export class CoupleStore implements OnApplicationShutdown {
       resolve(directory, "twocut.sqlite"),
       undefined,
       (messages) => void sendPush(messages),
+      process.env.BEHAPPY_DEV === "1",
     );
     this.service.tick();
     this.timer = setInterval(() => this.service.tick(), 10 * 60 * 1000);
@@ -175,6 +176,12 @@ class CoupleController {
   @Delete("itineraries/:id")
   removeItinerary(@Req() req: Request, @Param("id") id: string) {
     return this.store.handle(req, "/itineraries/" + id);
+  }
+
+  @Post("dev/partner-token")
+  @HttpCode(200)
+  devPartner(@Req() req: Request) {
+    return this.store.handle(req, "/dev/partner-token");
   }
 
   @Post("nudge")

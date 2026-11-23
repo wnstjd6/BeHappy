@@ -151,6 +151,15 @@ export const API = (
   process.env.EXPO_PUBLIC_API_URL || "http://" + host + ":4318"
 ).replace(/\/$/, "");
 const credentialKey = "twocut.session.v1";
+// Development builds remember every member signed in on this device.
+const devSessionsKey = "twocut.dev-sessions.v1";
+async function devSessions(): Promise<Record<string, string>> {
+  try {
+    return JSON.parse((await SecureStore.getItemAsync(devSessionsKey)) || "{}");
+  } catch {
+    return {};
+  }
+}
 export const keyForWrite = () =>
   Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
 export function dateKey(date: Date) {
@@ -249,6 +258,7 @@ type Session = {
   refresh: () => Promise<void>;
   connect: (action: "rooms" | "join", input: object) => Promise<void>;
   write: (path: string, body: object, method?: string) => Promise<any>;
+  switchToPartner: () => Promise<void>;
 };
 const Context = createContext<Session | null>(null);
 export function Provider({ children }: { children: React.ReactNode }) {
@@ -327,6 +337,32 @@ export function Provider({ children }: { children: React.ReactNode }) {
     await SecureStore.setItemAsync(credentialKey, result.token);
     setToken(result.token);
   }
+  useEffect(() => {
+    if (!__DEV__ || !token || !data) return;
+    devSessions()
+      .then((all) =>
+        SecureStore.setItemAsync(
+          devSessionsKey,
+          JSON.stringify({ ...all, [data.me]: token }),
+        ),
+      )
+      .catch(() => undefined);
+  }, [token, data?.me]);
+  async function switchToPartner() {
+    const partner = data?.members.find((m) => m.id !== data.me);
+    if (!__DEV__ || !partner) return;
+    const all = await devSessions();
+    const next =
+      all[partner.id] ||
+      (await request("/dev/partner-token", token, "POST", {})).token;
+    await SecureStore.setItemAsync(
+      devSessionsKey,
+      JSON.stringify({ ...all, [partner.id]: next }),
+    );
+    await SecureStore.setItemAsync(credentialKey, next);
+    setData(null);
+    setToken(next);
+  }
   async function write(path: string, body: object, method = "POST") {
     const r = await request(path, token, method, body);
     await refresh();
@@ -334,7 +370,16 @@ export function Provider({ children }: { children: React.ReactNode }) {
   }
   return (
     <Context.Provider
-      value={{ token, data, ready, error, refresh, connect, write }}
+      value={{
+        token,
+        data,
+        ready,
+        error,
+        refresh,
+        connect,
+        write,
+        switchToPartner,
+      }}
     >
       {children}
     </Context.Provider>

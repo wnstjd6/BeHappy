@@ -71,6 +71,10 @@ EXPO_PUBLIC_API_URL=http://192.168.0.10:4318 npx expo start --lan
 
 푸시 토큰은 EAS 프로젝트 ID가 있어야 발급됩니다. 처음 한 번 `npx eas init`으로 `app.json`에 프로젝트 ID를 넣고, `npx eas credentials`로 iOS APNs 키(Apple 개발자 계정 필요)와 Android FCM 키를 등록합니다. 시뮬레이터에서는 푸시를 받을 수 없어 실제 기기에서 확인합니다.
 
+## 개발용 계정 전환
+
+`npm run simulator`로 띄운 API는 개발 모드(`BEHAPPY_DEV=1`)로 켜져요. 개발 빌드의 설정 탭 아래 **개발용** 카드에서 상대 화면으로 전환하고 다시 돌아올 수 있어요. 처음 전환할 때 상대 계정의 로그인 토큰을 새로 발급하므로, 상대가 실제 다른 기기에 연결돼 있었다면 그 기기는 다시 연결해야 해요. 운영 서버에서는 `BEHAPPY_DEV`를 켜지 않아요.
+
 ## 검증
 
 ```sh

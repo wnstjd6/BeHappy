@@ -521,3 +521,15 @@ test("date reviews keep a 1-5 star rating per partner", (t) => {
   r("PUT", `/dates/${id}/review`, b, { again: false, stars: 3 });
   assert.deepEqual(state(b).reviews.map((v) => v.stars).sort(), [3, 5]);
 });
+test("the dev-only partner token exists only in dev mode and opens the partner's own view", (t) => {
+  const { a, r } = fixture(t);
+  assert.throws(() => r("POST", "/dev/partner-token", a, {}), (e) => e.status === 404);
+  const dev = createService(":memory:", undefined, undefined, true);
+  t.after(() => dev.close());
+  const x = dev.handle("POST", "/rooms", null, create).token;
+  assert.throws(() => dev.handle("POST", "/dev/partner-token", x, {}), (e) => e.status === 404);
+  dev.handle("POST", "/join", null, { invite: dev.handle("GET", "/state", x).invite, name: "이든" });
+  const { token } = dev.handle("POST", "/dev/partner-token", x, {});
+  const view = dev.handle("GET", "/state", token);
+  assert.equal(view.members.find((m) => m.id === view.me).name, "이든");
+});

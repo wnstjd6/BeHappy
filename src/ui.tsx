@@ -16,6 +16,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { SymbolView } from "expo-symbols";
 import { memberName, photoSource, useRoom, type Photo } from "./data";
 export const color = {
   green: "#476443",
@@ -85,6 +86,56 @@ export function Button({
         {title}
       </Text>
     </Pressable>
+  );
+}
+export function Stars({
+  value,
+  onChange,
+  size = 16,
+}: {
+  value: number;
+  onChange?: (stars: number) => void;
+  size?: number;
+}) {
+  return (
+    <View
+      accessibilityRole={onChange ? "adjustable" : "text"}
+      accessibilityLabel={"별점 " + value + "점"}
+      style={{ flexDirection: "row" }}
+    >
+      {[1, 2, 3, 4, 5].map((n) => {
+        const star = (
+          <SymbolView
+            name={{
+              ios: n <= value ? "star.fill" : "star",
+              android: n <= value ? "star" : "star_outline",
+            }}
+            size={size}
+            tintColor={n <= value ? color.green : color.line}
+          />
+        );
+        return onChange ? (
+          <Pressable
+            key={n}
+            accessibilityRole="button"
+            accessibilityLabel={n + "점"}
+            onPress={() => onChange(n)}
+            style={{
+              width: 44,
+              height: 44,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {star}
+          </Pressable>
+        ) : (
+          <View key={n} style={{ marginRight: 2 }}>
+            {star}
+          </View>
+        );
+      })}
+    </View>
   );
 }
 export function Entry(props: TextInputProps) {

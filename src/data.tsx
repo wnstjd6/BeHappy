@@ -69,6 +69,13 @@ export type Itinerary = {
   stops: Stop[];
   revision: number;
 };
+export type Review = {
+  dateId: string;
+  author: string;
+  again: number;
+  note: string;
+  stars: number;
+};
 export type Plan = {
   id: string;
   author: string;
@@ -132,7 +139,7 @@ export type Space = {
   photos: Photo[];
   letters: Letter[];
   dates: DateLog[];
-  reviews: { dateId: string; author: string; again: number; note: string }[];
+  reviews: Review[];
 };
 const metroAddress = Constants.expoConfig?.hostUri;
 const host = metroAddress

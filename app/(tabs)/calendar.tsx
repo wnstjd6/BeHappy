@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { ReviewLine } from "../../src/home-records";
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
@@ -20,7 +21,6 @@ import {
   Gallery,
   H,
   Hint,
-  P,
   Screen,
   Sheet,
   Title,
@@ -28,6 +28,7 @@ import {
   radius,
   styles,
   useSubmit,
+  Stars,
 } from "../../src/ui";
 import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
@@ -42,7 +43,8 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
   const [again, setAgain] = useState<boolean | null>(
       existing ? !!existing.again : null,
     ),
-    [note, setNote] = useState(existing?.note || "");
+    [note, setNote] = useState(existing?.note || ""),
+    [stars, setStars] = useState(existing?.stars ?? 0);
   return (
     <Sheet
       title="데이트 한 줄 평"
@@ -51,6 +53,8 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
       }}
     >
       <H>{item.first}</H>
+      <Hint>별점을 매겨 주세요.</Hint>
+      <Stars value={stars} onChange={setStars} size={26} />
       <Hint>다시 가고 싶은 곳인가요?</Hint>
       <View style={styles.row}>
         <Button
@@ -74,12 +78,12 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
       />
       <Button
         title="내 평가 저장"
-        disabled={busy || again === null}
+        disabled={busy || again === null || !stars}
         onPress={() =>
           void run(async () => {
             await write(
               "/dates/" + item.id + "/review",
-              { again, note },
+              { again, note, stars },
               "PUT",
             );
             close();
@@ -307,11 +311,7 @@ export default function Calendar() {
           {data!.reviews
             .filter((v) => v.dateId === entry.id)
             .map((v) => (
-              <P key={v.author}>
-                {memberName(data!, v.author)} ·{" "}
-                {v.again ? "또 갈래요" : "한 번이면 충분"}
-                {v.note ? " · " + v.note : ""}
-              </P>
+              <ReviewLine key={v.author} data={data!} review={v} />
             ))}
           <Button
             secondary

@@ -513,3 +513,11 @@ test("a planned course is shared with the partner, both can edit it, and stale e
   r("DELETE", "/itineraries/" + plan.id, a, { revision: 1 });
   assert.deepEqual(state(b).itineraries, []);
 });
+test("date reviews keep a 1-5 star rating per partner", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const { id } = r("POST", "/dates", a, { first: "송리단길 저녁", request: "d" });
+  assert.throws(() => r("PUT", `/dates/${id}/review`, a, { again: true, stars: 6 }), (e) => e.status === 400);
+  r("PUT", `/dates/${id}/review`, a, { again: true, stars: 5, note: "또 가자" });
+  r("PUT", `/dates/${id}/review`, b, { again: false, stars: 3 });
+  assert.deepEqual(state(b).reviews.map((v) => v.stars).sort(), [3, 5]);
+});

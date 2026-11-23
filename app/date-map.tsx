@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { ReviewLine } from "../src/home-records";
 import MapView, { Marker } from "react-native-maps";
 import { memberName, useRoom, type Photo } from "../src/data";
 import { PhotoDetail } from "../src/moments";
@@ -107,11 +108,7 @@ export default function DateMap() {
             {data.reviews
               .filter((v) => v.dateId === d.id)
               .map((v) => (
-                <Text key={v.author} style={styles.text}>
-                  {memberName(data, v.author)}:{" "}
-                  {v.again ? "또 갈래요" : "한 번이면 충분"}
-                  {v.note ? ", " + v.note : ""}
-                </Text>
+                <ReviewLine key={v.author} data={data!} review={v} />
               ))}
           </Card>
         );

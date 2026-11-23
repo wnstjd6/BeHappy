@@ -126,6 +126,28 @@ export function upcoming(since, today, marks) {
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((e) => ({ ...e, days: between(e.date, today) }));
 }
+function itineraryFields(body, today) {
+  if (!validDay(body.day) || body.day < today)
+    fail(400, "오늘이나 그 뒤의 날짜를 골라 주세요.");
+  if (!Array.isArray(body.stops) || !body.stops.length || body.stops.length > 10)
+    fail(400, "장소를 1곳에서 10곳까지 넣어 주세요.");
+  const stops = body.stops.map((stop) => {
+    const time = typeof stop?.time === "string" ? stop.time : "";
+    if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
+      fail(400, "시간은 14:30처럼 적어 주세요.");
+    return {
+      time,
+      place: clean(stop.place, 80),
+      note: clean(stop.note, 120, false),
+    };
+  });
+  return {
+    title: clean(body.title, 40),
+    day: body.day,
+    area: clean(body.area, 40, false),
+    stops: JSON.stringify(stops),
+  };
+}
 function copula(word) {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
   return code >= 0 && code < 11172 && code % 28 === 0 ? "예요" : "이에요";
@@ -154,6 +176,7 @@ export function createService(
     CREATE TABLE IF NOT EXISTS marks (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, yearly INTEGER NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS quiz (room TEXT NOT NULL REFERENCES rooms, item INTEGER NOT NULL, author TEXT NOT NULL REFERENCES members, self INTEGER NOT NULL, guess INTEGER NOT NULL, PRIMARY KEY(room,item,author));
     CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, day TEXT NOT NULL, first TEXT NOT NULL, second TEXT NOT NULL, area TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
+    CREATE TABLE IF NOT EXISTS itineraries (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, area TEXT NOT NULL, stops TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS nudges (room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS expressions_room ON expressions(room);
     CREATE INDEX IF NOT EXISTS photo_room_day ON photos(room,day);
@@ -501,6 +524,10 @@ export function createService(
           me.room,
           today,
         ),
+        itineraries: all(
+          "SELECT id,author,title,day,area,stops,revision FROM itineraries WHERE room=? ORDER BY day,rowid",
+          me.room,
+        ).map((i) => ({ ...i, stops: JSON.parse(i.stops) })),
         marks: marksOf(me.room),
         upcoming: upcoming(room.since, today, marksOf(me.room)),
         wishes: all(
@@ -733,6 +760,61 @@ export function createService(
       return { ok: true };
     }
     const parts = path.split("/");
+    if (path === "/itineraries" && method === "POST") {
+      const f = itineraryFields(body, today);
+      const saved = run(
+        "INSERT INTO itineraries(id,room,author,title,day,area,stops,request) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        randomUUID(),
+        me.room,
+        me.id,
+        f.title,
+        f.day,
+        f.area,
+        f.stops,
+        clean(body.request, 100),
+      );
+      if (saved.changes)
+        tell(
+          `${me.name}님이 데이트 코스를 짰어요`,
+          `${f.day} ${f.title}`,
+          "/date",
+        );
+      return { ok: true };
+    }
+    if (
+      parts[1] === "itineraries" &&
+      parts.length === 3 &&
+      (method === "PUT" || method === "DELETE")
+    ) {
+      return transaction(() => {
+        const entry = get(
+          "SELECT revision FROM itineraries WHERE id=? AND room=?",
+          parts[2],
+          me.room,
+        );
+        if (!entry) {
+          if (method === "DELETE") return { ok: true };
+          fail(404, "이 코스가 지워졌어요.");
+        }
+        if (body.revision !== entry.revision)
+          fail(409, "상대가 이 코스를 고쳤어요. 최신 코스를 확인해 주세요.");
+        if (method === "DELETE")
+          run("DELETE FROM itineraries WHERE id=? AND room=?", parts[2], me.room);
+        else {
+          const f = itineraryFields(body, today);
+          run(
+            "UPDATE itineraries SET title=?,day=?,area=?,stops=?,revision=revision+1 WHERE id=? AND room=?",
+            f.title,
+            f.day,
+            f.area,
+            f.stops,
+            parts[2],
+            me.room,
+          );
+        }
+        return { ok: true };
+      });
+    }
     if (path === "/expressions" && method === "POST") {
       const input = expressionFields(body);
       run(

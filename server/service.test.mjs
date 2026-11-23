@@ -490,3 +490,26 @@ test("the first morning of a month tells both partners last month's recap is rea
   service.tick();
   assert.deepEqual(sent.filter((m) => m.data.path === "/recap").map((m) => m.title), ["지난달 돌아보기가 준비됐어요"]);
 });
+test("a planned course is shared with the partner, both can edit it, and stale edits are refused", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const course = {
+    title: "잠실 하루",
+    day: "2026-11-28",
+    area: "잠실",
+    stops: [
+      { time: "13:00", place: "송리단길 점심", note: "" },
+      { time: "15:00", place: "잠실 근처 볼링장", note: "진 사람이 음료" },
+    ],
+  };
+  for (const bad of [{ ...course, day: "2026-11-01" }, { ...course, stops: [] }, { ...course, stops: [{ time: "25:00", place: "x" }] }])
+    assert.throws(() => r("POST", "/itineraries", a, { ...bad, request: "x" }), (e) => e.status === 400);
+  r("POST", "/itineraries", a, { ...course, request: "i1" });
+  r("POST", "/itineraries", a, { ...course, request: "i1" });
+  const [plan] = state(b).itineraries;
+  assert.deepEqual(plan.stops.map((s) => s.place), ["송리단길 점심", "잠실 근처 볼링장"]);
+  r("PUT", "/itineraries/" + plan.id, b, { ...course, title: "잠실 데이트", revision: 0 });
+  assert.equal(state(a).itineraries[0].title, "잠실 데이트");
+  assert.throws(() => r("PUT", "/itineraries/" + plan.id, a, { ...course, revision: 0 }), (e) => e.status === 409);
+  r("DELETE", "/itineraries/" + plan.id, a, { revision: 1 });
+  assert.deepEqual(state(b).itineraries, []);
+});

@@ -128,6 +128,7 @@ export default function Calendar() {
   const marked = new Set([
     ...data!.letters.map((l) => l.opensOn),
     ...data!.dates.map((d) => d.day),
+    ...data!.itineraries.map((i) => i.day),
     ...data!.questions.filter((q) => q.count > 0).map((q) => q.day),
   ]);
   const events = new Map(data!.upcoming.map((e) => [e.date, e.title]));
@@ -279,6 +280,26 @@ export default function Calendar() {
           onPress={() => setUpload(true)}
         />
       )}
+      {data!.itineraries
+        .filter((i) => i.day === selected)
+        .map((i) => (
+          <Card key={i.id}>
+            <H>{i.title}</H>
+            {i.stops.map((s, n) => (
+              <Text key={n} style={styles.text}>
+                {s.time ? s.time + "  " : ""}
+                {s.place}
+              </Text>
+            ))}
+            <Button
+              secondary
+              title="코스 보기"
+              onPress={() =>
+                router.push({ pathname: "/itinerary", params: { id: i.id } })
+              }
+            />
+          </Card>
+        ))}
       {entries.map((entry) => (
         <Card key={entry.id}>
           <H>{entry.first}</H>

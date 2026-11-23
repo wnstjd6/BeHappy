@@ -1,0 +1,271 @@
+import React, { useState } from "react";
+import { Alert, Pressable, ScrollView, Text, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import {
+  keyForWrite,
+  memberName,
+  useRoom,
+  type Itinerary,
+  type Stop,
+} from "../src/data";
+import {
+  Button,
+  Card,
+  Entry,
+  H,
+  Hint,
+  Screen,
+  color,
+  radius,
+  styles,
+  useSubmit,
+} from "../src/ui";
+import courses from "../src/courses.json";
+
+const areas = [...new Set(courses.map((c) => c.area))];
+const blank: Stop = { time: "", place: "", note: "" };
+
+function later(time: string) {
+  if (!/^\d{2}:\d{2}$/.test(time)) return "";
+  const h = Math.min(Number(time.slice(0, 2)) + 2, 23);
+  return String(h).padStart(2, "0") + time.slice(2);
+}
+
+function Chip({
+  label,
+  on,
+  onPress,
+}: {
+  label: string;
+  on: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on }}
+      onPress={onPress}
+      style={{
+        minHeight: 44,
+        paddingHorizontal: 14,
+        justifyContent: "center",
+        borderRadius: radius.control,
+        borderWidth: 1,
+        borderColor: on ? color.green : color.line,
+        backgroundColor: on ? color.green : color.paper,
+      }}
+    >
+      <Text style={[styles.bold, on && { color: color.paper }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export default function ItineraryScreen() {
+  const { data, write } = useRoom();
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const found = data?.itineraries.find((i) => i.id === id) ?? null;
+  const [base, setBase] = useState<Itinerary | null>(found);
+  const [title, setTitle] = useState(found?.title ?? "");
+  const [day, setDay] = useState(found?.day ?? data?.today ?? "");
+  const [area, setArea] = useState(found?.area ?? "");
+  const [stops, setStops] = useState<Stop[]>(
+    found?.stops ?? [{ ...blank, time: "13:00" }],
+  );
+  const [request] = useState(keyForWrite);
+  const { busy, run } = useSubmit();
+  if (!data) return null;
+  const current = base
+    ? data.itineraries.find((i) => i.id === base.id)
+    : undefined;
+  const stale = !!base && base.revision !== current?.revision;
+  const ideas = courses
+    .filter((c) => c.area === area)
+    .flatMap((c) => [c.first, c.second])
+    .filter((place) => !stops.some((s) => s.place === place));
+  function load(i: Itinerary) {
+    setBase(i);
+    setTitle(i.title);
+    setDay(i.day);
+    setArea(i.area);
+    setStops(i.stops);
+  }
+  function add(place = "") {
+    const last = stops[stops.length - 1];
+    const empty = stops.findIndex((s) => !s.place.trim());
+    if (place && empty >= 0)
+      return setStops(stops.map((s, i) => (i === empty ? { ...s, place } : s)));
+    setStops([...stops, { ...blank, place, time: later(last?.time ?? "") }]);
+  }
+  const change = (i: number, key: keyof Stop, value: string) =>
+    setStops(stops.map((s, n) => (n === i ? { ...s, [key]: value } : s)));
+  const filled = stops.filter((s) => s.place.trim());
+  async function save() {
+    const body = { title, day, area, stops: filled };
+    if (base)
+      await write(
+        "/itineraries/" + base.id,
+        { ...body, revision: base.revision },
+        "PUT",
+      );
+    else await write("/itineraries", { ...body, request });
+    router.back();
+  }
+  function remove() {
+    if (!base) return;
+    Alert.alert(
+      "‘" + base.title + "’ 코스를 지울까요?",
+      "두 사람 모두에게서 지워져요.",
+      [
+        { text: "취소", style: "cancel" },
+        {
+          text: "지우기",
+          style: "destructive",
+          onPress: () =>
+            void run(async () => {
+              await write(
+                "/itineraries/" + base.id,
+                { revision: base.revision },
+                "DELETE",
+              );
+              router.back();
+            }),
+        },
+      ],
+    );
+  }
+  return (
+    <Screen>
+      {base && (
+        <Hint>
+          {base.author === data.me
+            ? "내가 처음 짠 코스예요."
+            : memberName(data, base.author) + "님이 처음 짠 코스예요."}{" "}
+          둘 다 고칠 수 있어요.
+        </Hint>
+      )}
+      {stale && (
+        <Card>
+          <Text style={styles.text}>
+            {current
+              ? "상대가 이 코스를 고쳤어요. 최신 코스를 불러와 이어서 고쳐 주세요."
+              : "이 코스는 지워졌어요."}
+          </Text>
+          {current && (
+            <Button
+              secondary
+              title="최신 코스 불러오기"
+              onPress={() => load(current)}
+            />
+          )}
+        </Card>
+      )}
+      <Text style={styles.bold}>코스 이름</Text>
+      <Entry
+        accessibilityLabel="코스 이름"
+        placeholder="예시 · 잠실에서 하루"
+        maxLength={40}
+        value={title}
+        onChangeText={setTitle}
+      />
+      <Text style={styles.bold}>날짜</Text>
+      <Entry
+        accessibilityLabel="데이트 날짜"
+        placeholder="2026-11-28"
+        keyboardType="numbers-and-punctuation"
+        maxLength={10}
+        value={day}
+        onChangeText={setDay}
+      />
+      <Text style={styles.bold}>지역</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 8 }}
+      >
+        {areas.map((a) => (
+          <Chip
+            key={a}
+            label={a}
+            on={area === a}
+            onPress={() => setArea(area === a ? "" : a)}
+          />
+        ))}
+      </ScrollView>
+      {stops.map((stop, i) => (
+        <Card key={i}>
+          <View style={styles.row}>
+            <H>{i + 1}번째</H>
+            {stops.length > 1 && (
+              <Button
+                secondary
+                title="빼기"
+                onPress={() => setStops(stops.filter((_, n) => n !== i))}
+              />
+            )}
+          </View>
+          <Entry
+            accessibilityLabel={i + 1 + "번째 시간"}
+            placeholder="14:30"
+            keyboardType="numbers-and-punctuation"
+            maxLength={5}
+            value={stop.time}
+            onChangeText={(v) => change(i, "time", v)}
+          />
+          <Entry
+            accessibilityLabel={i + 1 + "번째 장소"}
+            placeholder="어디서 무엇을 할까요?"
+            maxLength={80}
+            value={stop.place}
+            onChangeText={(v) => change(i, "place", v)}
+          />
+          <Entry
+            accessibilityLabel={i + 1 + "번째 메모"}
+            placeholder="메모 (예약, 준비물)"
+            maxLength={120}
+            value={stop.note}
+            onChangeText={(v) => change(i, "note", v)}
+          />
+        </Card>
+      ))}
+      {stops.length < 10 && (
+        <Button secondary title="장소 하나 더" onPress={() => add()} />
+      )}
+      {!!area && ideas.length > 0 && stops.length < 10 && (
+        <Card>
+          <H>{area} 추천 장소</H>
+          <Hint>누르면 빈 칸이나 다음 순서에 들어가요.</Hint>
+          {ideas.slice(0, 8).map((place) => (
+            <Pressable
+              key={place}
+              accessibilityRole="button"
+              accessibilityLabel={place + " 넣기"}
+              onPress={() => add(place)}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text style={styles.text}>+ {place}</Text>
+            </Pressable>
+          ))}
+        </Card>
+      )}
+      <Button
+        title={base ? "고친 코스 저장" : "코스 저장하고 공유하기"}
+        disabled={
+          busy ||
+          stale ||
+          !title.trim() ||
+          !filled.length ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(day)
+        }
+        onPress={() => void run(save)}
+      />
+      {base && (
+        <Button
+          secondary
+          title="이 코스 지우기"
+          disabled={busy || stale}
+          onPress={remove}
+        />
+      )}
+    </Screen>
+  );
+}

@@ -161,6 +161,22 @@ class CoupleController {
     return this.store.handle(req, "/plans/" + id);
   }
 
+  @Post("itineraries")
+  @HttpCode(200)
+  addItinerary(@Req() req: Request) {
+    return this.store.handle(req, "/itineraries");
+  }
+
+  @Put("itineraries/:id")
+  editItinerary(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/itineraries/" + id);
+  }
+
+  @Delete("itineraries/:id")
+  removeItinerary(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/itineraries/" + id);
+  }
+
   @Post("nudge")
   @HttpCode(200)
   nudge(@Req() req: Request) {

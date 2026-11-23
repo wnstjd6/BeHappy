@@ -33,6 +33,14 @@ function Navigation() {
           }}
         />
         <Stack.Screen
+          name="itinerary"
+          options={{
+            headerShown: true,
+            title: "데이트 코스 짜기",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
           name="recap"
           options={{
             headerShown: true,

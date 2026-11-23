@@ -11,6 +11,7 @@ export function AddMark({
   close: () => void;
 }) {
   const { data, write } = useRoom();
+  const partner = data?.members.find((m) => m.id !== data.me);
   const [title, setTitle] = useState("");
   const [day, setDay] = useState(initial ?? data?.today ?? "");
   const [yearly, setYearly] = useState(true);
@@ -21,7 +22,7 @@ export function AddMark({
       <Text style={styles.bold}>이름</Text>
       <Entry
         accessibilityLabel="기념일 이름"
-        placeholder="예시 · 이든 생일"
+        placeholder={"예: " + (partner?.name ?? "미주") + " 생일"}
         maxLength={30}
         value={title}
         onChangeText={setTitle}

@@ -1,5 +1,6 @@
 {
   "blocks": {
+    "plan": "오늘 볼래?",
     "letter": "밤 편지",
     "photos": "일상 공유",
     "anniversary": "디데이",
@@ -20,6 +21,7 @@
   "defaultBlocks": [
     "letter",
     "photos",
+    "plan",
     "anniversary",
     "question",
     "calendar",

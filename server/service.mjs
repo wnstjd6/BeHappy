@@ -153,6 +153,7 @@ export function createService(
     CREATE TABLE IF NOT EXISTS expressions (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, term TEXT NOT NULL, meaning TEXT NOT NULL, origin TEXT NOT NULL, example TEXT NOT NULL, day TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS marks (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, yearly INTEGER NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS quiz (room TEXT NOT NULL REFERENCES rooms, item INTEGER NOT NULL, author TEXT NOT NULL REFERENCES members, self INTEGER NOT NULL, guess INTEGER NOT NULL, PRIMARY KEY(room,item,author));
+    CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, day TEXT NOT NULL, first TEXT NOT NULL, second TEXT NOT NULL, area TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS nudges (room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS expressions_room ON expressions(room);
     CREATE INDEX IF NOT EXISTS photo_room_day ON photos(room,day);
@@ -169,6 +170,7 @@ export function createService(
   addColumn("rooms", "title", "TEXT NOT NULL DEFAULT '우리 오늘'");
   addColumn("rooms", "notified", "TEXT");
   addColumn("members", "push", "TEXT");
+  addColumn("dates", "area", "TEXT NOT NULL DEFAULT ''");
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -486,6 +488,11 @@ export function createService(
           "SELECT id,author,term,meaning,origin,example,day,revision FROM expressions WHERE room=? ORDER BY rowid DESC",
           me.room,
         ),
+        plans: all(
+          "SELECT id,author,first,second,area,status FROM plans WHERE room=? AND day=? ORDER BY rowid DESC",
+          me.room,
+          today,
+        ),
         marks: marksOf(me.room),
         upcoming: upcoming(room.since, today, marksOf(me.room)),
         wishes: all(
@@ -507,7 +514,7 @@ export function createService(
           me.room,
         ),
         dates: all(
-          "SELECT id,author,day,first,second FROM dates WHERE room=? ORDER BY day DESC,rowid DESC",
+          "SELECT id,author,day,first,second,area FROM dates WHERE room=? ORDER BY day DESC,rowid DESC",
           me.room,
         ),
         reviews: all(
@@ -603,6 +610,77 @@ export function createService(
           `‘${q.prompt}’ 서로 맞혔는지 확인해 보세요.`,
           "/quiz",
         );
+      return { ok: true };
+    }
+    if (method === "POST" && path === "/plans") {
+      const first = clean(body.first, 80),
+        second = clean(body.second, 80, false);
+      const saved = transaction(() => {
+        run(
+          "UPDATE plans SET status='replaced' WHERE room=? AND author=? AND status='pending'",
+          me.room,
+          me.id,
+        );
+        return run(
+          "INSERT INTO plans VALUES(?,?,?,?,?,?,?,'pending',?) ON CONFLICT(author,request) DO NOTHING",
+          randomUUID(),
+          me.room,
+          me.id,
+          today,
+          first,
+          second,
+          clean(body.area, 40, false),
+          clean(body.request, 100),
+        );
+      });
+      if (saved.changes)
+        tell(
+          `${me.name}님이 오늘 보자고 해요`,
+          second ? `${first} → ${second}` : first,
+          "/date",
+        );
+      return { ok: true };
+    }
+    if (method === "PUT" && /^\/plans\/[^/]+$/.test(path)) {
+      if (typeof body.accept !== "boolean")
+        fail(400, "좋아 또는 다음에를 골라 주세요.");
+      const plan = get(
+        "SELECT * FROM plans WHERE id=? AND room=?",
+        path.slice("/plans/".length),
+        me.room,
+      );
+      if (!plan) fail(404, "제안을 찾지 못했어요.");
+      if (plan.author === me.id) fail(403, "내가 보낸 제안에는 답할 수 없어요.");
+      if (plan.status !== "pending" || plan.day !== today)
+        fail(409, "이미 지나간 제안이에요.");
+      transaction(() => {
+        run(
+          "UPDATE plans SET status=? WHERE id=?",
+          body.accept ? "accepted" : "declined",
+          plan.id,
+        );
+        if (body.accept)
+          run(
+            "INSERT INTO dates(id,room,author,day,first,second,request,area) VALUES(?,?,?,?,?,?,?,?)",
+            randomUUID(),
+            me.room,
+            plan.author,
+            today,
+            plan.first,
+            plan.second,
+            plan.id,
+            plan.area,
+          );
+      });
+      pushTo(
+        me.room,
+        me.id,
+        body.accept ? `${me.name}님이 좋대요` : `${me.name}님이 다음에 보재요`,
+        body.accept
+          ? "오늘 데이트를 기록해 뒀어요."
+          : "다른 코스를 골라 볼까요?",
+        "/date",
+      );
       return { ok: true };
     }
     if (method === "POST" && path === "/nudge") {
@@ -818,7 +896,7 @@ export function createService(
         first = clean(body.first, 80),
         second = clean(body.second, 80, false);
       run(
-        "INSERT INTO dates VALUES(?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        "INSERT INTO dates(id,room,author,day,first,second,request,area) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
         me.id,
@@ -826,6 +904,7 @@ export function createService(
         first,
         second,
         request,
+        clean(body.area, 40, false),
       );
       return get(
         "SELECT id FROM dates WHERE author=? AND request=?",

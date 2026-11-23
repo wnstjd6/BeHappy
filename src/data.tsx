@@ -57,6 +57,15 @@ export type DateLog = {
   day: string;
   first: string;
   second: string;
+  area: string;
+};
+export type Plan = {
+  id: string;
+  author: string;
+  first: string;
+  second: string;
+  area: string;
+  status: "pending" | "accepted" | "declined" | "replaced";
 };
 export type Question = {
   day: string;
@@ -100,6 +109,7 @@ export type Space = {
   questions: Question[];
   streak: number;
   nudge: string | null;
+  plans: Plan[];
   quiz: QuizItem[];
   me: string;
   title: string;
@@ -250,6 +260,7 @@ export function Provider({ children }: { children: React.ReactNode }) {
           marks: state.marks ?? [],
           streak: state.streak ?? 0,
           nudge: state.nudge ?? null,
+          plans: state.plans ?? [],
           quiz: state.quiz ?? [],
           upcoming: state.upcoming ?? [],
         });

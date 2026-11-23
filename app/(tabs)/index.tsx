@@ -30,6 +30,7 @@ import { SpaceIcon } from "../../src/space-icon";
 
 import { RenameSpace } from "../../src/rename-space";
 import { MissYouButton } from "../../src/miss-you";
+import { PlanCard } from "../../src/plan";
 import { HomeEditor } from "../../src/home-editor";
 import { themes, type HomeBlock } from "../../src/home-settings";
 import { Conversation } from "../../src/conversation";
@@ -173,6 +174,7 @@ export default function Today() {
         />
       </Card>
     ),
+    plan: <PlanCard />,
     question: data.questions[0] && (
       <QuestionCard key={data.questions[0].day} question={data.questions[0]} />
     ),

@@ -1,0 +1,31 @@
+# PR 을 열거나 develop·main 에 올리면 GitHub 이 자동으로 검사한다.
+# 검사: 타입 검사 · iOS 번들 · 서버 빌드와 테스트
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - name: 설치
+        run: |
+          npm ci
+          npm ci --prefix server
+      - name: 타입 검사
+        run: npm run check
+      - name: iOS 번들
+        run: npx expo export --platform ios --output-dir /tmp/bundle
+      - name: 서버 빌드와 테스트
+        run: npm test

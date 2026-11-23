@@ -1,0 +1,272 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { AppState, Platform } from "react-native";
+import Constants from "expo-constants";
+import { defaultHome, type HomeLayout } from "./home-settings";
+import * as SecureStore from "expo-secure-store";
+
+export type Photo = {
+  id: string;
+  author: string;
+  day: string;
+  createdAt: string;
+  caption: string;
+  place: string;
+  saved: number;
+};
+export type Letter = {
+  id: string;
+  author: string;
+  photo: string | null;
+  body: string | null;
+  opensOn: string;
+  createdAt: string;
+};
+export type DateLog = {
+  id: string;
+  author: string;
+  day: string;
+  first: string;
+  second: string;
+};
+export type Question = {
+  day: string;
+  prompt: string;
+  unlocked: boolean;
+  count: number;
+  answers: { author: string; body: string }[];
+};
+export type Expression = {
+  id: string;
+  author: string;
+  term: string;
+  meaning: string;
+  origin: string;
+  example: string;
+  day: string;
+  revision: number;
+};
+export type Space = {
+  mealPreferences: { author: string; avoid: string }[];
+  expressions: Expression[];
+  home: HomeLayout;
+  wishes: { id: string; title: string; done: number }[];
+  questions: Question[];
+  me: string;
+  title: string;
+  today: string;
+  zone: string;
+  since: string;
+  invite: string | null;
+  members: { id: string; name: string }[];
+  photos: Photo[];
+  letters: Letter[];
+  dates: DateLog[];
+  reviews: { dateId: string; author: string; again: number; note: string }[];
+};
+const metroAddress = Constants.expoConfig?.hostUri;
+const host = metroAddress
+  ? new URL("http://" + metroAddress).hostname
+  : Platform.OS === "android"
+    ? "10.0.2.2"
+    : "localhost";
+export const API = (
+  process.env.EXPO_PUBLIC_API_URL || "http://" + host + ":4318"
+).replace(/\/$/, "");
+const credentialKey = "twocut.session.v1";
+export const keyForWrite = () =>
+  Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+export function dateKey(date: Date) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+export function asDate(key: string) {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d, 12);
+}
+export function dayDiff(a: string, b: string) {
+  return Math.round(
+    (Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 86400000,
+  );
+}
+export function anniversary(since: string, today: string) {
+  const start = asDate(since),
+    target = asDate(today);
+  function inYear(year: number) {
+    return dateKey(
+      new Date(
+        year,
+        start.getMonth(),
+        Math.min(
+          start.getDate(),
+          new Date(year, start.getMonth() + 1, 0).getDate(),
+        ),
+        12,
+      ),
+    );
+  }
+  let year = Math.max(start.getFullYear() + 1, target.getFullYear());
+  if (inYear(year) < today) year++;
+  return { date: inYear(year), count: year - start.getFullYear() };
+}
+class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+async function request(
+  path: string,
+  token?: string,
+  method = "GET",
+  body?: unknown,
+) {
+  const control = new AbortController(),
+    timer = setTimeout(() => control.abort(), 30000);
+  try {
+    const res = await fetch(API + path, {
+      method,
+      signal: control.signal,
+      headers: {
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json();
+    if (!res.ok)
+      throw new ApiError(res.status, data.error || "요청을 마치지 못했어요.");
+    return data;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (control.signal.aborted)
+      throw Error(
+        "BeHappy 서버 응답이 늦어지고 있어요. 잠시 후 다시 시도해 주세요.",
+      );
+    if (error instanceof SyntaxError)
+      throw Error(
+        "BeHappy 서버의 응답을 읽을 수 없어요. 서버 주소를 확인해 주세요.",
+      );
+    const local = ["localhost", "127.0.0.1", "[::1]", "10.0.2.2"].includes(
+      new URL(API).hostname,
+    );
+    throw Error(
+      local
+        ? "BeHappy 서버에 연결할 수 없어요. 컴퓨터에서 BeHappy 백엔드를 실행한 뒤 다시 시도해 주세요."
+        : "BeHappy 서버에 연결할 수 없어요. 네트워크 연결과 서버 주소를 확인해 주세요.",
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+type Session = {
+  token: string;
+  data: Space | null;
+  ready: boolean;
+  error: string;
+  refresh: () => Promise<void>;
+  connect: (action: "rooms" | "join", input: object) => Promise<void>;
+  write: (path: string, body: object, method?: string) => Promise<any>;
+};
+const Context = createContext<Session | null>(null);
+export function Provider({ children }: { children: React.ReactNode }) {
+  const [token, setToken] = useState(""),
+    [data, setData] = useState<Space | null>(null),
+    [ready, setReady] = useState(false),
+    [error, setError] = useState("");
+  const sequence = useRef(0);
+  useEffect(() => {
+    SecureStore.getItemAsync(credentialKey)
+      .then((v) => setToken(v || ""))
+      .catch(() => setError("기기 연결 정보를 읽지 못했어요."))
+      .finally(() => setReady(true));
+  }, []);
+  const refresh = useCallback(async () => {
+    if (!token) return;
+    const number = ++sequence.current;
+    try {
+      const state = await request("/state", token);
+      if (number === sequence.current) {
+        setData({
+          ...state,
+          mealPreferences: state.mealPreferences ?? [],
+          home: state.home ?? defaultHome,
+          expressions: state.expressions ?? [],
+          wishes: state.wishes ?? [],
+        });
+        setError("");
+      }
+    } catch (e) {
+      if (number !== sequence.current) return;
+      if (e instanceof ApiError && e.status === 401) {
+        await SecureStore.deleteItemAsync(credentialKey).catch(() => undefined);
+        if (number !== sequence.current) return;
+        setData(null);
+        setToken("");
+        setError(
+          "이 기기의 연결이 만료되었어요. 둘만의 공간에 다시 연결해 주세요.",
+        );
+      } else {
+        setError((e as Error).message);
+      }
+    }
+  }, [token]);
+  useEffect(() => {
+    if (!token) return;
+    void refresh();
+    const id = setInterval(() => {
+      if (AppState.currentState === "active") void refresh();
+    }, 5000);
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") void refresh();
+    });
+    return () => {
+      clearInterval(id);
+      sub.remove();
+    };
+  }, [token, refresh]);
+  async function connect(action: "rooms" | "join", input: object) {
+    const result = await request("/" + action, undefined, "POST", input);
+    await SecureStore.setItemAsync(credentialKey, result.token);
+    setToken(result.token);
+  }
+  async function write(path: string, body: object, method = "POST") {
+    const r = await request(path, token, method, body);
+    await refresh();
+    return r;
+  }
+  return (
+    <Context.Provider
+      value={{ token, data, ready, error, refresh, connect, write }}
+    >
+      {children}
+    </Context.Provider>
+  );
+}
+export function useRoom() {
+  const state = useContext(Context);
+  if (!state) throw Error("Missing room provider");
+  return state;
+}
+export function photoSource(id: string, token: string) {
+  return {
+    uri: API + "/photos/" + id,
+    headers: { Authorization: "Bearer " + token },
+  };
+}
+export function memberName(s: Space, id: string) {
+  return id === s.me
+    ? "나"
+    : s.members.find((p) => p.id === id)?.name || "상대";
+}

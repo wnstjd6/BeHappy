@@ -5,7 +5,10 @@ export type Hit = {
   kind: string;
   day: string;
   text: string;
-  route?: { pathname: "/dictionary" | "/itinerary"; params?: { id: string } };
+  route?: {
+    pathname: "/dictionary" | "/itinerary" | "/foods";
+    params?: { id: string };
+  };
 };
 
 const fold = (value: string) =>
@@ -55,6 +58,7 @@ export function searchRecords(data: Space, query: string): Hit[] {
         kind: "맛집",
         day: f.day,
         text: [f.name, f.note].filter(Boolean).join(": "),
+        route: { pathname: "/foods" },
       });
   for (const q of data.questions) {
     const answers = q.answers.map((a) => a.body);

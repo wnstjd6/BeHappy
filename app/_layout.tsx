@@ -17,6 +17,14 @@ function Navigation() {
       <Stack.Protected guard={Boolean(data)}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen
+          name="foods"
+          options={{
+            headerShown: true,
+            title: "맛집 기록장",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
           name="dictionary"
           options={{
             headerShown: true,

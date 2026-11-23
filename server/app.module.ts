@@ -150,6 +150,17 @@ class CoupleController {
     return this.store.handle(req, "/quiz");
   }
 
+  @Post("plans")
+  @HttpCode(200)
+  plan(@Req() req: Request) {
+    return this.store.handle(req, "/plans");
+  }
+
+  @Put("plans/:id")
+  answerPlan(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/plans/" + id);
+  }
+
   @Post("nudge")
   @HttpCode(200)
   nudge(@Req() req: Request) {

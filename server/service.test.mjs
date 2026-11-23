@@ -450,3 +450,29 @@ test("each partner can rename only themselves, and the new name shows to both", 
   r("PUT", "/me/name", b, { name: "하린" });
   assert.deepEqual(state(a).members.map((m) => m.name), ["한결", "하린"]);
 });
+test("'오늘 볼래?' plan: only the partner answers, accepting logs today's date and both sides get pushed", (t) => {
+  const sent = [];
+  const service = createService(":memory:", () => new Date("2026-11-20T03:00:00Z"), (m) => sent.push(...m));
+  t.after(() => service.close());
+  const r = service.handle;
+  const a = r("POST", "/rooms", null, create).token;
+  const b = r("POST", "/join", null, { invite: r("GET", "/state", a).invite, name: "이든" }).token;
+  r("PUT", "/push-token", a, { token: "ExpoPushToken[a]" });
+  r("PUT", "/push-token", b, { token: "ExpoPushToken[b]" });
+  r("POST", "/plans", a, { first: "석촌호수 산책", second: "송리단길 저녁", area: "잠실", request: "p1" });
+  r("POST", "/plans", a, { first: "석촌호수 산책", second: "송리단길 저녁", area: "잠실", request: "p1" });
+  r("POST", "/plans", a, { first: "서울숲 산책", second: "", area: "성수", request: "p2" });
+  const plans = r("GET", "/state", b).plans;
+  assert.deepEqual(plans.map((p) => p.status), ["pending", "replaced"]);
+  assert.throws(() => r("PUT", "/plans/" + plans[0].id, a, { accept: true }), (e) => e.status === 403);
+  assert.throws(() => r("PUT", "/plans/" + plans[1].id, b, { accept: true }), (e) => e.status === 409);
+  r("PUT", "/plans/" + plans[0].id, b, { accept: true });
+  assert.throws(() => r("PUT", "/plans/" + plans[0].id, b, { accept: true }), (e) => e.status === 409);
+  const dates = r("GET", "/state", a).dates;
+  assert.deepEqual(dates.map((d) => [d.first, d.area]), [["서울숲 산책", "성수"]]);
+  assert.deepEqual(sent.map((m) => [m.to, m.title]), [
+    ["ExpoPushToken[b]", "한결님이 오늘 보자고 해요"],
+    ["ExpoPushToken[b]", "한결님이 오늘 보자고 해요"],
+    ["ExpoPushToken[a]", "이든님이 좋대요"],
+  ]);
+});

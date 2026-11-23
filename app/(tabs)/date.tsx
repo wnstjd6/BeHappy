@@ -19,11 +19,13 @@ import {
   useSubmit,
 } from "../../src/ui";
 import courses from "../../src/courses.json";
+import { PlanStatus, useSendPlan } from "../../src/plan";
 
 const areas = [...new Set(courses.map((c) => c.area))];
 export default function Dates() {
   const { data, write } = useRoom(),
-    { busy, run } = useSubmit();
+    { busy, run } = useSubmit(),
+    send = useSendPlan();
   const [cursor, setCursor] = useState(() =>
       Math.floor(Math.random() * courses.length),
     ),
@@ -41,6 +43,7 @@ export default function Dates() {
   return (
     <Screen>
       <Title>일단 만나</Title>
+      <PlanStatus />
       <Hint>
         {fromSaved
           ? "‘같이 가자’에 담은 장소에서 시작해요."
@@ -80,7 +83,21 @@ export default function Dates() {
         />
       </Card>
       <Button
-        title="이 코스로 데이트 기록하기"
+        title="이 코스로 오늘 볼래?"
+        disabled={busy}
+        onPress={() =>
+          void run(async () => {
+            await send({
+              area: fromSaved ? "" : course.area,
+              first: place,
+              second: course.second,
+            });
+          })
+        }
+      />
+      <Button
+        secondary
+        title="바로 데이트 기록하기"
         onPress={() => {
           setFirst(place);
           setSecond(course.second);
@@ -118,7 +135,12 @@ export default function Dates() {
             disabled={busy || !first.trim()}
             onPress={() =>
               void run(async () => {
-                await write("/dates", { first, second, request });
+                await write("/dates", {
+                  first,
+                  second,
+                  request,
+                  area: fromSaved ? "" : course.area,
+                });
                 setEdit(false);
                 router.navigate({
                   pathname: "/calendar",

@@ -1056,6 +1056,34 @@ export function createService(
         request,
       );
     }
+    if (parts[1] === "dates" && parts.length === 3 && method === "DELETE") {
+      transaction(() => {
+        run(
+          "DELETE FROM reviews WHERE dateId=(SELECT id FROM dates WHERE id=? AND room=?)",
+          parts[2],
+          me.room,
+        );
+        run("DELETE FROM dates WHERE id=? AND room=?", parts[2], me.room);
+      });
+      return { ok: true };
+    }
+    if (parts[1] === "dates" && parts.length === 3 && method === "PUT") {
+      if (!validDay(body.day) || body.day > today)
+        fail(400, "다녀온 날짜를 확인해 주세요.");
+      if (
+        !run(
+          "UPDATE dates SET first=?,second=?,area=?,day=? WHERE id=? AND room=?",
+          clean(body.first, 80),
+          clean(body.second, 80, false),
+          clean(body.area, 40, false),
+          body.day,
+          parts[2],
+          me.room,
+        ).changes
+      )
+        fail(404, "기록을 찾지 못했어요.");
+      return { ok: true };
+    }
     if (
       method === "PUT" &&
       parts[1] === "dates" &&

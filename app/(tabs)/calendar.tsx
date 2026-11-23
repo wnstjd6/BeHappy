@@ -31,6 +31,7 @@ import {
   Stars,
 } from "../../src/ui";
 import { searchRecords } from "../../src/search";
+import { EditDate } from "../../src/edit-date";
 import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
 
@@ -103,7 +104,8 @@ export default function Calendar() {
     [letter, setLetter] = useState<Letter | null>(null),
     [log, setLog] = useState<DateLog | null>(null),
     [upload, setUpload] = useState(false),
-    [query, setQuery] = useState("");
+    [query, setQuery] = useState(""),
+    [fixing, setFixing] = useState<DateLog | null>(null);
   useEffect(() => {
     if (params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day)) {
       setSelected(params.day);
@@ -363,8 +365,24 @@ export default function Calendar() {
             ))}
           {entries.map((entry) => (
             <Card key={entry.id}>
-              <H>{entry.first}</H>
-              {!!entry.second && <Hint>이어서 · {entry.second}</Hint>}
+              <View style={styles.row}>
+                <View style={{ flex: 1 }}>
+                  <H>{entry.first}</H>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="이 데이트 기록 고치기"
+                  onPress={() => setFixing(entry)}
+                  style={{ minHeight: 44, justifyContent: "center" }}
+                >
+                  <Text style={[styles.bold, { color: color.green }]}>
+                    고치기
+                  </Text>
+                </Pressable>
+              </View>
+              {!!entry.second && (
+                <Text style={styles.text}>이어서 {entry.second}</Text>
+              )}
               {data!.reviews
                 .filter((v) => v.dateId === entry.id)
                 .map((v) => (
@@ -391,6 +409,7 @@ export default function Calendar() {
             <OpenLetter letter={letter} close={() => setLetter(null)} />
           )}
           {log && <Review item={log} close={() => setLog(null)} />}
+          {fixing && <EditDate item={fixing} close={() => setFixing(null)} />}
           {upload && <Upload close={() => setUpload(false)} />}
           <Button
             secondary

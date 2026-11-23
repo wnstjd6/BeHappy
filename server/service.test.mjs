@@ -575,3 +575,13 @@ test("an accepted plan stays open across days, nudges the next morning, and 'mis
   const s = r("GET", "/state", a);
   assert.deepEqual([s.plans, s.dates], [[], []]);
 });
+test("either partner can fix or delete a date record, and deleting drops its reviews", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const { id } = r("POST", "/dates", a, { first: "광안리", area: "부산", request: "d" });
+  r("PUT", `/dates/${id}/review`, a, { again: true, stars: 5 });
+  assert.throws(() => r("PUT", "/dates/" + id, b, { first: "x", day: "2099-01-01" }), (e) => e.status === 400);
+  r("PUT", "/dates/" + id, b, { first: "뚝섬한강공원", second: "", area: "성수", day: "2026-11-19" });
+  assert.deepEqual(state(a).dates.map((d) => [d.first, d.area, d.day]), [["뚝섬한강공원", "성수", "2026-11-19"]]);
+  r("DELETE", "/dates/" + id, b);
+  assert.deepEqual([state(a).dates, state(a).reviews], [[], []]);
+});

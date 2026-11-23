@@ -279,6 +279,16 @@ class CoupleController {
     return this.store.handle(req, "/dates");
   }
 
+  @Put("dates/:id")
+  editDate(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/dates/" + id);
+  }
+
+  @Delete("dates/:id")
+  removeDate(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/dates/" + id);
+  }
+
   @Put("dates/:id/review")
   review(@Req() req: Request, @Param("id") id: string) {
     return this.store.handle(req, "/dates/" + id + "/review");

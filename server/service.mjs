@@ -157,6 +157,7 @@ export function createService(
   path,
   clock = () => new Date(),
   notify = (_messages) => {},
+  dev = false,
 ) {
   const db = new DatabaseSync(path);
   db.exec(`
@@ -578,6 +579,19 @@ export function createService(
         );
       run("UPDATE members SET push=? WHERE id=?", push, me.id);
       return { ok: true };
+    }
+    // Development only: lets one simulator act as the partner too.
+    if (method === "POST" && path === "/dev/partner-token") {
+      if (!dev) fail(404, "찾을 수 없는 요청이에요.");
+      const other = get(
+        "SELECT id FROM members WHERE room=? AND id<>?",
+        me.room,
+        me.id,
+      );
+      if (!other) fail(404, "아직 상대가 들어오지 않았어요.");
+      const next = randomBytes(32).toString("base64url");
+      run("UPDATE members SET token=? WHERE id=?", digest(next), other.id);
+      return { token: next };
     }
     if (method === "PUT" && path === "/me/name") {
       run("UPDATE members SET name=? WHERE id=?", clean(body.name, 24), me.id);

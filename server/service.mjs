@@ -1,4 +1,4 @@
-import { dailyQuestions } from "./questions.mjs";
+import { dailyQuestions, quizItems } from "./questions.mjs";
 import homeCatalog from "./home-catalog.json" with { type: "json" };
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -151,6 +151,8 @@ export function createService(
     CREATE TABLE IF NOT EXISTS wishes (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS expressions (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, term TEXT NOT NULL, meaning TEXT NOT NULL, origin TEXT NOT NULL, example TEXT NOT NULL, day TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS marks (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, yearly INTEGER NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
+    CREATE TABLE IF NOT EXISTS quiz (room TEXT NOT NULL REFERENCES rooms, item INTEGER NOT NULL, author TEXT NOT NULL REFERENCES members, self INTEGER NOT NULL, guess INTEGER NOT NULL, PRIMARY KEY(room,item,author));
+    CREATE TABLE IF NOT EXISTS nudges (room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS expressions_room ON expressions(room);
     CREATE INDEX IF NOT EXISTS photo_room_day ON photos(room,day);
   `);
@@ -445,9 +447,35 @@ export function createService(
             .map((a) => ({ author: a.author, body: a.body })),
         };
       });
+      const picks = all(
+        "SELECT item,author,self,guess FROM quiz WHERE room=?",
+        me.room,
+      );
       return {
         questions,
         streak,
+        quiz: quizItems.map((q, item) => {
+          const mine = picks.find((p) => p.item === item && p.author === me.id);
+          const partner = picks.find(
+            (p) => p.item === item && p.author !== me.id,
+          );
+          return {
+            ...q,
+            item,
+            mine: mine ? { self: mine.self, guess: mine.guess } : null,
+            partner:
+              mine && partner
+                ? { self: partner.self, guess: partner.guess }
+                : null,
+            waiting: !mine && !!partner,
+          };
+        }),
+        nudge:
+          get(
+            "SELECT at FROM nudges WHERE room=? AND author<>? ORDER BY at DESC LIMIT 1",
+            me.room,
+            me.id,
+          )?.at ?? null,
         mealPreferences: all(
           "SELECT author,avoid FROM meal_preferences WHERE room=? AND day=? ORDER BY author",
           me.room, today,
@@ -537,6 +565,45 @@ export function createService(
         );
         return { ok: true };
       });
+    }
+    if (method === "PUT" && path === "/quiz") {
+      const q = Number.isInteger(body.item) && quizItems[body.item];
+      const pick = (v) => Number.isInteger(v) && v >= 0 && v < q.options.length;
+      if (!q || !pick(body.self) || !pick(body.guess))
+        fail(400, "고른 답을 확인해 주세요.");
+      const saved = run(
+        "INSERT INTO quiz VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
+        me.room,
+        body.item,
+        me.id,
+        body.self,
+        body.guess,
+      );
+      if (!saved.changes) fail(409, "이미 답한 문항이에요.");
+      if (
+        get(
+          "SELECT COUNT(*) AS n FROM quiz WHERE room=? AND item=?",
+          me.room,
+          body.item,
+        ).n === 2
+      )
+        tell(
+          `${me.name}님도 답했어요`,
+          `‘${q.prompt}’ 서로 맞혔는지 확인해 보세요.`,
+          "/quiz",
+        );
+      return { ok: true };
+    }
+    if (method === "POST" && path === "/nudge") {
+      const last = get(
+        "SELECT at FROM nudges WHERE author=? ORDER BY at DESC LIMIT 1",
+        me.id,
+      );
+      if (last && now - new Date(last.at) < 30000)
+        fail(429, "방금 마음을 보냈어요. 잠시 후 다시 눌러 주세요.");
+      run("INSERT INTO nudges VALUES(?,?,?)", me.room, me.id, stamp);
+      tell(`${me.name}님이 보고 싶대요`, "꾹 눌러서 마음을 돌려줘 볼까요?", "/");
+      return { ok: true };
     }
     if (method === "POST" && path === "/marks") {
       const day = body.day;

@@ -75,6 +75,7 @@ export type Review = {
   again: number;
   note: string;
   stars: number;
+  photo: string | null;
 };
 export type Plan = {
   id: string;
@@ -123,6 +124,7 @@ export type Space = {
     note: string;
     stars: number;
     day: string;
+    photo: string | null;
   }[];
   marks: {
     id: string;

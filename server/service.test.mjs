@@ -343,6 +343,56 @@ test("food log is separate from date reviews, retry-safe and couple-only", (t) =
   assert.deepEqual(state(a).foods, []);
 });
 
+test("food and review photos are attachments kept out of the daily feed", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const food = r("POST", "/photos", a, {
+    ...shot,
+    kind: "food",
+    request: "fp",
+  }).id;
+  assert.throws(
+    () => r("POST", "/photos", a, { ...shot, kind: "x", request: "bad" }),
+    (e) => e.status === 400,
+  );
+  assert.deepEqual(state(a).photos, []);
+  const day = state(a).today;
+  r("POST", "/foods", a, {
+    name: "노가리집",
+    stars: 5,
+    day,
+    photo: food,
+    request: "f",
+  });
+  assert.equal(state(b).foods[0].photo, food);
+  assert.equal(r("GET", "/photos/" + food, b).mime, "image/jpeg");
+  const { id } = r("POST", "/dates", a, { first: "한강 산책", request: "d" });
+  const review = r("POST", "/photos", b, {
+    ...shot,
+    kind: "review",
+    request: "rp",
+  }).id;
+  assert.throws(
+    () =>
+      r("PUT", "/dates/" + id + "/review", b, {
+        again: true,
+        stars: 4,
+        photo: food,
+      }),
+    (e) => e.status === 404,
+  );
+  r("PUT", "/dates/" + id + "/review", b, {
+    again: true,
+    stars: 4,
+    photo: review,
+  });
+  assert.equal(state(a).reviews[0].photo, review);
+  r("DELETE", "/foods/" + state(a).foods[0].id, a);
+  assert.throws(
+    () => r("GET", "/photos/" + food, a),
+    (e) => e.status === 404,
+  );
+});
+
 test("bucket wishes survive hiding the block, are retry-safe and belong to the couple", (t) => {
   const { a, b, r, state } = fixture(t);
   const input = { title: "별 보러 가기", request: "wish-1" };

@@ -24,6 +24,7 @@ import {
   radius,
   Stars,
 } from "./ui";
+import { AttachPhoto, AttachedPhoto } from "./attach-photo";
 
 function openDay(day: string) {
   router.navigate({ pathname: "/calendar", params: { day } });
@@ -101,6 +102,12 @@ export function ReviewLine({ data, review }: { data: Space; review: Review }) {
         </Text>
       </View>
       {!!review.note && <Text style={styles.text}>{review.note}</Text>}
+      {review.photo && (
+        <AttachedPhoto
+          id={review.photo}
+          label={memberName(data, review.author) + "의 평가 사진"}
+        />
+      )}
     </View>
   );
 }
@@ -185,6 +192,7 @@ export function FoodsBlock({ data }: { data: Space }) {
     [note, setNote] = useState(""),
     [stars, setStars] = useState(0),
     [day, setDay] = useState(data.today),
+    [photo, setPhoto] = useState<string | null>(null),
     [request, setRequest] = useState(keyForWrite);
   const latest = data.foods[0];
   function remove(id: string, title: string) {
@@ -243,6 +251,7 @@ export function FoodsBlock({ data }: { data: Space }) {
             onChangeText={setDay}
             editable={!busy}
           />
+          <AttachPhoto kind="food" value={photo} onChange={setPhoto} />
           <Button
             title="맛집 저장"
             disabled={
@@ -250,8 +259,16 @@ export function FoodsBlock({ data }: { data: Space }) {
             }
             onPress={() =>
               void run(async () => {
-                await write("/foods", { name, note, stars, day, request });
+                await write("/foods", {
+                  name,
+                  note,
+                  stars,
+                  day,
+                  photo,
+                  request,
+                });
                 setName("");
+                setPhoto(null);
                 setNote("");
                 setStars(0);
                 setRequest(keyForWrite());
@@ -281,6 +298,9 @@ export function FoodsBlock({ data }: { data: Space }) {
               </View>
               <Stars value={f.stars} size={14} />
               {!!f.note && <Text style={styles.text}>{f.note}</Text>}
+              {f.photo && (
+                <AttachedPhoto id={f.photo} label={f.name + " 사진"} />
+              )}
             </Card>
           ))}
         </Sheet>

@@ -96,7 +96,7 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
 }
 export default function Calendar() {
   const { data, token } = useRoom();
-  const params = useLocalSearchParams<{ day?: string }>();
+  const params = useLocalSearchParams<{ day?: string; review?: string }>();
   const [selected, setSelected] = useState(data!.today),
     [month, setMonth] = useState(data!.today.slice(0, 7)),
     [pic, setPic] = useState<Photo | null>(null),
@@ -110,6 +110,11 @@ export default function Calendar() {
       setMonth(params.day.slice(0, 7));
     }
   }, [params.day]);
+  // Coming back from "다녀왔어요": open the rating sheet right away.
+  const reviewing = data!.dates.find((d) => d.id === params.review);
+  useEffect(() => {
+    if (reviewing) setLog(reviewing);
+  }, [reviewing?.id]);
   const photos = useMemo(() => {
     const groups = new Map<string, Photo[]>();
     for (const p of data!.photos) {

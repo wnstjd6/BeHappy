@@ -157,6 +157,11 @@ class CoupleController {
     return this.store.handle(req, "/plans");
   }
 
+  @Put("plans/:id/done")
+  finishPlan(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/plans/" + id + "/done");
+  }
+
   @Put("plans/:id")
   answerPlan(@Req() req: Request, @Param("id") id: string) {
     return this.store.handle(req, "/plans/" + id);

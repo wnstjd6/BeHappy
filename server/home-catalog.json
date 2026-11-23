@@ -1,0 +1,28 @@
+{
+  "blocks": {
+    "letter": "밤 편지",
+    "photos": "일상 공유",
+    "anniversary": "디데이",
+    "question": "오늘의 질문",
+    "calendar": "커플 캘린더",
+    "date": "데이트 코스",
+    "talk": "대화주제 추천",
+    "places": "맛집 기록장",
+    "wishes": "둘의 버킷리스트",
+    "dictionary": "우리 사전"
+  },
+  "themes": {
+    "sprout": { "name": "새싹", "cover": "#E5EFD6", "ink": "#405B3B" },
+    "peach": { "name": "복숭아", "cover": "#FAE2D7", "ink": "#75483D" },
+    "moon": { "name": "달빛", "cover": "#E8E5F5", "ink": "#554F76" }
+  },
+  "defaultBlocks": [
+    "letter",
+    "photos",
+    "anniversary",
+    "question",
+    "calendar",
+    "date",
+    "dictionary"
+  ]
+}

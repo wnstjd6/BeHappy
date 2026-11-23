@@ -1,0 +1,191 @@
+import {
+  Catch,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpException,
+  Injectable,
+  Module,
+  OnApplicationShutdown,
+  Param,
+  Post,
+  Put,
+  Req,
+  Res,
+  StreamableFile,
+} from "@nestjs/common";
+import type { ArgumentsHost, ExceptionFilter } from "@nestjs/common";
+import type { Request, Response } from "express";
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createService } from "./service.mjs";
+
+@Injectable()
+export class CoupleStore implements OnApplicationShutdown {
+  private service: ReturnType<typeof createService>;
+
+  constructor() {
+    const directory = resolve(
+      process.env.TWOCUT_DATA_DIR ||
+        fileURLToPath(new URL("../../.data/", import.meta.url)),
+    );
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    this.service = createService(resolve(directory, "twocut.sqlite"));
+  }
+
+  handle(request: Request, path: string) {
+    const token = request.headers.authorization?.replace(/^Bearer /, "");
+    const body = request.body ?? {};
+    if (typeof body !== "object" || Array.isArray(body))
+      throw new HttpException("잘못된 입력이에요.", 400);
+    return this.service.handle(request.method, path, token, body);
+  }
+
+  onApplicationShutdown() {
+    this.service.close();
+  }
+}
+
+@Catch()
+export class ApiErrors implements ExceptionFilter {
+  catch(error: unknown, host: ArgumentsHost) {
+    const response = host.switchToHttp().getResponse<Response>();
+    const status =
+      error instanceof HttpException
+        ? error.getStatus()
+        : error instanceof Error &&
+            "status" in error &&
+            typeof error.status === "number"
+          ? error.status
+          : 500;
+    const message =
+      status >= 500
+        ? "저장하지 못했어요. 잠시 후 다시 시도해 주세요."
+        : status === 413
+          ? "8MB 이하의 사진을 선택해 주세요."
+          : error instanceof Error
+            ? error.message
+            : "잘못된 입력이에요.";
+    response.status(status).json({ error: message });
+  }
+}
+
+@Controller()
+class CoupleController {
+  constructor(private readonly store: CoupleStore) {}
+
+  @Get("health")
+  health() {
+    return "behappy-api";
+  }
+
+  @Post("rooms")
+  @HttpCode(200)
+  create(@Req() req: Request) {
+    return this.store.handle(req, "/rooms");
+  }
+
+  @Post("join")
+  @HttpCode(200)
+  join(@Req() req: Request) {
+    return this.store.handle(req, "/join");
+  }
+
+  @Get("state")
+  state(@Req() req: Request) {
+    return this.store.handle(req, "/state");
+  }
+
+  @Put("room/title")
+  rename(@Req() req: Request) {
+    return this.store.handle(req, "/room/title");
+  }
+
+  @Put("room/home")
+  home(@Req() req: Request) {
+    return this.store.handle(req, "/room/home");
+  }
+
+  @Post("wishes")
+  @HttpCode(200)
+  addWish(@Req() req: Request) {
+    return this.store.handle(req, "/wishes");
+  }
+
+  @Post("expressions")
+  @HttpCode(200)
+  addExpression(@Req() req: Request) {
+    return this.store.handle(req, "/expressions");
+  }
+
+  @Put("expressions/:id")
+  editExpression(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/expressions/" + id);
+  }
+
+  @Delete("expressions/:id")
+  deleteExpression(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/expressions/" + id);
+  }
+
+  @Put("wishes/:id")
+  markWish(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/wishes/" + id);
+  }
+
+  @Put("answers")
+  answer(@Req() req: Request) {
+    return this.store.handle(req, "/answers");
+  }
+
+  @Put("meal-preference")
+  mealPreference(@Req() req: Request) {
+    return this.store.handle(req, "/meal-preference");
+  }
+
+  @Post("photos")
+  @HttpCode(200)
+  upload(@Req() req: Request) {
+    return this.store.handle(req, "/photos");
+  }
+
+  @Get("photos/:id")
+  photo(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const photo = this.store.handle(req, "/photos/" + id);
+    if (!("bytes" in photo) || !photo.bytes)
+      throw new HttpException("사진을 찾을 수 없어요.", 404);
+    res.type(photo.mime);
+    return new StreamableFile(Buffer.from(photo.bytes));
+  }
+
+  @Put("photos/:id/saved")
+  savePlace(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/photos/" + id + "/saved");
+  }
+
+  @Post("letters")
+  @HttpCode(200)
+  letter(@Req() req: Request) {
+    return this.store.handle(req, "/letters");
+  }
+
+  @Post("dates")
+  @HttpCode(200)
+  date(@Req() req: Request) {
+    return this.store.handle(req, "/dates");
+  }
+
+  @Put("dates/:id/review")
+  review(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/dates/" + id + "/review");
+  }
+}
+
+@Module({ controllers: [CoupleController], providers: [CoupleStore] })
+export class AppModule {}

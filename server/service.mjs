@@ -1,0 +1,551 @@
+import { dailyQuestions } from "./questions.mjs";
+import homeCatalog from "./home-catalog.json" with { type: "json" };
+import { DatabaseSync } from "node:sqlite";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
+const digest = (value) => createHash("sha256").update(value).digest("hex");
+const fail = (status, message) => {
+  throw Object.assign(new Error(message), { status });
+};
+const clean = (value, limit, required = true) => {
+  const text = typeof value === "string" ? value.trim() : "";
+  if ((required && !text) || text.length > limit)
+    fail(400, "입력한 내용의 길이를 확인해 주세요.");
+  return text;
+};
+function validDay(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return false;
+  const date = new Date(value + "T12:00:00Z");
+  return !isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+export function calendarDay(now, zone) {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  return ["year", "month", "day"]
+    .map((key) => parts.find((p) => p.type === key).value)
+    .join("-");
+}
+function imageData(input) {
+  if (
+    typeof input !== "string" ||
+    input.length > 12 * 1024 * 1024 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(input)
+  )
+    fail(400, "다른 사진을 골라 주세요. 최대 8MB까지 올릴 수 있어요.");
+  const bytes = Buffer.from(input, "base64");
+  if (bytes.length > 8 * 1024 * 1024)
+    fail(413, "사진이 커요. 8MB 이하의 사진을 골라 주세요.");
+  const signature = bytes.subarray(0, 12).toString("hex");
+  const mime = signature.startsWith("ffd8ff")
+    ? "image/jpeg"
+    : signature.startsWith("89504e470d0a1a0a")
+      ? "image/png"
+      : signature.startsWith("52494646") && signature.endsWith("57454250")
+        ? "image/webp"
+        : null;
+  if (!mime) fail(400, "JPEG, PNG 또는 WebP 사진을 사용해 주세요.");
+  return { bytes, mime };
+}
+
+function homeSettings(input) {
+  if (
+    !input ||
+    typeof input.theme !== "string" ||
+    !Object.hasOwn(homeCatalog.themes, input.theme) ||
+    !Array.isArray(input.blocks) ||
+    input.blocks.length > Object.keys(homeCatalog.blocks).length ||
+    input.blocks.some(
+      (key) =>
+        typeof key !== "string" || !Object.hasOwn(homeCatalog.blocks, key),
+    ) ||
+    new Set(input.blocks).size !== input.blocks.length
+  )
+    fail(400, "홈에 담을 블록과 표지 색을 다시 확인해 주세요.");
+  return { theme: input.theme, blocks: input.blocks };
+}
+
+function expressionFields(body) {
+  return [
+    clean(body.term, 60),
+    clean(body.meaning, 400),
+    clean(body.origin, 400, false),
+    clean(body.example, 240, false),
+  ];
+}
+
+export function createService(path, clock = () => new Date()) {
+  const db = new DatabaseSync(path);
+  db.exec(`
+    PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, invite TEXT UNIQUE, since TEXT NOT NULL, zone TEXT NOT NULL, title TEXT NOT NULL DEFAULT '우리 오늘');
+    CREATE TABLE IF NOT EXISTS members (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, name TEXT NOT NULL, token TEXT UNIQUE NOT NULL);
+    CREATE TABLE IF NOT EXISTS photos (id TEXT PRIMARY KEY, room TEXT NOT NULL, author TEXT NOT NULL, day TEXT NOT NULL, createdAt TEXT NOT NULL, caption TEXT NOT NULL, place TEXT NOT NULL, saved INTEGER NOT NULL DEFAULT 0, bytes BLOB NOT NULL, mime TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author, request));
+    CREATE TABLE IF NOT EXISTS letters (id TEXT PRIMARY KEY, room TEXT NOT NULL, author TEXT NOT NULL, photo TEXT, body TEXT NOT NULL, opensOn TEXT NOT NULL, createdAt TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author, request));
+    CREATE TABLE IF NOT EXISTS dates (id TEXT PRIMARY KEY, room TEXT NOT NULL, author TEXT NOT NULL, day TEXT NOT NULL, first TEXT NOT NULL, second TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
+    CREATE TABLE IF NOT EXISTS reviews (dateId TEXT NOT NULL REFERENCES dates(id), author TEXT NOT NULL, again INTEGER NOT NULL, note TEXT NOT NULL, PRIMARY KEY(dateId,author));
+    CREATE TABLE IF NOT EXISTS daily (room TEXT NOT NULL, day TEXT NOT NULL, prompt TEXT NOT NULL, PRIMARY KEY(room,day));
+    CREATE TABLE IF NOT EXISTS answers (room TEXT NOT NULL, day TEXT NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(room,day,author));
+    CREATE TABLE IF NOT EXISTS meal_preferences (room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, day TEXT NOT NULL, avoid TEXT NOT NULL, PRIMARY KEY(room,author));
+    CREATE TABLE IF NOT EXISTS home_layouts (room TEXT PRIMARY KEY REFERENCES rooms, settings TEXT NOT NULL, revision INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS wishes (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
+    CREATE TABLE IF NOT EXISTS expressions (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, term TEXT NOT NULL, meaning TEXT NOT NULL, origin TEXT NOT NULL, example TEXT NOT NULL, day TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
+    CREATE INDEX IF NOT EXISTS expressions_room ON expressions(room);
+    CREATE INDEX IF NOT EXISTS photo_room_day ON photos(room,day);
+  `);
+  if (
+    !db
+      .prepare("PRAGMA table_info(rooms)")
+      .all()
+      .some((c) => c.name === "title")
+  )
+    db.exec(
+      "ALTER TABLE rooms ADD COLUMN title TEXT NOT NULL DEFAULT '우리 오늘'",
+    );
+  const get = (sql, ...args) => db.prepare(sql).get(...args);
+  const all = (sql, ...args) => db.prepare(sql).all(...args);
+  const run = (sql, ...args) => db.prepare(sql).run(...args);
+  function readHome(roomId) {
+    const row = get(
+      "SELECT settings,revision FROM home_layouts WHERE room=?",
+      roomId,
+    );
+    return row
+      ? { ...JSON.parse(row.settings), revision: row.revision }
+      : { theme: "sprout", blocks: homeCatalog.defaultBlocks, revision: 0 };
+  }
+  function transaction(fn) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const value = fn();
+      db.exec("COMMIT");
+      return value;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  function insertMember(room, name) {
+    const token = randomBytes(32).toString("base64url");
+    run(
+      "INSERT INTO members VALUES(?,?,?,?)",
+      randomUUID(),
+      room,
+      name,
+      digest(token),
+    );
+    return { token };
+  }
+  function handle(method, path, token, body = {}) {
+    const now = clock(),
+      stamp = now.toISOString();
+    if (method === "POST" && path === "/rooms") {
+      const zone = clean(body.zone ?? "Asia/Seoul", 80),
+        name = clean(body.name, 24);
+      let day;
+      try {
+        day = calendarDay(now, zone);
+      } catch {
+        fail(400, "시간대를 확인해 주세요.");
+      }
+      if (!validDay(body.since) || body.since > day)
+        fail(400, "처음 만난 날짜를 확인해 주세요.");
+      return transaction(() => {
+        const room = randomUUID();
+        run(
+          "INSERT INTO rooms(id,invite,since,zone,title) VALUES(?,?,?,?,?)",
+          room,
+          randomBytes(6).toString("hex").toUpperCase(),
+          body.since,
+          zone,
+          clean(body.title || "우리 오늘", 30),
+        );
+        if (body.home !== undefined) {
+          run(
+            "INSERT INTO home_layouts VALUES(?,?,1)",
+            room,
+            JSON.stringify(homeSettings(body.home)),
+          );
+        }
+        return insertMember(room, name);
+      });
+    }
+    if (method === "POST" && path === "/join") {
+      const name = clean(body.name, 24),
+        invite = clean(body.invite, 24).toUpperCase();
+      return transaction(() => {
+        const room = get("SELECT id FROM rooms WHERE invite=?", invite);
+        if (!room) fail(404, "사용할 수 없는 초대 코드예요.");
+        run("UPDATE rooms SET invite=NULL WHERE id=?", room.id);
+        return insertMember(room.id, name);
+      });
+    }
+    const me =
+      typeof token === "string" &&
+      token &&
+      get("SELECT id,room FROM members WHERE token=?", digest(token));
+    if (!me) fail(401, "연결 정보를 다시 확인해 주세요.");
+    const room = get("SELECT * FROM rooms WHERE id=?", me.room),
+      today = calendarDay(now, room.zone);
+    function ensureQuestion() {
+      const ordinal = Math.floor(Date.parse(today + "T12:00:00Z") / 86400000);
+      const offset = parseInt(digest(me.room).slice(0, 8), 16);
+      run(
+        "INSERT OR IGNORE INTO daily VALUES(?,?,?)",
+        me.room,
+        today,
+        dailyQuestions[(ordinal + offset) % dailyQuestions.length],
+      );
+    }
+    if (method === "PUT" && path === "/answers") {
+      const day = body.day;
+      if (typeof day !== "string" || day > today)
+        fail(400, "답을 남길 질문의 날짜를 확인해 주세요.");
+      const answer = clean(body.answer, 1200);
+      return transaction(() => {
+        if (day === today) ensureQuestion();
+        else {
+          if (!get("SELECT 1 FROM daily WHERE room=? AND day=?", me.room, day))
+            fail(404, "이날의 질문을 찾을 수 없어요.");
+          if (
+            get(
+              "SELECT 1 FROM answers WHERE room=? AND day=? AND author=?",
+              me.room,
+              day,
+              me.id,
+            )
+          )
+            fail(409, "지난 날짜에 남긴 답은 기록으로 보관돼요.");
+        }
+        run(
+          "INSERT INTO answers VALUES(?,?,?,?) ON CONFLICT(room,day,author) DO UPDATE SET body=excluded.body",
+          me.room,
+          day,
+          me.id,
+          answer,
+        );
+        return { ok: true };
+      });
+    }
+    if (method === "PUT" && path === "/meal-preference") {
+      if (body.day !== today)
+        fail(409, "날짜가 바뀌었어요. 오늘의 식사 추천을 다시 열어 주세요.");
+      if (typeof body.avoid !== "string") fail(400, "음식 이름을 확인해 주세요.");
+      const avoid = clean(body.avoid, 120, false);
+      if (avoid) {
+        run(
+          "INSERT INTO meal_preferences(room,author,day,avoid) VALUES(?,?,?,?) ON CONFLICT(room,author) DO UPDATE SET day=excluded.day,avoid=excluded.avoid",
+          me.room, me.id, today, avoid,
+        );
+      } else {
+        run("DELETE FROM meal_preferences WHERE room=? AND author=?", me.room, me.id);
+      }
+      return { ok: true };
+    }
+    if (method === "GET" && path === "/state") {
+      ensureQuestion();
+      const responses = all(
+        "SELECT day,author,body FROM answers WHERE room=?",
+        me.room,
+      );
+      const buckets = new Map();
+      for (const row of responses) {
+        if (!buckets.has(row.day)) buckets.set(row.day, []);
+        buckets.get(row.day).push(row);
+      }
+      const questions = all(
+        "SELECT day,prompt FROM daily WHERE room=? ORDER BY day DESC",
+        me.room,
+      ).map((q) => {
+        const answers = buckets.get(q.day) || [],
+          unlocked = answers.length === 2;
+        return {
+          ...q,
+          unlocked,
+          count: answers.length,
+          answers: answers
+            .filter((a) => unlocked || a.author === me.id)
+            .map((a) => ({ author: a.author, body: a.body })),
+        };
+      });
+      return {
+        questions,
+        mealPreferences: all(
+          "SELECT author,avoid FROM meal_preferences WHERE room=? AND day=? ORDER BY author",
+          me.room, today,
+        ),
+        home: readHome(me.room),
+        expressions: all(
+          "SELECT id,author,term,meaning,origin,example,day,revision FROM expressions WHERE room=? ORDER BY rowid DESC",
+          me.room,
+        ),
+        wishes: all(
+          "SELECT id,title,done FROM wishes WHERE room=? ORDER BY done,rowid DESC",
+          me.room,
+        ),
+        me: me.id,
+        today,
+        title: room.title,
+        zone: room.zone,
+        since: room.since,
+        invite: room.invite,
+        members: all(
+          "SELECT id,name FROM members WHERE room=? ORDER BY rowid",
+          me.room,
+        ),
+        photos: all(
+          "SELECT id,author,day,createdAt,caption,place,saved FROM photos WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+          me.room,
+        ),
+        dates: all(
+          "SELECT id,author,day,first,second FROM dates WHERE room=? ORDER BY day DESC,rowid DESC",
+          me.room,
+        ),
+        reviews: all(
+          "SELECT r.* FROM reviews r JOIN dates d ON r.dateId=d.id WHERE d.room=?",
+          me.room,
+        ),
+        letters: all(
+          "SELECT id,author,photo,opensOn,createdAt,CASE WHEN author=? OR opensOn<=? THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+          me.id,
+          today,
+          me.room,
+        ),
+      };
+    }
+    if (method === "PUT" && path === "/room/title") {
+      run(
+        "UPDATE rooms SET title=? WHERE id=?",
+        clean(body.title, 30),
+        me.room,
+      );
+      return { ok: true };
+    }
+    if (method === "PUT" && path === "/room/home") {
+      const settings = homeSettings(body);
+      return transaction(() => {
+        const current = readHome(me.room);
+        if (
+          current.theme === settings.theme &&
+          JSON.stringify(current.blocks) === JSON.stringify(settings.blocks)
+        )
+          return { ok: true };
+        if (body.revision !== current.revision)
+          fail(
+            409,
+            "상대가 홈을 먼저 바꿨어요. 최신 홈을 불러온 뒤 다시 편집해 주세요.",
+          );
+        run(
+          "INSERT INTO home_layouts VALUES(?,?,?) ON CONFLICT(room) DO UPDATE SET settings=excluded.settings,revision=excluded.revision",
+          me.room,
+          JSON.stringify(settings),
+          current.revision + 1,
+        );
+        return { ok: true };
+      });
+    }
+    if (method === "POST" && path === "/wishes") {
+      run(
+        "INSERT INTO wishes(id,room,author,title,request) VALUES(?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        randomUUID(),
+        me.room,
+        me.id,
+        clean(body.title, 100),
+        clean(body.request, 100),
+      );
+      return { ok: true };
+    }
+    const parts = path.split("/");
+    if (path === "/expressions" && method === "POST") {
+      const input = expressionFields(body);
+      run(
+        "INSERT INTO expressions(id,room,author,term,meaning,origin,example,day,request) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        randomUUID(),
+        me.room,
+        me.id,
+        ...input,
+        today,
+        clean(body.request, 100),
+      );
+      return { ok: true };
+    }
+    if (
+      parts[1] === "expressions" &&
+      parts.length === 3 &&
+      (method === "PUT" || method === "DELETE")
+    ) {
+      return transaction(() => {
+        const entry = get(
+          "SELECT term,meaning,origin,example,revision FROM expressions WHERE id=? AND room=?",
+          parts[2],
+          me.room,
+        );
+        if (!entry) {
+          if (method === "DELETE") return { ok: true };
+          fail(404, "이 표현이 사전에서 삭제되었어요.");
+        }
+        const input = method === "PUT" ? expressionFields(body) : null;
+        if (
+          input &&
+          input.every(
+            (v, i) =>
+              v === [entry.term, entry.meaning, entry.origin, entry.example][i],
+          )
+        )
+          return { ok: true };
+        if (body.revision !== entry.revision)
+          fail(409, "상대가 이 표현을 수정했어요. 최신 내용을 확인해 주세요.");
+        if (input)
+          run(
+            "UPDATE expressions SET term=?,meaning=?,origin=?,example=?,revision=revision+1 WHERE id=? AND room=?",
+            ...input,
+            parts[2],
+            me.room,
+          );
+        else
+          run(
+            "DELETE FROM expressions WHERE id=? AND room=?",
+            parts[2],
+            me.room,
+          );
+        return { ok: true };
+      });
+    }
+    if (method === "PUT" && parts[1] === "wishes" && parts.length === 3) {
+      if (typeof body.done !== "boolean")
+        fail(400, "완료 여부를 확인해 주세요.");
+      if (
+        !run(
+          "UPDATE wishes SET done=? WHERE room=? AND id=?",
+          Number(body.done),
+          me.room,
+          parts[2],
+        ).changes
+      )
+        fail(404, "버킷리스트 항목을 찾지 못했어요.");
+      return { ok: true };
+    }
+    if (parts[1] === "photos" && parts.length === 3 && method === "GET") {
+      const photo = get(
+        "SELECT mime,bytes FROM photos WHERE id=? AND room=?",
+        parts[2],
+        me.room,
+      );
+      if (!photo) fail(404, "사진을 찾지 못했어요.");
+      return photo;
+    }
+    if (method === "POST" && path === "/photos") {
+      const request = clean(body.request, 100),
+        existing = get(
+          "SELECT id FROM photos WHERE author=? AND request=?",
+          me.id,
+          request,
+        );
+      if (existing) return existing;
+      const { bytes, mime } = imageData(body.image),
+        id = randomUUID();
+      run(
+        "INSERT INTO photos(id,room,author,day,createdAt,caption,place,bytes,mime,request) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        id,
+        me.room,
+        me.id,
+        today,
+        stamp,
+        clean(body.caption, 200, false),
+        clean(body.place, 80, false),
+        bytes,
+        mime,
+        request,
+      );
+      return { id };
+    }
+    if (
+      method === "PUT" &&
+      parts[1] === "photos" &&
+      parts[3] === "saved" &&
+      parts.length === 4
+    ) {
+      if (typeof body.saved !== "boolean")
+        fail(400, "저장 여부를 확인해 주세요.");
+      if (
+        !run(
+          "UPDATE photos SET saved=? WHERE id=? AND room=?",
+          Number(body.saved),
+          parts[2],
+          me.room,
+        ).changes
+      )
+        fail(404, "사진을 찾지 못했어요.");
+      return { ok: true };
+    }
+    if (method === "POST" && path === "/letters") {
+      const request = clean(body.request, 100),
+        text = clean(body.body, 6000),
+        day = body.opensOn || today;
+      if (!validDay(day) || day < today)
+        fail(400, "오늘 이후 날짜를 골라 주세요.");
+      const photo = clean(body.photo, 80, false) || null;
+      if (
+        photo &&
+        !get("SELECT id FROM photos WHERE id=? AND room=?", photo, me.room)
+      )
+        fail(404, "사진을 찾지 못했어요.");
+      run(
+        "INSERT INTO letters VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        randomUUID(),
+        me.room,
+        me.id,
+        photo,
+        text,
+        day,
+        stamp,
+        request,
+      );
+      return { ok: true };
+    }
+    if (method === "POST" && path === "/dates") {
+      const request = clean(body.request, 100),
+        first = clean(body.first, 80),
+        second = clean(body.second, 80, false);
+      run(
+        "INSERT INTO dates VALUES(?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        randomUUID(),
+        me.room,
+        me.id,
+        today,
+        first,
+        second,
+        request,
+      );
+      return get(
+        "SELECT id FROM dates WHERE author=? AND request=?",
+        me.id,
+        request,
+      );
+    }
+    if (
+      method === "PUT" &&
+      parts[1] === "dates" &&
+      parts[3] === "review" &&
+      parts.length === 4
+    ) {
+      if (!get("SELECT id FROM dates WHERE id=? AND room=?", parts[2], me.room))
+        fail(404, "기록을 찾지 못했어요.");
+      if (typeof body.again !== "boolean")
+        fail(400, "다시 가고 싶은지 선택해 주세요.");
+      run(
+        "INSERT INTO reviews VALUES(?,?,?,?) ON CONFLICT(dateId,author) DO UPDATE SET again=excluded.again,note=excluded.note",
+        parts[2],
+        me.id,
+        Number(body.again),
+        clean(body.note, 400, false),
+      );
+      return { ok: true };
+    }
+    fail(404, "찾을 수 없는 요청이에요.");
+  }
+  return { handle, close: () => db.close() };
+}

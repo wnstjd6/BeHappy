@@ -1,0 +1,5 @@
+{
+  "sourceRoot": ".",
+  "entryFile": "main",
+  "compilerOptions": { "tsConfigPath": "tsconfig.json", "watchAssets": false }
+}

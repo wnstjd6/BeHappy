@@ -1,0 +1,301 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createService } from "./service.mjs";
+import { recommendMeals } from "../src/meals.ts";
+const create = {
+  name: "한결",
+  title: "우리의 밤",
+  since: "2025-03-01",
+  zone: "Asia/Seoul",
+};
+const shot = {
+  image: Buffer.from([255, 216, 255, 224, 0, 1, 255, 217]).toString("base64"),
+  caption: "오늘 밤",
+  place: "우리 카페",
+};
+function fixture(t) {
+  let now = new Date("2026-11-20T14:59:00Z");
+  const service = createService(":memory:", () => now);
+  t.after(() => service.close());
+  const r = service.handle;
+  const a = r("POST", "/rooms", null, create).token;
+  const invite = r("GET", "/state", a).invite;
+  const b = r("POST", "/join", null, { invite, name: "이든" }).token;
+  const state = (token) => r("GET", "/state", token);
+  return { a, b, invite, r, state, move: (stamp) => (now = new Date(stamp)) };
+}
+test("both partners' meal exclusions apply for one room-local day and can be cleared independently", (t) => {
+  const { a, b, state, r, move } = fixture(t);
+  const other = r("POST", "/rooms", null, create).token;
+  const day = state(a).today;
+  function save(token, avoid) {
+    return r("PUT", "/meal-preference", token, { day, avoid });
+  }
+  assert.throws(() => save(null, "면"), (e) => e.status === 401);
+  save(a, "매운 거랑 돈까스");
+  save(b, "면 요리, 해물");
+  save(b, "면 요리, 해물");
+  const shared = state(b).mealPreferences;
+  assert.deepEqual(state(a).mealPreferences, shared);
+  assert.equal(shared.length, 2);
+  assert.deepEqual(state(other).mealPreferences, []);
+  const { meals, unrecognized } = recommendMeals(shared.map((p) => p.avoid));
+  assert.deepEqual(unrecognized, []);
+  assert.ok(meals.length > 0);
+  assert.ok(meals.every((m) => !m.tags.some((tag) => ["매운", "돈가스", "면", "해산물"].includes(tag))));
+  assert.throws(() => save(a, "a".repeat(121)), (e) => e.status === 400);
+  save(a, "   ");
+  assert.deepEqual(state(b).mealPreferences.map((p) => p.avoid), ["면 요리, 해물"]);
+  move("2026-11-20T15:01:00Z");
+  assert.deepEqual(state(b).mealPreferences, []);
+  assert.throws(() => save(b, "어제 메뉴"), (e) => e.status === 409);
+});
+test("meal keywords handle aliases, narrower ingredients, unrecognized input and an empty shortlist", () => {
+  const all = recommendMeals([""]).meals;
+  assert.ok(all.length > 10);
+  const { meals, unrecognized } = recommendMeals(["돼지 고기는 싫어요, 면은 안 땡겨요", "낯선메뉴"]);
+  assert.deepEqual(unrecognized, ["낯선메뉴"]);
+  assert.ok(meals.some((m) => m.tags.includes("소고기")));
+  assert.ok(meals.every((m) => !m.tags.includes("면") && !m.tags.includes("돼지고기")));
+  assert.deepEqual(recommendMeals(["화면, 회의"]).meals, all);
+  assert.deepEqual(recommendMeals(["한식, 양식, 분식, 일식, 중식, 동남아"]).meals, []);
+});
+test("two device pairing, common title and single-use invite", (t) => {
+  const { a, b, invite, state, r } = fixture(t);
+  assert.equal(state(b).title, "우리의 밤");
+  assert.equal(state(a).members.length, 2);
+  assert.equal(state(a).invite, null);
+  assert.throws(
+    () => r("POST", "/join", null, { invite, name: "다른 사람" }),
+    (e) => e.status === 404,
+  );
+  r("PUT", "/room/title", b, { title: "행복하자" });
+  assert.equal(state(a).title, "행복하자");
+  assert.throws(
+    () => r("GET", "/state", "x"),
+    (e) => e.status === 401,
+  );
+});
+test("uploads belong to shared local day, preserve earlier photos, support retries and isolate rooms", (t) => {
+  const { r, a, b, state, move } = fixture(t);
+  const room2 = r("POST", "/rooms", null, create).token;
+  const first = r("POST", "/photos", a, { ...shot, request: "one" });
+  assert.deepEqual(
+    r("POST", "/photos", a, { ...shot, request: "one" }).id,
+    first.id,
+  );
+  r("POST", "/photos", b, { ...shot, request: "two" });
+  r("POST", "/photos", a, { ...shot, request: "three" });
+  assert.deepEqual(
+    state(b).photos.map((p) => p.day),
+    Array(3).fill("2026-11-20"),
+  );
+  move("2026-11-20T15:01:00Z");
+  r("POST", "/photos", a, { ...shot, request: "new-day" });
+  assert.equal(state(a).photos[0].day, "2026-11-21");
+  assert.equal(state(room2).photos.length, 0);
+  assert.throws(
+    () => r("GET", "/photos/" + first.id, room2),
+    (e) => e.status === 404,
+  );
+  assert.equal(r("GET", "/photos/" + first.id, b).mime, "image/jpeg");
+  r("PUT", "/photos/" + first.id + "/saved", b, { saved: true });
+  assert.equal(state(a).photos.find((p) => p.id === first.id).saved, 1);
+});
+test("recipient cannot read an anniversary letter before the couple’s local opening date", (t) => {
+  const { r, a, b, state, move } = fixture(t);
+  r("POST", "/letters", a, {
+    body: "잘 자요.",
+    opensOn: "2026-11-21",
+    request: "l1",
+  });
+  assert.equal(state(a).letters[0].body, "잘 자요.");
+  assert.equal(state(b).letters[0].body, null);
+  move("2026-11-20T15:00:00Z");
+  assert.equal(state(b).letters[0].body, "잘 자요.");
+});
+test("daily answers stay private until both have replied, then survive the day rollover", (t) => {
+  const { r, a, b, state, move } = fixture(t);
+  const q = state(a).questions[0];
+  assert.equal(q.prompt, state(b).questions[0].prompt);
+  r("PUT", "/answers", a, { day: q.day, answer: "비 오는 날이 좋아요." });
+  assert.equal(state(b).questions[0].count, 1);
+  assert.deepEqual(state(b).questions[0].answers, []);
+  assert.equal(state(a).questions[0].answers.length, 1);
+  r("PUT", "/answers", b, { day: q.day, answer: "저는 맑은 날이요." });
+  assert.equal(state(a).questions[0].unlocked, true);
+  assert.equal(state(b).questions[0].answers.length, 2);
+  move("2026-11-20T15:01:00Z");
+  const history = state(b).questions;
+  assert.notEqual(history[0].prompt, q.prompt);
+  assert.equal(history[1].answers.length, 2);
+  assert.throws(
+    () => r("PUT", "/answers", a, { day: q.day, answer: "어제의 답" }),
+    (e) => e.status === 409,
+  );
+});
+test("a missed answer can unlock a past question without changing today's answers", (t) => {
+  const { r, a, b, state, move } = fixture(t);
+  const day = state(a).today;
+  r("PUT", "/answers", a, { day, answer: "창가에 앉아 음악을 듣는 거예요." });
+  move("2026-11-21T15:01:00Z");
+  assert.deepEqual(state(b).questions.find((q) => q.day === day).answers, []);
+  r("PUT", "/answers", b, { day, answer: "함께 걷는 시간이요." });
+  const questions = state(a).questions;
+  assert.equal(questions.find((q) => q.day === day).answers.length, 2);
+  assert.equal(questions[0].count, 0);
+  assert.throws(
+    () => r("PUT", "/answers", a, { day: "2026-11-15", answer: "예전" }),
+    (e) => e.status === 404,
+  );
+  assert.throws(
+    () => r("PUT", "/answers", a, { day: "2026-11-23", answer: "미래" }),
+    (e) => e.status === 400,
+  );
+});
+test("date logs and individual reviews are shared and scoped to the couple", (t) => {
+  const { r, a, b, state } = fixture(t);
+  const p = r("POST", "/dates", a, {
+    request: "d",
+    first: "창가 카페",
+    second: "산책",
+  });
+  r("PUT", "/dates/" + p.id + "/review", a, { again: true, note: "좋아요" });
+  r("PUT", "/dates/" + p.id + "/review", b, {
+    again: false,
+    note: "한 번이면 충분",
+  });
+  r("PUT", "/dates/" + p.id + "/review", a, { again: true, note: "푸딩 추천" });
+  assert.equal(state(a).reviews.length, 2);
+  assert.ok(state(b).reviews.some((v) => v.note === "푸딩 추천"));
+});
+test("calendar feed and room names survive a server restart", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "behappy-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let svc = createService(join(dir, "room.db"));
+  const token = svc.handle("POST", "/rooms", null, create).token;
+  svc.handle("PUT", "/room/home", token, {
+    blocks: ["photos", "letter"],
+    theme: "moon",
+    revision: 0,
+  });
+  svc.handle("POST", "/photos", token, { ...shot, request: "first" });
+  svc.handle("POST", "/expressions", token, {
+    term: "충전콩",
+    meaning: "안아 줘",
+    request: "one",
+  });
+  svc.close();
+  svc = createService(join(dir, "room.db"));
+  try {
+    const restored = svc.handle("GET", "/state", token);
+    assert.equal(restored.title, create.title);
+    assert.deepEqual(restored.home, {
+      blocks: ["photos", "letter"],
+      theme: "moon",
+      revision: 1,
+    });
+    assert.equal(restored.photos.length, 1);
+    assert.equal(restored.expressions[0].term, "충전콩");
+  } finally {
+    svc.close();
+  }
+});
+
+test("dictionary entries are shared within a couple, safe to retry, and protected from stale edits", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const outside = r("POST", "/rooms", null, create).token;
+  const word = {
+    term: " 충전콩 ",
+    meaning: "안아 줘",
+    origin: "비 오던 정류장",
+    example: "충전콩 할까요?",
+    request: "word-1",
+  };
+  r("POST", "/expressions", a, word);
+  r("POST", "/expressions", a, word);
+  const [entry] = state(b).expressions;
+  assert.equal(state(b).expressions.length, 1);
+  assert.equal(entry.term, "충전콩");
+  assert.equal(entry.origin, word.origin);
+  assert.equal(entry.author, state(a).me);
+  assert.deepEqual(state(outside).expressions, []);
+  const path = "/expressions/" + entry.id;
+  assert.throws(
+    () => r("PUT", path, outside, entry),
+    (e) => e.status === 404,
+  );
+  r("DELETE", path, outside, { revision: 0 });
+  const edited = { ...entry, meaning: "꼭 안아 줘" };
+  r("PUT", path, b, edited);
+  r("PUT", path, b, edited);
+  assert.equal(state(a).expressions[0].revision, 1);
+  assert.throws(
+    () => r("PUT", path, a, entry),
+    (e) => e.status === 409,
+  );
+  assert.throws(
+    () => r("DELETE", path, a, entry),
+    (e) => e.status === 409,
+  );
+  assert.throws(
+    () => r("POST", "/expressions", a, { ...word, term: " " }),
+    (e) => e.status === 400,
+  );
+  assert.throws(
+    () => r("POST", "/expressions", a, { ...word, meaning: "a".repeat(401) }),
+    (e) => e.status === 400,
+  );
+  r("DELETE", path, b, { revision: 1 });
+  assert.deepEqual(state(a).expressions, []);
+});
+
+test("shared home preserves order, detects overlapping edits and accepts a repeated save", (t) => {
+  const { a, b, state, r } = fixture(t);
+  const start = state(a).home;
+  assert.deepEqual(start.blocks.slice(0, 2), ["letter", "photos"]);
+  const home = { ...start, theme: "peach", blocks: ["talk", "letter"] };
+  r("PUT", "/room/home", a, home);
+  r("PUT", "/room/home", a, home);
+  assert.deepEqual(state(b).home, { ...home, revision: 1 });
+  assert.throws(
+    () => r("PUT", "/room/home", b, { ...start, blocks: [] }),
+    (e) => e.status === 409,
+  );
+  for (const changes of [
+    { theme: "invalid" },
+    { blocks: ["letter", "letter"] },
+    { blocks: ["not-a-block"] },
+  ]) {
+    assert.throws(
+      () => r("PUT", "/room/home", a, { ...home, ...changes }),
+      (e) => e.status === 400,
+    );
+  }
+  r("PUT", "/room/home", b, { ...state(b).home, blocks: [] });
+  assert.deepEqual(state(a).home.blocks, []);
+  const newRoom = r("POST", "/rooms", null, { ...create, home }).token;
+  assert.deepEqual(state(newRoom).home.blocks, home.blocks);
+});
+
+test("bucket wishes survive hiding the block, are retry-safe and belong to the couple", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const input = { title: "별 보러 가기", request: "wish-1" };
+  r("POST", "/wishes", a, input);
+  r("POST", "/wishes", a, input);
+  assert.equal(state(b).wishes.length, 1);
+  const id = state(b).wishes[0].id;
+  r("PUT", "/wishes/" + id, b, { done: true });
+  assert.equal(state(a).wishes[0].done, 1);
+  r("PUT", "/room/home", a, { ...state(a).home, blocks: [] });
+  assert.equal(state(a).wishes.length, 1);
+  const other = r("POST", "/rooms", null, create).token;
+  assert.deepEqual(state(other).wishes, []);
+  assert.throws(
+    () => r("PUT", "/wishes/" + id, other, { done: false }),
+    (e) => e.status === 404,
+  );
+});

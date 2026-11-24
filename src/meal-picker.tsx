@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { dateKey, memberName, useRoom } from "./data";
-import { mealKeywords, recommendMeals } from "./meals";
+import { cuisines, mealKeywords, recommendMeals } from "./meals";
 import {
   Button,
   Card,
@@ -50,11 +50,15 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
   const { busy, run } = useSubmit();
   const [draft, setDraft] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
+  const [want, setWant] = useState<string[]>([]);
   const own =
     data?.mealPreferences.find((p) => p.author === data.me)?.avoid ?? "";
   const partner = data?.mealPreferences.find((p) => p.author !== data.me);
   const input = draft ?? own;
-  const { meals, unrecognized } = recommendMeals([input, partner?.avoid ?? ""]);
+  const { meals, unrecognized } = recommendMeals(
+    [input, partner?.avoid ?? ""],
+    want,
+  );
   const dayNumber = Math.floor(Date.parse(day + "T12:00:00Z") / 86400000);
   const pick = meals.length ? meals[(dayNumber + offset) % meals.length] : null;
   const entries = mealKeywords(input);
@@ -71,6 +75,30 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
         if (!busy) onClose();
       }}
     >
+      <H>뭐가 당겨요?</H>
+      <View style={mealStyles.chips}>
+        {cuisines.map((c) => {
+          const checked = want.includes(c);
+          return (
+            <Pressable
+              key={c}
+              accessibilityRole="checkbox"
+              accessibilityLabel={c}
+              accessibilityState={{ checked }}
+              onPress={() => {
+                setWant(checked ? want.filter((w) => w !== c) : [...want, c]);
+                setOffset(0);
+              }}
+              style={[mealStyles.chip, checked && mealStyles.checked]}
+            >
+              <Text style={[styles.hint, checked && mealStyles.checkedText]}>
+                {checked ? "✓ " : ""}
+                {c}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
       <H>오늘 안 당기는 건 뭐예요?</H>
       <Hint>
         {data
@@ -162,7 +190,9 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
           <>
             <H>오늘은 조건에 맞는 메뉴가 없어요</H>
             <Hint>
-              다시 먹어도 괜찮은 음식이 있다면 위에서 제외 조건을 줄여 보세요.
+              {want.length
+                ? "당기는 종류를 더 고르거나 제외 조건을 줄여 보세요."
+                : "다시 먹어도 괜찮은 음식이 있다면 위에서 제외 조건을 줄여 보세요."}
             </Hint>
           </>
         )}

@@ -30,8 +30,8 @@ export function Envelope({
   label: string;
 }) {
   const [width, setWidth] = useState(0);
-  // The flap is a square turned 45°, clipped by the envelope, so its tip meets the seal.
-  const side = width / Math.SQRT2;
+  // A triangle lid from the top edge to just past the middle, the seal at its tip.
+  const lid = Math.round(height * 0.56);
   return (
     <Pressable
       accessibilityRole={onPress ? "button" : "image"}
@@ -47,20 +47,19 @@ export function Envelope({
       {width > 0 && (
         <View
           style={[
-            env.flap,
+            env.lid,
             {
-              width: side,
-              height: side,
-              left: (width - side) / 2,
-              top: -side / 2 - height * 0.08,
+              borderLeftWidth: width / 2,
+              borderRightWidth: width / 2,
+              borderTopWidth: lid,
             },
           ]}
         />
       )}
-      <View style={[env.seal, { top: height * 0.36 - 17 }]}>
+      <View style={[env.seal, { top: lid - 19 }]}>
         <SymbolView
           name={{ ios: "heart.fill", android: "favorite" }}
-          size={18}
+          size={20}
           tintColor={color.heart}
         />
       </View>
@@ -286,61 +285,50 @@ export function SendAway({
           />
         </Animated.View>
         <Text style={send.note}>To. {to}</Text>
-      </Animated.View>
-      <Animated.View
-        style={[
-          send.bird,
-          {
-            opacity: arrive.interpolate({
-              inputRange: [0, 0.15, 1],
-              outputRange: [0, 1, 1],
-            }),
-            transform: [
-              {
-                translateX: Animated.add(
-                  arrive.interpolate({
+        {/* The bird rides inside the parcel, so it can never drift apart from it. */}
+        <Animated.View
+          style={[
+            send.bird,
+            {
+              opacity: arrive.interpolate({
+                inputRange: [0, 0.15, 1],
+                outputRange: [0, 1, 1],
+              }),
+              transform: [
+                {
+                  translateX: arrive.interpolate({
                     inputRange: [0, 1],
                     outputRange: [-210, 0],
                   }),
-                  away(230),
-                ),
-              },
-              {
-                translateY: Animated.add(
-                  arrive.interpolate({
+                },
+                {
+                  translateY: arrive.interpolate({
                     inputRange: [0, 1],
                     outputRange: [-170, 0],
                   }),
-                  away(-320),
-                ),
-              },
-              {
-                scale: carry.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [1, 0.55],
-                }),
-              },
-              {
-                scaleY: wing.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [1, 0.72],
-                }),
-              },
-              {
-                rotate: wing.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: ["-6deg", "6deg"],
-                }),
-              },
-            ],
-          },
-        ]}
-      >
-        <SymbolView
-          name={{ ios: "bird.fill", android: "flutter_dash" }}
-          size={54}
-          tintColor={color.green}
-        />
+                },
+                {
+                  scaleY: wing.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [1, 0.72],
+                  }),
+                },
+                {
+                  rotate: wing.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ["-6deg", "6deg"],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <SymbolView
+            name={{ ios: "bird.fill", android: "flutter_dash" }}
+            size={54}
+            tintColor={color.green}
+          />
+        </Animated.View>
       </Animated.View>
       <Text style={send.done}>{to}에게 편지를 보냈어요</Text>
     </View>
@@ -353,18 +341,22 @@ const env = StyleSheet.create({
     borderRadius: radius.card,
     overflow: "hidden",
   },
-  flap: {
+  lid: {
     position: "absolute",
-    backgroundColor: color.flap,
-    transform: [{ rotate: "45deg" }],
-    borderRadius: radius.photo,
+    top: 0,
+    left: 0,
+    width: 0,
+    height: 0,
+    borderLeftColor: "transparent",
+    borderRightColor: "transparent",
+    borderTopColor: color.flap,
   },
   seal: {
     position: "absolute",
     alignSelf: "center",
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: color.cream,
     alignItems: "center",
     justifyContent: "center",
@@ -490,11 +482,7 @@ const send = StyleSheet.create({
     color: color.ink,
   },
   // Feet on the envelope's top edge, so it lifts the letter from the top.
-  bird: {
-    position: "absolute",
-    alignSelf: "center",
-    bottom: 24 + 40 + H - 14,
-  },
+  bird: { position: "absolute", top: -44, alignSelf: "center" },
   done: {
     alignSelf: "center",
     fontSize: 16,

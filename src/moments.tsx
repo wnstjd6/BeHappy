@@ -11,7 +11,7 @@ import {
   View,
 } from "react-native";
 import { SymbolView } from "expo-symbols";
-import { FIRST_LINE } from "./envelope";
+import { FIRST_LINE, SendAway } from "./envelope";
 import * as Picker from "expo-image-picker";
 import {
   anniversary,
@@ -19,6 +19,7 @@ import {
   keyForWrite,
   memberName,
   useRoom,
+  type Letter,
   type Photo,
 } from "./data";
 import {
@@ -288,22 +289,44 @@ export function Upload({ close, day }: { close: () => void; day?: string }) {
 export function Compose({
   photo,
   scheduled = false,
+  editing,
   close,
 }: {
   photo?: Photo;
   scheduled?: boolean;
+  // Rewriting one of my letters instead of writing a new one.
+  editing?: Letter;
   close: () => void;
 }) {
   const { data, write } = useRoom(),
     { busy, run } = useSubmit(),
     [request] = useState(keyForWrite);
-  const [body, setBody] = useState(""),
+  const dated =
+    scheduled ||
+    (!!editing && editing.opensOn > editing.createdAt.slice(0, 10));
+  const [body, setBody] = useState(editing?.body ?? ""),
+    [title, setTitle] = useState(editing?.title ?? ""),
     [day, setDay] = useState(
-      scheduled ? anniversary(data!.since, data!.today).date : data!.today,
+      editing?.opensOn ??
+        (scheduled ? anniversary(data!.since, data!.today).date : data!.today),
+    ),
+    [sent, setSent] = useState(false);
+  const to = data!.members.find((m) => m.id !== data!.me)?.name ?? "너";
+  if (sent)
+    return (
+      <Sheet title="오늘 끝에, 너에게" onClose={close}>
+        <SendAway to={to} onDone={close} />
+      </Sheet>
     );
   return (
     <Sheet
-      title={scheduled ? "기념일 편지" : "오늘 끝에, 너에게"}
+      title={
+        editing
+          ? "편지 고치기"
+          : scheduled
+            ? "기념일 편지"
+            : "오늘 끝에, 너에게"
+      }
       onClose={() => {
         if (!busy) close();
       }}
@@ -314,9 +337,17 @@ export function Compose({
           <Hint>{photo.caption || "이 사진의 뒷면에 편지를 남겨요."}</Hint>
         </>
       )}
-      {scheduled && (
+      {dated && (
         <>
-          <H>봉투를 열어볼 날</H>
+          <Text style={styles.bold}>봉투에 적을 제목</Text>
+          <Entry
+            value={title}
+            onChangeText={setTitle}
+            accessibilityLabel="편지 제목"
+            placeholder="예: 우리 첫 크리스마스"
+            maxLength={40}
+          />
+          <Text style={styles.bold}>봉투를 열어볼 날</Text>
           <Entry
             value={day}
             onChangeText={setDay}
@@ -339,14 +370,12 @@ export function Compose({
             size={14}
             tintColor={color.heart}
           />
-          <Text style={letter.meta}>
-            To. {data!.members.find((m) => m.id !== data!.me)?.name ?? "너"}
-          </Text>
+          <Text style={letter.meta}>To. {to}</Text>
         </View>
         <TextInput
           multiline
           scrollEnabled={false}
-          autoFocus={!photo && !scheduled}
+          autoFocus={!photo && !scheduled && !editing}
           accessibilityLabel="편지 본문"
           placeholder={FIRST_LINE}
           placeholderTextColor={color.muted}
@@ -356,19 +385,31 @@ export function Compose({
           style={letter.body}
         />
       </View>
-      {scheduled && <Hint>받는 사람은 지정한 날짜부터 읽을 수 있어요.</Hint>}
+      {dated && <Hint>받는 사람은 지정한 날짜부터 읽을 수 있어요.</Hint>}
       <Button
-        title={scheduled ? "봉투에 담기" : "편지 보내기"}
+        title={
+          editing ? "고친 편지 저장" : scheduled ? "봉투에 담기" : "편지 보내기"
+        }
         disabled={busy || !body.trim()}
         onPress={() =>
           void run(async () => {
+            if (editing) {
+              await write(
+                "/letters/" + editing.id,
+                { body, title, opensOn: dated ? day : undefined },
+                "PUT",
+              );
+              close();
+              return;
+            }
             await write("/letters", {
               request,
               body,
+              title,
               opensOn: scheduled ? day : undefined,
               photo: photo?.id,
             });
-            close();
+            setSent(true);
           })
         }
       />

@@ -52,6 +52,8 @@ export type Letter = {
   body: string | null;
   opensOn: string;
   createdAt: string;
+  // Shown on the envelope, even while the letter is sealed.
+  title: string;
 };
 export type DateLog = {
   id: string;

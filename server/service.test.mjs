@@ -1110,3 +1110,44 @@ test("a daily record groups photos, may be written for a past day, never a futur
     (e) => e.status === 400,
   );
 });
+
+test("a letter can carry a title, and only its writer can rewrite or delete it", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const opens = "2026-12-25";
+  r("POST", "/letters", a, {
+    body: "메리 크리스마스",
+    opensOn: opens,
+    title: "첫 크리스마스",
+    request: "x",
+  });
+  const sealed = state(b).letters[0];
+  assert.equal(sealed.title, "첫 크리스마스");
+  assert.equal(sealed.body, null, "title shows, body stays sealed");
+  assert.throws(
+    () => r("PUT", "/letters/" + sealed.id, b, { body: "가로채기" }),
+    (e) => e.status === 404,
+  );
+  r("PUT", "/letters/" + sealed.id, a, {
+    body: "다시 쓴 편지",
+    title: "우리 첫 겨울",
+  });
+  const mine = state(a).letters[0];
+  assert.deepEqual(
+    [mine.body, mine.title, mine.opensOn],
+    ["다시 쓴 편지", "우리 첫 겨울", opens],
+  );
+  assert.throws(
+    () =>
+      r("PUT", "/letters/" + sealed.id, a, {
+        body: "x",
+        opensOn: "2020-01-01",
+      }),
+    (e) => e.status === 400,
+  );
+  assert.throws(
+    () => r("DELETE", "/letters/" + sealed.id, b),
+    (e) => e.status === 404,
+  );
+  r("DELETE", "/letters/" + sealed.id, a);
+  assert.deepEqual(state(b).letters, []);
+});

@@ -193,7 +193,7 @@ export default function Dates() {
                     onPress={() =>
                       void Linking.openURL(p.url.replace(/^http:/, "https:"))
                     }
-                    style={[styles.row, { gap: 10 }]}
+                    style={tk.stop}
                   >
                     <StopIcon kind={p.kind} />
                     <View style={{ flex: 1, gap: 2 }}>
@@ -210,9 +210,11 @@ export default function Dates() {
                   </Pressable>
                 ))
               : [place, course.second].map((step) => (
-                  <View key={step} style={[styles.row, { gap: 10 }]}>
+                  <View key={step} style={tk.stop}>
                     <StopIcon kind={guessKind(step)} />
-                    <Text style={[styles.text, { flex: 1 }]}>{step}</Text>
+                    <Text style={[styles.text, { flex: 1, paddingTop: 3 }]}>
+                      {step}
+                    </Text>
                   </View>
                 ))}
           </Steps>
@@ -414,6 +416,7 @@ export default function Dates() {
 const tk = StyleSheet.create({
   // A date ticket: area tabs on top, a torn edge, then the stops.
   ticket: { gap: 12, overflow: "visible" },
+  stop: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   // A small planner notebook: cream page with binder holes along the top.
   note: { backgroundColor: color.cream, paddingTop: 22 },
   rings: {
@@ -448,8 +451,8 @@ const tk = StyleSheet.create({
     fontFamily: hand,
     fontSize: 26,
     color: color.green,
-    transform: [{ rotate: "-2deg" }],
     alignSelf: "flex-start",
+    paddingTop: 4,
   },
   icon: {
     width: 30,

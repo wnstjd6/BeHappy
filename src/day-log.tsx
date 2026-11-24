@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useState } from "react";
 import {
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -8,7 +9,16 @@ import {
   View,
 } from "react-native";
 import { photoSource, useRoom, type Photo, type Question } from "./data";
-import { color, hand, radius, styles } from "./ui";
+import {
+  Button,
+  Entry,
+  Sheet,
+  color,
+  hand,
+  radius,
+  styles,
+  useSubmit,
+} from "./ui";
 
 // A small initial badge: green for me, coral for my partner, everywhere.
 export function Who({ id }: { id: string }) {
@@ -35,6 +45,7 @@ export function DayLog({
   open: (p: Photo) => void;
 }) {
   const { data, token } = useRoom();
+  const [editing, setEditing] = useState<Photo | null>(null);
   const people = [...data!.members]
     .sort((a, b) => Number(a.id === data!.me) - Number(b.id === data!.me))
     .filter((m) => photos.some((p) => p.author === m.id));
@@ -58,41 +69,135 @@ export function DayLog({
               </Text>
               <Text style={styles.hint}>{mine.length}장</Text>
             </View>
-            {posts.map((set) => (
-              <View key={set[0].post} style={{ gap: 6 }}>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  snapToInterval={log.photo.width + 8}
-                  decelerationRate="fast"
-                  contentContainerStyle={{ gap: 8 }}
-                >
-                  {set.map((p, n) => (
+            {/* All of one person's photos in a single sideways strip; each record's
+                line sits under its first photo. */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              snapToInterval={log.photo.width + 10}
+              decelerationRate="fast"
+              contentContainerStyle={{ gap: 10 }}
+            >
+              {posts.flatMap((set) =>
+                set.map((p, n) => (
+                  <View key={p.id} style={{ width: log.photo.width, gap: 6 }}>
                     <Pressable
-                      key={p.id}
                       accessibilityRole="button"
-                      accessibilityLabel={`${m.name}의 사진 ${n + 1} / ${set.length}`}
+                      accessibilityLabel={`${m.name}의 사진${set.length > 1 ? ` ${n + 1} / ${set.length}` : ""}`}
                       onPress={() => open(p)}
                     >
                       <Image
                         source={photoSource(p.id, token)}
                         style={log.photo}
                       />
+                      {set.length > 1 && (
+                        <Text style={log.count}>
+                          {n + 1}/{set.length}
+                        </Text>
+                      )}
                     </Pressable>
-                  ))}
-                </ScrollView>
-                {!!set[0].caption && (
-                  <Text style={styles.text}>{set[0].caption}</Text>
-                )}
-                {!!set[0].place && (
-                  <Text style={log.place}>{set[0].place}</Text>
-                )}
-              </View>
-            ))}
+                    {n === 0 && (
+                      <View style={[styles.row, { alignItems: "flex-start" }]}>
+                        <View style={{ flex: 1, gap: 2 }}>
+                          {!!p.caption && (
+                            <Text style={styles.text} numberOfLines={3}>
+                              {p.caption}
+                            </Text>
+                          )}
+                          {!!p.place && (
+                            <Text style={log.place}>{p.place}</Text>
+                          )}
+                        </View>
+                        {m.id === data!.me && (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="이 기록 고치기"
+                            onPress={() => setEditing(p)}
+                            style={log.edit}
+                          >
+                            <Text style={[styles.bold, { color: color.green }]}>
+                              고치기
+                            </Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                )),
+              )}
+            </ScrollView>
           </View>
         );
       })}
+      {editing && (
+        <EditRecord record={editing} close={() => setEditing(null)} />
+      )}
     </>
+  );
+}
+
+// Rewrite the line and place of one of my daily records, or take it back.
+function EditRecord({ record, close }: { record: Photo; close: () => void }) {
+  const { write } = useRoom(),
+    { busy, run } = useSubmit();
+  const [caption, setCaption] = useState(record.caption),
+    [place, setPlace] = useState(record.place);
+  const path = "/posts/" + record.post;
+  return (
+    <Sheet title="일상 기록 고치기" onClose={() => !busy && close()}>
+      <Entry
+        multiline
+        accessibilityLabel="이날의 한 줄"
+        placeholder="이날은 어땠어요? (선택)"
+        value={caption}
+        onChangeText={setCaption}
+        maxLength={200}
+      />
+      <Entry
+        accessibilityLabel="장소"
+        placeholder="어디였나요? (선택)"
+        value={place}
+        onChangeText={setPlace}
+        maxLength={80}
+      />
+      <Button
+        title="고친 기록 저장"
+        disabled={busy}
+        onPress={() =>
+          void run(async () => {
+            await write(path, { caption, place }, "PUT");
+            close();
+          })
+        }
+      />
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={() =>
+          Alert.alert("이 기록을 지울까요?", "사진도 함께 사라져요.", [
+            { text: "취소", style: "cancel" },
+            {
+              text: "지우기",
+              style: "destructive",
+              onPress: () =>
+                void run(async () => {
+                  await write(path, {}, "DELETE");
+                  close();
+                }),
+            },
+          ])
+        }
+        style={{
+          minHeight: 44,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Text style={[styles.bold, { color: color.muted }]}>
+          이 기록 지우기
+        </Text>
+      </Pressable>
+    </Sheet>
   );
 }
 
@@ -151,6 +256,24 @@ const log = StyleSheet.create({
     justifyContent: "center",
   },
   badgeText: { color: color.paper, fontWeight: "700", fontSize: 13 },
+  edit: {
+    minHeight: 44,
+    minWidth: 52,
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
+  count: {
+    position: "absolute",
+    right: 8,
+    top: 8,
+    paddingHorizontal: 7,
+    borderRadius: 9,
+    overflow: "hidden",
+    backgroundColor: color.scrim,
+    color: color.paper,
+    fontSize: 12,
+    fontWeight: "700",
+  },
   photo: {
     width: 200,
     height: 250,

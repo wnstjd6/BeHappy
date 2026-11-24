@@ -36,7 +36,6 @@ import { AddMark } from "../../src/add-mark";
 import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
 import { Bubbles, DayLog } from "../../src/day-log";
-import { Envelope } from "../../src/envelope";
 
 import { QuestionCard } from "../../src/question";
 function Review({ item, close }: { item: DateLog; close: () => void }) {
@@ -142,19 +141,16 @@ export default function Calendar() {
         : month + "-" + String(i - offset + 1).padStart(2, "0"),
   );
   const entries = data!.dates.filter((x) => x.day === selected),
-    letters = data!.letters.filter((x) => x.opensOn === selected),
     question = data!.questions.find((x) => x.day === selected),
     // Only what was actually left that day shows on its page.
     answered = question && question.count > 0 ? question : undefined,
     dayPhotos = photos.get(selected) || [],
     empty =
       !dayPhotos.length &&
-      !letters.length &&
       !answered &&
       !entries.length &&
       !data!.itineraries.some((i) => i.day === selected);
   const marked = new Set([
-    ...data!.letters.map((l) => l.opensOn),
     ...data!.dates.map((d) => d.day),
     ...data!.itineraries.map((i) => i.day),
     ...data!.questions.filter((q) => q.count > 0).map((q) => q.day),
@@ -197,7 +193,7 @@ export default function Calendar() {
       </View>
       <Entry
         accessibilityLabel="기록 검색"
-        placeholder="편지, 장소, 질문, 우리 말로 찾기"
+        placeholder="사진, 장소, 질문, 우리 말로 찾기"
         clearButtonMode="while-editing"
         returnKeyType="search"
         value={query}
@@ -362,17 +358,6 @@ export default function Calendar() {
             {dayPhotos.length > 0 && (
               <DayLog photos={dayPhotos} open={setPic} />
             )}
-            {letters.map((l) => (
-              <Envelope
-                key={l.id}
-                height={116}
-                note={"From. " + memberName(data!, l.author)}
-                title={l.title}
-                stamp={l.opensOn > data!.today ? "봉인" : undefined}
-                label={memberName(data!, l.author) + "의 편지 열기"}
-                onPress={() => setLetter(l)}
-              />
-            ))}
             {answered && <Bubbles question={answered} />}
             {selected <= data!.today &&
               (empty ? (

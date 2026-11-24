@@ -1172,3 +1172,33 @@ test("region search returns neighbourhoods with their centre", async () => {
     (e) => e.status === 503,
   );
 });
+
+test("only the sharer can rewrite or delete a daily record, photos and all", (t) => {
+  const { a, b, r, state } = fixture(t);
+  for (const n of [1, 2])
+    r("POST", "/photos", a, {
+      ...shot,
+      post: "p",
+      caption: "첫 줄",
+      request: "p" + n,
+    });
+  r("POST", "/photos", a, { ...shot, request: "old" });
+  const single = state(a).photos.find((p) => p.post !== "p");
+  assert.throws(
+    () => r("PUT", "/posts/p", b, { caption: "x" }),
+    (e) => e.status === 404,
+  );
+  r("PUT", "/posts/p", a, { caption: "고친 줄", place: "망원" });
+  assert.ok(
+    state(b)
+      .photos.filter((p) => p.post === "p")
+      .every((p) => p.caption === "고친 줄" && p.place === "망원"),
+  );
+  assert.throws(
+    () => r("DELETE", "/posts/p", b),
+    (e) => e.status === 404,
+  );
+  r("DELETE", "/posts/p", a);
+  r("DELETE", "/posts/" + single.id, a);
+  assert.deepEqual(state(b).photos, []);
+});

@@ -311,6 +311,16 @@ class CoupleController {
     return this.store.handle(req, "/letters");
   }
 
+  @Put("posts/:id")
+  editPost(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/posts/" + id);
+  }
+
+  @Delete("posts/:id")
+  removePost(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/posts/" + id);
+  }
+
   @Put("letters/:id")
   editLetter(@Req() req: Request, @Param("id") id: string) {
     return this.store.handle(req, "/letters/" + id);

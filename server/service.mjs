@@ -1074,6 +1074,33 @@ export function createService(
         );
       return { id };
     }
+    // A daily record is every photo I shared together; old single photos use their own id.
+    if (parts[1] === "posts" && parts.length === 3) {
+      const mine =
+        "room=? AND author=? AND kind='daily' AND (post=? OR (post='' AND id=?))";
+      const args = [me.room, me.id, parts[2], parts[2]];
+      if (method === "PUT") {
+        const changed = run(
+          `UPDATE photos SET caption=?,place=? WHERE ${mine}`,
+          clean(body.caption, 200, false),
+          clean(body.place, 80, false),
+          ...args,
+        ).changes;
+        if (!changed) fail(404, "내가 남긴 기록만 고칠 수 있어요.");
+        return { ok: true };
+      }
+      if (method === "DELETE") {
+        transaction(() => {
+          run(
+            `UPDATE letters SET photo=NULL WHERE photo IN (SELECT id FROM photos WHERE ${mine})`,
+            ...args,
+          );
+          if (!run(`DELETE FROM photos WHERE ${mine}`, ...args).changes)
+            fail(404, "내가 남긴 기록만 지울 수 있어요.");
+        });
+        return { ok: true };
+      }
+    }
     if (
       method === "PUT" &&
       parts[1] === "photos" &&

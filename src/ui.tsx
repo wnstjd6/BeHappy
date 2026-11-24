@@ -151,10 +151,17 @@ export function Entry(props: TextInputProps) {
     />
   );
 }
-export function Screen({ children }: { children: React.ReactNode }) {
+export function Screen({
+  children,
+  scrollRef,
+}: {
+  children: React.ReactNode;
+  scrollRef?: React.Ref<ScrollView>;
+}) {
   const { error } = useRoom();
   return (
     <ScrollView
+      ref={scrollRef}
       contentInsetAdjustmentBehavior="automatic"
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"

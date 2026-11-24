@@ -18,7 +18,6 @@ import {
   Button,
   Card,
   Entry,
-  Gallery,
   H,
   Hint,
   Screen,
@@ -36,6 +35,7 @@ import { AttachPhoto } from "../../src/attach-photo";
 import { AddMark } from "../../src/add-mark";
 import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
+import { DayLog } from "../../src/day-log";
 
 import { QuestionCard } from "../../src/question";
 function Review({ item, close }: { item: DateLog; close: () => void }) {
@@ -377,16 +377,18 @@ export default function Calendar() {
               )}
             </View>
             {(photos.get(selected) || []).length ? (
-              <Gallery photos={photos.get(selected)!} open={setPic} />
+              <DayLog photos={photos.get(selected)!} open={setPic} />
             ) : (
-              <Hint>이날 올린 사진이 아직 없어요.</Hint>
+              selected <= data!.today && (
+                <Hint>지난 날도 사진을 골라 일상으로 남길 수 있어요.</Hint>
+              )
             )}
             <View style={[styles.row, { gap: 8 }]}>
-              {selected === data!.today && (
+              {selected <= data!.today && (
                 <View style={{ flex: 1 }}>
                   <Button
                     secondary
-                    title="사진 남기기"
+                    title="일상 남기기"
                     onPress={() => setUpload(true)}
                   />
                 </View>
@@ -470,7 +472,7 @@ export default function Calendar() {
           )}
           {log && <Review item={log} close={() => setLog(null)} />}
           {fixing && <EditDate item={fixing} close={() => setFixing(null)} />}
-          {upload && <Upload close={() => setUpload(false)} />}
+          {upload && <Upload day={selected} close={() => setUpload(false)} />}
           {marking && (
             <AddMark day={selected} close={() => setMarking(false)} />
           )}

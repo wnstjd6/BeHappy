@@ -32,6 +32,7 @@ import { SpaceIcon } from "../../src/space-icon";
 import { RenameSpace } from "../../src/rename-space";
 import { FloatHeart, MissYouButton } from "../../src/miss-you";
 import { Envelope, FIRST_LINE } from "../../src/envelope";
+import { Who } from "../../src/day-log";
 import { PlanCard } from "../../src/plan";
 import { HomeEditor } from "../../src/home-editor";
 import { themes, type HomeBlock } from "../../src/home-settings";
@@ -149,9 +150,17 @@ export default function Today() {
                         {photo.caption}
                       </Text>
                     )}
-                    <Text style={homeStyles.byline}>
-                      {author}, {time}
-                    </Text>
+                    <View
+                      style={[
+                        styles.row,
+                        { justifyContent: "flex-start", gap: 6 },
+                      ]}
+                    >
+                      <Who id={photo.author} />
+                      <Text style={homeStyles.byline}>
+                        {author}, {time}
+                      </Text>
+                    </View>
                   </Pressable>
                 );
               }}

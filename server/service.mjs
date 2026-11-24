@@ -205,6 +205,8 @@ export function createService(
   addColumn("foods", "photo", "TEXT");
   // Food and review photos are attachments, not part of the daily feed.
   addColumn("photos", "kind", "TEXT NOT NULL DEFAULT 'daily'");
+  // Photos shared together form one daily record; older rows stand alone.
+  addColumn("photos", "post", "TEXT NOT NULL DEFAULT ''");
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -584,7 +586,7 @@ export function createService(
           me.room,
         ),
         photos: all(
-          "SELECT id,author,day,createdAt,caption,place,saved FROM photos WHERE room=? AND kind='daily' ORDER BY createdAt DESC,rowid DESC",
+          "SELECT id,author,day,createdAt,caption,place,saved,CASE post WHEN '' THEN id ELSE post END AS post FROM photos WHERE room=? AND kind='daily' ORDER BY createdAt DESC,rowid DESC",
           me.room,
         ),
         dates: all(
@@ -1036,14 +1038,22 @@ export function createService(
       const kind = body.kind ?? "daily";
       if (!["daily", "food", "review"].includes(kind))
         fail(400, "사진 종류를 확인해 주세요.");
+      // A daily record may be written for any past day, never a future one.
+      const day = body.day ?? today;
+      if (!validDay(day) || day > today)
+        fail(400, "오늘이나 지난 날짜를 골라 주세요.");
+      const post = clean(body.post, 100, false);
+      const first =
+        !post ||
+        !get("SELECT 1 FROM photos WHERE author=? AND post=?", me.id, post);
       const { bytes, mime } = imageData(body.image),
         id = randomUUID();
       run(
-        "INSERT INTO photos(id,room,author,day,createdAt,caption,place,bytes,mime,request,kind) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO photos(id,room,author,day,createdAt,caption,place,bytes,mime,request,kind,post) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         id,
         me.room,
         me.id,
-        today,
+        day,
         stamp,
         clean(body.caption, 200, false),
         clean(body.place, 80, false),
@@ -1051,12 +1061,15 @@ export function createService(
         mime,
         request,
         kind,
+        post,
       );
-      if (kind === "daily")
+      if (kind === "daily" && first)
         tell(
-          `${me.name}님이 사진을 올렸어요`,
-          clean(body.caption, 200, false) || "오늘의 사진을 확인해 보세요.",
-          "/",
+          day === today
+            ? `${me.name}님이 오늘의 일상을 남겼어요`
+            : `${me.name}님이 ${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일의 일상을 남겼어요`,
+          clean(body.caption, 200, false) || "캘린더에서 확인해 보세요.",
+          day === today ? "/" : "/calendar?day=" + day,
         );
       return { id };
     }

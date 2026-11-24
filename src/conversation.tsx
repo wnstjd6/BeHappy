@@ -1,5 +1,17 @@
 import React, { useState } from "react";
-import { Button, Card, H, Hint, P, Sheet } from "./ui";
+import { StyleSheet, Text, View } from "react-native";
+import {
+  Button,
+  Card,
+  H,
+  Hint,
+  P,
+  Sheet,
+  color,
+  hand,
+  radius,
+  styles,
+} from "./ui";
 import topics from "./topics.json";
 
 function shuffledTopics(previous?: number) {
@@ -37,10 +49,21 @@ export function Conversation({
     <>
       <Card>
         <H>대화주제 추천</H>
-        <Hint>
-          같은 상황에서 우리는 어떤 쪽일까요? 한 대의 휴대폰으로 번갈아 골라
-          보세요.
-        </Hint>
+        {/* Two slightly overlapping choice cards: this or that. */}
+        <View accessibilityLabel={"둘 중 하나: " + options.join(", 아니면 ")}>
+          <View style={[pair.card, pair.back]}>
+            <Text style={pair.mark}>B</Text>
+            <Text style={styles.text} numberOfLines={2}>
+              {options[1]}
+            </Text>
+          </View>
+          <View style={[pair.card, pair.front]}>
+            <Text style={pair.mark}>A</Text>
+            <Text style={styles.text} numberOfLines={2}>
+              {options[0]}
+            </Text>
+          </View>
+        </View>
         <Button
           secondary
           title="밸런스 게임 열기"
@@ -100,3 +123,28 @@ export function Conversation({
     </>
   );
 }
+
+const pair = StyleSheet.create({
+  card: {
+    width: "82%",
+    flexDirection: "row",
+    gap: 10,
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: color.line,
+  },
+  back: {
+    alignSelf: "flex-end",
+    backgroundColor: color.cream,
+    transform: [{ rotate: "3deg" }],
+  },
+  front: {
+    marginTop: -14,
+    backgroundColor: color.paper,
+    transform: [{ rotate: "-2deg" }],
+  },
+  mark: { fontFamily: hand, fontSize: 24, color: color.green },
+});

@@ -4,6 +4,7 @@ import {
   Animated,
   Easing,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -29,32 +30,23 @@ const shortcuts = ["매운 음식", "면", "튀김", "해산물"];
 
 export function MealPicker() {
   const { data } = useRoom();
-  const [open, setOpen] = useState(false);
   const day = data?.today ?? dateKey(new Date());
   return (
-    <>
-      <Card>
-        <View style={mealStyles.heading}>
-          <SymbolView
-            name={{ ios: "fork.knife", android: "restaurant" }}
-            size={23}
-            tintColor={color.green}
-          />
-          <H>오늘 뭐 먹을까요?</H>
-        </View>
-        <Hint>둘 중 한 명이라도 오늘 안 당기는 음식은 빼고 골라요.</Hint>
-        <Button
-          secondary
-          title="식사 추천 열기"
-          onPress={() => setOpen(true)}
+    <Card>
+      <View style={mealStyles.heading}>
+        <SymbolView
+          name={{ ios: "fork.knife", android: "restaurant" }}
+          size={23}
+          tintColor={color.green}
         />
-      </Card>
-      {open && <MealSheet key={day} day={day} onClose={() => setOpen(false)} />}
-    </>
+        <H>오늘 뭐 먹을까요?</H>
+      </View>
+      <MealSheet key={day} day={day} />
+    </Card>
   );
 }
 
-function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
+function MealSheet({ day }: { day: string }) {
   const { data, write } = useRoom();
   const { busy, run } = useSubmit();
   const [draft, setDraft] = useState<string | null>(null);
@@ -83,42 +75,8 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
   }
 
   return (
-    <Sheet
-      title="식사 추천"
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-    >
-      <H>뭐가 당겨요?</H>
-      <View style={mealStyles.chips}>
-        {cuisines.map((c) => {
-          const checked = want.includes(c);
-          return (
-            <Pressable
-              key={c}
-              accessibilityRole="checkbox"
-              accessibilityLabel={c}
-              accessibilityState={{ checked }}
-              onPress={() => {
-                setWant(checked ? want.filter((w) => w !== c) : [...want, c]);
-                setOffset(0);
-              }}
-              style={[mealStyles.chip, checked && mealStyles.checked]}
-            >
-              <Text style={[styles.hint, checked && mealStyles.checkedText]}>
-                {checked ? "✓ " : ""}
-                {c}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <H>오늘 안 당기는 건 뭐예요?</H>
-      <Hint>
-        {data
-          ? "내가 빼고 싶은 음식이나 맛을 쉼표로 나눠 적어 주세요."
-          : "두 분이 빼고 싶은 음식이나 맛을 쉼표로 나눠 적어 주세요. 지금은 이 기기에서 골라요."}
-      </Hint>
+    <>
+      <Text style={styles.bold}>오늘 안 당기는 건?</Text>
       <Entry
         accessibilityLabel="오늘 안 당기는 음식"
         placeholder="예를 들면 매운 음식, 돈가스"
@@ -153,6 +111,34 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
           );
         })}
       </View>
+      <Text style={styles.bold}>당기는 종류</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 8 }}
+      >
+        {cuisines.map((c) => {
+          const checked = want.includes(c);
+          return (
+            <Pressable
+              key={c}
+              accessibilityRole="checkbox"
+              accessibilityLabel={c}
+              accessibilityState={{ checked }}
+              onPress={() => {
+                setWant(checked ? want.filter((w) => w !== c) : [...want, c]);
+                setOffset(0);
+              }}
+              style={[mealStyles.chip, checked && mealStyles.checked]}
+            >
+              <Text style={[styles.hint, checked && mealStyles.checkedText]}>
+                {checked ? "✓ " : ""}
+                {c}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
       {data && input.trim() !== own && (
         <Button
           secondary
@@ -185,12 +171,12 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
       {unrecognized.length > 0 && (
         <Hint>메뉴 목록에서 찾지 못한 표현 · {unrecognized.join(", ")}</Hint>
       )}
-      <Card>
+      <View style={{ gap: 10 }}>
         {pick ? (
           <>
             <MenuNote key={pick.name} flip={picked.current}>
               <Text style={mealStyles.stamp}>{pick.cuisine}</Text>
-              <H>{pick.name}</H>
+              <Text style={mealStyles.menu}>{pick.name}</Text>
             </MenuNote>
             {meals.length > 1 ? (
               <Button
@@ -212,8 +198,8 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
             </Hint>
           </>
         )}
-      </Card>
-    </Sheet>
+      </View>
+    </>
   );
 }
 
@@ -277,6 +263,7 @@ const mealStyles = StyleSheet.create({
     gap: 2,
   },
   stamp: { fontFamily: hand, fontSize: 21, color: color.green },
+  menu: { fontSize: 28, fontWeight: "800", color: color.ink },
   heading: { flexDirection: "row", alignItems: "center", gap: 10 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {

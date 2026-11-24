@@ -35,7 +35,8 @@ import { AttachPhoto } from "../../src/attach-photo";
 import { AddMark } from "../../src/add-mark";
 import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
-import { DayLog } from "../../src/day-log";
+import { Bubbles, DayLog } from "../../src/day-log";
+import { Envelope } from "../../src/envelope";
 
 import { QuestionCard } from "../../src/question";
 function Review({ item, close }: { item: DateLog; close: () => void }) {
@@ -142,7 +143,16 @@ export default function Calendar() {
   );
   const entries = data!.dates.filter((x) => x.day === selected),
     letters = data!.letters.filter((x) => x.opensOn === selected),
-    question = data!.questions.find((x) => x.day === selected);
+    question = data!.questions.find((x) => x.day === selected),
+    // Only what was actually left that day shows on its page.
+    answered = question && question.count > 0 ? question : undefined,
+    dayPhotos = photos.get(selected) || [],
+    empty =
+      !dayPhotos.length &&
+      !letters.length &&
+      !answered &&
+      !entries.length &&
+      !data!.itineraries.some((i) => i.day === selected);
   const marked = new Set([
     ...data!.letters.map((l) => l.opensOn),
     ...data!.dates.map((d) => d.day),
@@ -282,66 +292,39 @@ export default function Calendar() {
                   onPress={() => setSelected(d)}
                   style={cal.cell}
                 >
-                  {dayPhotos.length ? (
-                    // A day with photos shows its cover inside the cell, plus how many more.
-                    <View style={[cal.tile, chosen && cal.tileChosen]}>
+                  <View style={[cal.box, chosen && cal.boxChosen]}>
+                    {dayPhotos.length > 0 && (
+                      // A day with photos fills its cell with the cover, plus how many more.
                       <Image
                         source={photoSource(dayPhotos[0].id, token)}
                         style={StyleSheet.absoluteFill}
                       />
-                      <View style={[cal.tileNumber, today && cal.tileToday]}>
-                        <Text
-                          style={[
-                            cal.tileNumberText,
-                            today && { color: color.paper },
-                          ]}
-                        >
-                          {Number(d.slice(-2))}
-                        </Text>
-                      </View>
-                      {dayPhotos.length > 1 && (
-                        <Text style={cal.more}>+{dayPhotos.length - 1}</Text>
-                      )}
-                      {events.has(d) && (
-                        <View style={cal.heart}>
-                          <SymbolView
-                            name={{ ios: "heart.fill", android: "favorite" }}
-                            size={10}
-                            tintColor={color.heart}
-                          />
-                        </View>
-                      )}
+                    )}
+                    <View
+                      style={[
+                        cal.label,
+                        dayPhotos.length > 0 && cal.labelOnPhoto,
+                      ]}
+                    >
+                      <Text style={cal.numberText}>{Number(d.slice(-2))}</Text>
+                      {today && <View style={cal.todayDot} />}
                     </View>
-                  ) : (
-                    <>
-                      <View
-                        style={[
-                          cal.number,
-                          today && cal.today,
-                          chosen && cal.chosen,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            cal.numberText,
-                            chosen && { color: color.paper },
-                          ]}
-                        >
-                          {Number(d.slice(-2))}
-                        </Text>
-                        {events.has(d) && (
-                          <View style={cal.heart}>
-                            <SymbolView
-                              name={{ ios: "heart.fill", android: "favorite" }}
-                              size={10}
-                              tintColor={color.heart}
-                            />
-                          </View>
-                        )}
+                    {dayPhotos.length > 1 && (
+                      <Text style={cal.more}>+{dayPhotos.length - 1}</Text>
+                    )}
+                    {!dayPhotos.length && marked.has(d) && (
+                      <View style={cal.dot} />
+                    )}
+                    {events.has(d) && (
+                      <View style={cal.heart}>
+                        <SymbolView
+                          name={{ ios: "heart.fill", android: "favorite" }}
+                          size={10}
+                          tintColor={color.heart}
+                        />
                       </View>
-                      {marked.has(d) && <View style={cal.dot} />}
-                    </>
-                  )}
+                    )}
+                  </View>
                 </Pressable>
               );
             })}
@@ -376,31 +359,46 @@ export default function Calendar() {
                 />
               )}
             </View>
-            {(photos.get(selected) || []).length ? (
-              <DayLog photos={photos.get(selected)!} open={setPic} />
-            ) : (
-              selected <= data!.today && (
-                <Hint>지난 날도 사진을 골라 일상으로 남길 수 있어요.</Hint>
-              )
+            {dayPhotos.length > 0 && (
+              <DayLog photos={dayPhotos} open={setPic} />
             )}
-            <View style={[styles.row, { gap: 8 }]}>
-              {selected <= data!.today && (
-                <View style={{ flex: 1 }}>
-                  <Button
-                    secondary
-                    title="일상 남기기"
-                    onPress={() => setUpload(true)}
-                  />
-                </View>
-              )}
-              <View style={{ flex: 1 }}>
+            {letters.map((l) => (
+              <Envelope
+                key={l.id}
+                height={116}
+                line={"From. " + memberName(data!, l.author)}
+                stamp={l.opensOn > data!.today ? "봉인" : undefined}
+                label={memberName(data!, l.author) + "의 편지 열기"}
+                onPress={() => setLetter(l)}
+              />
+            ))}
+            {answered && <Bubbles question={answered} />}
+            {selected <= data!.today &&
+              (empty ? (
+                <>
+                  <Text style={styles.text}>이날의 첫 장면을 남겨 볼까요?</Text>
+                  <Button title="사진 추가" onPress={() => setUpload(true)} />
+                </>
+              ) : (
                 <Button
                   secondary
-                  title="기념일 추가"
-                  onPress={() => setMarking(true)}
+                  title="사진 더 남기기"
+                  onPress={() => setUpload(true)}
                 />
-              </View>
-            </View>
+              ))}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setMarking(true)}
+              style={{
+                minHeight: 44,
+                justifyContent: "center",
+                alignSelf: "flex-start",
+              }}
+            >
+              <Text style={[styles.bold, { color: color.green }]}>
+                + 이날을 기념일로
+              </Text>
+            </Pressable>
           </Card>
           {data!.itineraries
             .filter((i) => i.day === selected)
@@ -457,15 +455,6 @@ export default function Calendar() {
               />
             </Card>
           ))}
-          {letters.map((l) => (
-            <Button
-              secondary
-              key={l.id}
-              title={memberName(data!, l.author) + "의 편지 읽기"}
-              onPress={() => setLetter(l)}
-            />
-          ))}
-          {question && <QuestionCard key={question.day} question={question} />}
           {pic && <PhotoDetail photo={pic} close={() => setPic(null)} />}
           {letter && (
             <OpenLetter letter={letter} close={() => setLetter(null)} />
@@ -514,44 +503,38 @@ const cal = StyleSheet.create({
     fontSize: 14,
     paddingBottom: 6,
   },
-  cell: { width: "14.2857%", height: 70, alignItems: "center", gap: 4 },
-  number: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1.5,
-    borderColor: "transparent",
-  },
-  today: { borderColor: color.green },
-  chosen: { backgroundColor: color.green, borderColor: color.green },
-  numberText: { fontSize: 16, color: color.ink, fontWeight: "600" },
-  heart: { position: "absolute", top: -3, right: -5 },
-  tile: {
-    width: "88%",
-    height: 62,
+  cell: { width: "14.2857%", height: 70, padding: 2 },
+  // Selected day: the whole cell gets a dark green frame; today: a small green dot.
+  box: {
+    flex: 1,
+    width: "100%",
     borderRadius: radius.photo,
     overflow: "hidden",
-    backgroundColor: color.faint,
-    borderWidth: 2,
+    alignItems: "center",
+    paddingTop: 6,
+    gap: 4,
+    borderWidth: 2.5,
     borderColor: "transparent",
   },
-  tileChosen: { borderColor: color.green, borderWidth: 3 },
-  tileNumber: {
+  boxChosen: { borderColor: color.green },
+  label: { flexDirection: "row", alignItems: "center", gap: 3 },
+  labelOnPhoto: {
     position: "absolute",
     top: 3,
     left: 3,
-    minWidth: 22,
+    paddingHorizontal: 6,
     height: 22,
     borderRadius: 11,
-    paddingHorizontal: 4,
-    alignItems: "center",
-    justifyContent: "center",
     backgroundColor: color.paper,
   },
-  tileToday: { backgroundColor: color.green },
-  tileNumberText: { fontSize: 13, fontWeight: "700", color: color.ink },
+  numberText: { fontSize: 15, color: color.ink, fontWeight: "700" },
+  todayDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: color.green,
+  },
+  heart: { position: "absolute", top: 2, right: 3 },
   more: {
     position: "absolute",
     right: 3,

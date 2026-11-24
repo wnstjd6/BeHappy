@@ -20,7 +20,10 @@ export function mealKeywords(value: string) {
   return value.normalize("NFKC").split(/[,，、/·;\n]+/).map((s) => s.trim()).filter(Boolean);
 }
 
-export function recommendMeals(preferences: string[]) {
+export const cuisines = [...new Set(menu.map((m) => m.cuisine))];
+
+// `want` keeps only those cuisines; empty means any cuisine.
+export function recommendMeals(preferences: string[], want: string[] = []) {
   const excluded = new Set<string>();
   const unrecognized = new Set<string>();
   for (const value of preferences) {
@@ -39,8 +42,10 @@ export function recommendMeals(preferences: string[]) {
       if (!found) unrecognized.add(phrase);
     }
   }
-  const meals = menu.filter((dish) =>
-    [dish.name, dish.cuisine, ...dish.tags].every((tag) => !excluded.has(tag)),
+  const meals = menu.filter(
+    (dish) =>
+      (!want.length || want.includes(dish.cuisine)) &&
+      [dish.name, dish.cuisine, ...dish.tags].every((tag) => !excluded.has(tag)),
   );
   return { meals, unrecognized: [...unrecognized] };
 }

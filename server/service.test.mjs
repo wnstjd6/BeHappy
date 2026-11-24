@@ -86,9 +86,17 @@ test("meal keywords handle aliases, narrower ingredients, unrecognized input and
   );
   assert.deepEqual(recommendMeals(["화면, 회의"]).meals, all);
   assert.deepEqual(
-    recommendMeals(["한식, 양식, 분식, 일식, 중식, 동남아, 인도식, 멕시코식"])
-      .meals,
+    recommendMeals([
+      "한식, 양식, 분식, 일식, 중식, 동남아, 인도식, 멕시코식, 중동식, 브런치, 해산물, 패스트푸드",
+    ]).meals,
     [],
+  );
+  const wanted = recommendMeals(["매운 음식"], ["인도식", "브런치"]).meals;
+  assert.ok(wanted.length > 0);
+  assert.ok(
+    wanted.every(
+      (m) => ["인도식", "브런치"].includes(m.cuisine) && !m.tags.includes("매운"),
+    ),
   );
 });
 test("two device pairing, common title and single-use invite", (t) => {

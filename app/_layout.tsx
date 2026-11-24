@@ -25,6 +25,14 @@ function Navigation() {
           }}
         />
         <Stack.Screen
+          name="questions"
+          options={{
+            headerShown: true,
+            title: "우리의 질문",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
           name="dictionary"
           options={{
             headerShown: true,

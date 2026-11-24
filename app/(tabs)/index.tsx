@@ -84,7 +84,7 @@ export default function Today() {
   const blocks: Record<HomeBlock, React.ReactNode> = {
     letter: (
       <Card>
-        <H>오늘 끝에, 너에게</H>
+        <H>하루 마무리</H>
         <Envelope
           note={"To. " + (other?.name ?? "너")}
           label="밤 편지지 꺼내기"

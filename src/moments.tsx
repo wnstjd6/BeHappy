@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { FIRST_LINE, SendAway } from "./envelope";
+import { AttachPhoto } from "./attach-photo";
 import * as Picker from "expo-image-picker";
 import {
   anniversary,
@@ -310,12 +311,14 @@ export function Compose({
       editing?.opensOn ??
         (scheduled ? anniversary(data!.since, data!.today).date : data!.today),
     ),
-    [sent, setSent] = useState(false);
+    [sent, setSent] = useState(false),
+    // A photo-back letter keeps its daily photo; others may tuck one in.
+    [attached, setAttached] = useState<string | null>(editing?.photo ?? null);
   const to = data!.members.find((m) => m.id !== data!.me)?.name ?? "너";
   if (sent)
     return (
       <Sheet title="오늘 끝에, 너에게" onClose={close}>
-        <SendAway to={to} body={body} onDone={close} />
+        <SendAway to={to} title={title} body={body} onDone={close} />
       </Sheet>
     );
   return (
@@ -337,16 +340,16 @@ export function Compose({
           <Hint>{photo.caption || "이 사진의 뒷면에 편지를 남겨요."}</Hint>
         </>
       )}
+      <Text style={styles.bold}>봉투에 적을 제목</Text>
+      <Entry
+        value={title}
+        onChangeText={setTitle}
+        accessibilityLabel="편지 제목"
+        placeholder={dated ? "예: 우리 첫 크리스마스" : "예: 오늘 고마웠던 것"}
+        maxLength={40}
+      />
       {dated && (
         <>
-          <Text style={styles.bold}>봉투에 적을 제목</Text>
-          <Entry
-            value={title}
-            onChangeText={setTitle}
-            accessibilityLabel="편지 제목"
-            placeholder="예: 우리 첫 크리스마스"
-            maxLength={40}
-          />
           <Text style={styles.bold}>봉투를 열어볼 날</Text>
           <Entry
             value={day}
@@ -358,23 +361,24 @@ export function Compose({
         </>
       )}
       <View style={letter.paper}>
-        <View style={styles.row}>
-          <View style={{ gap: 2 }}>
-            {/* A dated letter opens on its own day, so today's date would mislead. */}
-            {!dated && (
-              <Text style={letter.meta}>
-                {asDate(data!.today).toLocaleDateString("ko-KR", {
-                  month: "long",
-                  day: "numeric",
-                })}
-              </Text>
-            )}
-            <Text style={letter.meta}>To. {to}</Text>
-          </View>
+        {/* One line: who it's for, the day (a dated letter opens on its own day,
+            so today's date would mislead), and the heart seal. */}
+        <View style={letter.head}>
+          <Text style={[letter.meta, { flex: 1 }]} numberOfLines={1}>
+            To. {to}
+          </Text>
+          {!dated && (
+            <Text style={letter.meta}>
+              {asDate(data!.today).toLocaleDateString("ko-KR", {
+                month: "long",
+                day: "numeric",
+              })}
+            </Text>
+          )}
           <View style={letter.seal}>
             <SymbolView
               name={{ ios: "heart.fill", android: "favorite" }}
-              size={22}
+              size={20}
               tintColor={color.heart}
             />
           </View>
@@ -392,6 +396,9 @@ export function Compose({
           style={letter.body}
         />
       </View>
+      {!photo && (
+        <AttachPhoto kind="letter" value={attached} onChange={setAttached} />
+      )}
       {dated && <Hint>받는 사람은 지정한 날짜부터 읽을 수 있어요.</Hint>}
       <Button
         title={
@@ -403,7 +410,12 @@ export function Compose({
             if (editing) {
               await write(
                 "/letters/" + editing.id,
-                { body, title, opensOn: dated ? day : undefined },
+                {
+                  body,
+                  title,
+                  opensOn: dated ? day : undefined,
+                  photo: attached,
+                },
                 "PUT",
               );
               close();
@@ -414,7 +426,7 @@ export function Compose({
               body,
               title,
               opensOn: scheduled ? day : undefined,
-              photo: photo?.id,
+              photo: photo?.id ?? attached,
             });
             setSent(true);
           })
@@ -482,12 +494,13 @@ const letter = StyleSheet.create({
     paddingBottom: 24,
     gap: 14,
   },
-  meta: { fontFamily: hand, fontSize: 22, color: color.ink },
+  head: { flexDirection: "row", alignItems: "center", gap: 10 },
+  meta: { fontFamily: hand, fontSize: 22, lineHeight: 28, color: color.ink },
   // The same heart seal as on the envelope, so the sheet reads as its contents.
   seal: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: color.envelope,
     alignItems: "center",
     justifyContent: "center",

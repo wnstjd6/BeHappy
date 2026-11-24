@@ -1202,3 +1202,41 @@ test("only the sharer can rewrite or delete a daily record, photos and all", (t)
   r("DELETE", "/posts/" + single.id, a);
   assert.deepEqual(state(b).photos, []);
 });
+
+test("a letter's photo stays hidden with its body until the letter opens", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const photo = r("POST", "/photos", a, {
+    ...shot,
+    kind: "letter",
+    request: "lp",
+  }).id;
+  r("POST", "/letters", a, {
+    body: "열어 봐",
+    title: "선물",
+    photo,
+    opensOn: "2026-12-25",
+    request: "l",
+  });
+  r("POST", "/letters", a, {
+    body: "오늘 고마워",
+    title: "밤 인사",
+    photo,
+    request: "n",
+  });
+  const [night, sealed] = [...state(b).letters].sort((x, y) =>
+    x.opensOn.localeCompare(y.opensOn),
+  );
+  assert.deepEqual([night.title, night.photo], ["밤 인사", photo]);
+  assert.deepEqual(
+    [sealed.title, sealed.photo, sealed.body],
+    ["선물", null, null],
+  );
+  assert.equal(state(a).letters.find((l) => l.id === sealed.id).photo, photo);
+  assert.deepEqual(
+    state(a).photos,
+    [],
+    "letter photos stay out of the daily feed",
+  );
+  r("PUT", "/letters/" + night.id, a, { body: "오늘 고마워", photo: null });
+  assert.equal(state(b).letters.find((l) => l.id === night.id).photo, null);
+});

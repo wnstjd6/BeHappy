@@ -77,7 +77,7 @@ export default function DateMap() {
         </View>
       ) : (
         <Text style={styles.text}>
-          다녀온 데이트를 기록하면 동네마다 완두콩이 하나씩 놓여요.
+          다녀온 데이트를 기록하면 동네마다 표시가 하나씩 생겨요.
         </Text>
       )}
       {!!pins.length && (

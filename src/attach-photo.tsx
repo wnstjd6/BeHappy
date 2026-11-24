@@ -22,7 +22,7 @@ export function AttachPhoto({
   value,
   onChange,
 }: {
-  kind: "food" | "review";
+  kind: "food" | "review" | "letter";
   value: string | null;
   onChange: (id: string | null) => void;
 }) {

@@ -360,7 +360,7 @@ export default function Dates() {
           <Text style={styles.text}>
             {pins.length
               ? `다녀온 동네 ${pins.length}곳, 데이트 ${data.dates.length}번`
-              : "다녀온 데이트를 기록하면 동네마다 완두콩이 놓여요."}
+              : "다녀온 데이트를 기록하면 동네마다 표시가 생겨요."}
           </Text>
         </Card>
       </Pressable>

@@ -69,53 +69,63 @@ export function DayLog({
               </Text>
               <Text style={styles.hint}>{mine.length}장</Text>
             </View>
-            {posts.map((set) => (
-              <View key={set[0].post} style={{ gap: 6 }}>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  snapToInterval={log.photo.width + 8}
-                  decelerationRate="fast"
-                  contentContainerStyle={{ gap: 8 }}
-                >
-                  {set.map((p, n) => (
+            {/* All of one person's photos in a single sideways strip; each record's
+                line sits under its first photo. */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              snapToInterval={log.photo.width + 10}
+              decelerationRate="fast"
+              contentContainerStyle={{ gap: 10 }}
+            >
+              {posts.flatMap((set) =>
+                set.map((p, n) => (
+                  <View key={p.id} style={{ width: log.photo.width, gap: 6 }}>
                     <Pressable
-                      key={p.id}
                       accessibilityRole="button"
-                      accessibilityLabel={`${m.name}의 사진 ${n + 1} / ${set.length}`}
+                      accessibilityLabel={`${m.name}의 사진${set.length > 1 ? ` ${n + 1} / ${set.length}` : ""}`}
                       onPress={() => open(p)}
                     >
                       <Image
                         source={photoSource(p.id, token)}
                         style={log.photo}
                       />
+                      {set.length > 1 && (
+                        <Text style={log.count}>
+                          {n + 1}/{set.length}
+                        </Text>
+                      )}
                     </Pressable>
-                  ))}
-                </ScrollView>
-                <View style={[styles.row, { alignItems: "flex-start" }]}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    {!!set[0].caption && (
-                      <Text style={styles.text}>{set[0].caption}</Text>
-                    )}
-                    {!!set[0].place && (
-                      <Text style={log.place}>{set[0].place}</Text>
+                    {n === 0 && (
+                      <View style={[styles.row, { alignItems: "flex-start" }]}>
+                        <View style={{ flex: 1, gap: 2 }}>
+                          {!!p.caption && (
+                            <Text style={styles.text} numberOfLines={3}>
+                              {p.caption}
+                            </Text>
+                          )}
+                          {!!p.place && (
+                            <Text style={log.place}>{p.place}</Text>
+                          )}
+                        </View>
+                        {m.id === data!.me && (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="이 기록 고치기"
+                            onPress={() => setEditing(p)}
+                            style={log.edit}
+                          >
+                            <Text style={[styles.bold, { color: color.green }]}>
+                              고치기
+                            </Text>
+                          </Pressable>
+                        )}
+                      </View>
                     )}
                   </View>
-                  {m.id === data!.me && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="이 기록 고치기"
-                      onPress={() => setEditing(set[0])}
-                      style={log.edit}
-                    >
-                      <Text style={[styles.bold, { color: color.green }]}>
-                        고치기
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-              </View>
-            ))}
+                )),
+              )}
+            </ScrollView>
           </View>
         );
       })}
@@ -251,6 +261,18 @@ const log = StyleSheet.create({
     minWidth: 52,
     alignItems: "flex-end",
     justifyContent: "center",
+  },
+  count: {
+    position: "absolute",
+    right: 8,
+    top: 8,
+    paddingHorizontal: 7,
+    borderRadius: 9,
+    overflow: "hidden",
+    backgroundColor: color.scrim,
+    color: color.paper,
+    fontSize: 12,
+    fontWeight: "700",
   },
   photo: {
     width: 200,

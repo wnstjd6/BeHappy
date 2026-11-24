@@ -33,7 +33,15 @@ import courses from "../src/courses.json";
 import areaCenters from "../src/areas.json";
 
 const centers: Record<string, number[]> = areaCenters;
-type Found = { name: string; kind: string; address: string; url: string };
+type Found = {
+  name: string;
+  kind: string;
+  address: string;
+  url: string;
+  lat: number;
+  lng: number;
+};
+type Region = { name: string; address: string; lat: number; lng: number };
 
 const areas = [...new Set(courses.map((c) => c.area))];
 const blank: Stop = { time: "", place: "", note: "" };
@@ -83,6 +91,10 @@ export default function ItineraryScreen() {
   const [title, setTitle] = useState(found?.title ?? "");
   const [day, setDay] = useState(found?.day ?? data?.today ?? "");
   const [area, setArea] = useState(found?.area ?? "");
+  // Centre of an area found by search; the built-in areas have their own.
+  const [picked, setPicked] = useState<number[] | null>(null),
+    [regionQuery, setRegionQuery] = useState(""),
+    [regions, setRegions] = useState<Region[] | null>(null);
   const [stops, setStops] = useState<Stop[]>(
     found?.stops ?? [{ ...blank, time: "13:00" }],
   );
@@ -118,9 +130,27 @@ export default function ItineraryScreen() {
       { ...blank, place, note, time: later(last?.time ?? "") },
     ]);
   }
+  async function findRegion() {
+    const q = new URLSearchParams({ query: regionQuery });
+    let found = (await api("/regions?" + q, token)) as Region[];
+    // Nicknames like "홍대" are not addresses; fall back to the best place match.
+    if (!found.length) {
+      const [hit] = (await api("/places?" + q, token)) as Found[];
+      if (hit)
+        found = [
+          {
+            name: regionQuery.trim(),
+            address: hit.address,
+            lat: hit.lat,
+            lng: hit.lng,
+          },
+        ];
+    }
+    setRegions(found);
+  }
   async function search() {
     // Nearest first around the chosen area; anywhere when no area is picked.
-    const [lat, lng] = centers[area] ?? [];
+    const [lat, lng] = picked ?? centers[area] ?? [];
     const params = new URLSearchParams({ query });
     if (lat !== undefined) {
       params.set("lat", String(lat));
@@ -219,10 +249,64 @@ export default function ItineraryScreen() {
             key={a}
             label={a}
             on={area === a}
-            onPress={() => setArea(area === a ? "" : a)}
+            onPress={() => {
+              setArea(area === a ? "" : a);
+              setPicked(null);
+            }}
           />
         ))}
       </ScrollView>
+      <View style={[styles.row, { gap: 8 }]}>
+        <View style={{ flex: 1 }}>
+          <Entry
+            accessibilityLabel="지역 검색어"
+            placeholder="다른 동네 찾기 (예: 망원동, 해운대)"
+            maxLength={30}
+            returnKeyType="search"
+            value={regionQuery}
+            onChangeText={setRegionQuery}
+            onSubmitEditing={() => regionQuery.trim() && void run(findRegion)}
+          />
+        </View>
+        <Button
+          secondary
+          title="찾기"
+          disabled={busy || !regionQuery.trim()}
+          onPress={() => void run(findRegion)}
+        />
+      </View>
+      {regions && !regions.length && (
+        <Hint>
+          그런 동네를 찾지 못했어요. 동 이름이나 역 이름으로 찾아보세요.
+        </Hint>
+      )}
+      {regions?.map((r) => (
+        <Pressable
+          key={r.address}
+          accessibilityRole="button"
+          accessibilityLabel={r.address + " 고르기"}
+          onPress={() => {
+            setArea(r.name);
+            setPicked([r.lat, r.lng]);
+            setRegions(null);
+            setRegionQuery("");
+          }}
+          style={{ minHeight: 44, justifyContent: "center" }}
+        >
+          <Text style={styles.bold}>{r.name}</Text>
+          <Text style={styles.hint}>{r.address}</Text>
+        </Pressable>
+      ))}
+      {!!area && !areas.includes(area) && (
+        <Chip
+          label={area}
+          on
+          onPress={() => {
+            setArea("");
+            setPicked(null);
+          }}
+        />
+      )}
       {stops.map((stop, i) => (
         <Card key={i}>
           <View style={styles.row}>

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createService, upcoming } from "./service.mjs";
 import { recommendMeals } from "../src/meals.ts";
 import { searchRecords } from "../src/search.ts";
-import { nearbyCourse, searchPlaces } from "./nearby.mjs";
+import { nearbyCourse, searchPlaces, searchRegions } from "./nearby.mjs";
 const create = {
   name: "한결",
   title: "우리의 밤",
@@ -1054,6 +1054,8 @@ test("place search returns real places, biased to the chosen area when given", a
     kind: "이탈리안",
     address: "서울 송파구 백제고분로 1",
     url: "u",
+    lat: NaN,
+    lng: NaN,
   });
   assert.equal(asked.get("query"), "잠실 파스타");
   assert.equal(asked.get("x"), "127.1");
@@ -1150,4 +1152,23 @@ test("a letter can carry a title, and only its writer can rewrite or delete it",
   );
   r("DELETE", "/letters/" + sealed.id, a);
   assert.deepEqual(state(b).letters, []);
+});
+
+test("region search returns neighbourhoods with their centre", async () => {
+  const fake = async () => ({
+    ok: true,
+    json: async () => ({
+      documents: [
+        { address_name: "서울 마포구 망원동", x: "126.9", y: "37.55" },
+      ],
+    }),
+  });
+  assert.deepEqual(await searchRegions(" 망원동 ", "k", fake), [
+    { name: "망원동", address: "서울 마포구 망원동", lat: 37.55, lng: 126.9 },
+  ]);
+  await assert.rejects(searchRegions("", "k", fake), (e) => e.status === 400);
+  await assert.rejects(
+    searchRegions("망원", "", fake),
+    (e) => e.status === 503,
+  );
 });

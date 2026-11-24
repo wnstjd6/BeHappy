@@ -359,11 +359,14 @@ export function Compose({
       )}
       <View style={letter.paper}>
         <View style={styles.row}>
+          {/* A dated letter opens on its own day, so today's date would mislead. */}
           <Text style={letter.meta}>
-            {asDate(data!.today).toLocaleDateString("ko-KR", {
-              month: "long",
-              day: "numeric",
-            })}
+            {dated
+              ? ""
+              : asDate(data!.today).toLocaleDateString("ko-KR", {
+                  month: "long",
+                  day: "numeric",
+                })}
           </Text>
           <SymbolView
             name={{ ios: "heart.fill", android: "favorite" }}

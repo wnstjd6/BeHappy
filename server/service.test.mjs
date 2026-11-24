@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createService, upcoming } from "./service.mjs";
 import { recommendMeals } from "../src/meals.ts";
 import { searchRecords } from "../src/search.ts";
-import { nearbyCourse } from "./nearby.mjs";
+import { nearbyCourse, searchPlaces } from "./nearby.mjs";
 const create = {
   name: "한결",
   title: "우리의 밤",
@@ -1012,4 +1012,51 @@ test("a nearby course strings real places together and refuses bad input", async
     [[37.5, 127, "k", async () => ({ ok: false })], 502],
   ])
     await assert.rejects(nearbyCourse(...args), (e) => e.status === status);
+});
+
+test("place search returns real places, biased to the chosen area when given", async () => {
+  let asked;
+  const fake = async (url) => {
+    asked = new URL(url).searchParams;
+    return {
+      ok: true,
+      json: async () => ({
+        documents: [
+          {
+            place_name: "송리단길 파스타",
+            category_name: "음식점 > 양식 > 이탈리안",
+            category_group_name: "음식점",
+            road_address_name: "서울 송파구 백제고분로 1",
+            address_name: "서울 송파구 송파동 1",
+            place_url: "u",
+          },
+        ],
+      }),
+    };
+  };
+  const [hit] = await searchPlaces(
+    " 잠실 파스타 ",
+    { lat: 37.5, lng: 127.1 },
+    "k",
+    fake,
+  );
+  assert.deepEqual(hit, {
+    name: "송리단길 파스타",
+    kind: "이탈리안",
+    address: "서울 송파구 백제고분로 1",
+    url: "u",
+  });
+  assert.equal(asked.get("query"), "잠실 파스타");
+  assert.equal(asked.get("x"), "127.1");
+  await searchPlaces("카페", { lat: NaN, lng: NaN }, "k", fake);
+  assert.equal(asked.get("x"), null);
+  for (const [q, key, status] of [
+    ["", "k", 400],
+    ["a".repeat(51), "k", 400],
+    ["카페", "", 503],
+  ])
+    await assert.rejects(
+      searchPlaces(q, null, key, fake),
+      (e) => e.status === status,
+    );
 });

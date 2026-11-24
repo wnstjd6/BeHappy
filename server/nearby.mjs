@@ -85,3 +85,39 @@ export async function nearbyCourse(
     ].filter(Boolean),
   };
 }
+
+// Keyword search for the itinerary builder, nearest first when we know where.
+export async function searchPlaces(query, near, key, fetchImpl = fetch) {
+  const text = typeof query === "string" ? query.trim() : "";
+  if (!text || text.length > 50)
+    throw Object.assign(new Error("검색어를 1자에서 50자까지 넣어 주세요."), {
+      status: 400,
+    });
+  if (!key)
+    throw Object.assign(
+      new Error("카카오 키가 없어서 장소를 검색할 수 없어요."),
+      { status: 503 },
+    );
+  const params = new URLSearchParams({ query: text, size: "15" });
+  if (near && Number.isFinite(near.lat) && Number.isFinite(near.lng)) {
+    params.set("x", String(near.lng));
+    params.set("y", String(near.lat));
+  }
+  const res = await fetchImpl(
+    "https://dapi.kakao.com/v2/local/search/keyword.json?" + params,
+    {
+      headers: { Authorization: "KakaoAK " + key },
+      signal: AbortSignal.timeout(5000),
+    },
+  );
+  if (!res.ok)
+    throw Object.assign(new Error("장소를 검색하지 못했어요."), {
+      status: 502,
+    });
+  return (await res.json()).documents.map((d) => ({
+    name: d.place_name,
+    kind: d.category_name.split(" > ").at(-1) || d.category_group_name,
+    address: d.road_address_name || d.address_name,
+    url: d.place_url,
+  }));
+}

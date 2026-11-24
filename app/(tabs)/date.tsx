@@ -167,7 +167,9 @@ export default function Dates() {
                 key={p.url}
                 accessibilityRole="link"
                 accessibilityLabel={`${p.kind} ${p.name}, ${walk(p.distance)}, 카카오맵에서 보기`}
-                onPress={() => void Linking.openURL(p.url)}
+                onPress={() =>
+                  void Linking.openURL(p.url.replace(/^http:/, "https:"))
+                }
                 style={[chip.step, { minHeight: 44 }]}
               >
                 <Text style={chip.number}>{n + 1}</Text>

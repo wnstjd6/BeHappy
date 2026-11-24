@@ -153,6 +153,11 @@ class CoupleController {
     return this.store.handle(req, "/push-token");
   }
 
+  @Put("meet")
+  meet(@Req() req: Request) {
+    return this.store.handle(req, "/meet");
+  }
+
   @Put("me/name")
   renameMe(@Req() req: Request) {
     return this.store.handle(req, "/me/name");

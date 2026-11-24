@@ -489,11 +489,11 @@ const send = StyleSheet.create({
     fontSize: 20,
     color: color.ink,
   },
-  // The bird lands right on the heart seal before lifting the envelope.
+  // Feet on the envelope's top edge, so it lifts the letter from the top.
   bird: {
     position: "absolute",
     alignSelf: "center",
-    bottom: 24 + 40 + H - LID,
+    bottom: 24 + 40 + H - 14,
   },
   done: {
     alignSelf: "center",

@@ -4,6 +4,7 @@ import { SymbolView } from "expo-symbols";
 import { asDate, memberName, useRoom, type Letter } from "../../src/data";
 import {
   Button,
+  Entry,
   H,
   Hint,
   Screen,
@@ -27,15 +28,25 @@ export default function Letters() {
   const { data } = useRoom();
   const [mode, setMode] = useState<"night" | "special" | null>(null),
     [selected, setSelected] = useState<Letter | null>(null),
-    [filter, setFilter] = useState<(typeof filters)[number]>("전체");
+    [filter, setFilter] = useState<(typeof filters)[number]>("전체"),
+    [query, setQuery] = useState("");
   if (!data) return null;
   const partner = data.members.find((m) => m.id !== data.me)?.name ?? "너";
-  const shown = data.letters.filter((l) =>
-    filter === "받은 편지"
-      ? l.author !== data.me
-      : filter === "보낸 편지"
-        ? l.author === data.me
-        : true,
+  // Every word must appear in the title, the opened text or the writer's name.
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = data.letters.filter(
+    (l) =>
+      (filter === "받은 편지"
+        ? l.author !== data.me
+        : filter === "보낸 편지"
+          ? l.author === data.me
+          : true) &&
+      words.every((w) =>
+        [l.title, l.body ?? "", memberName(data, l.author)]
+          .join(" ")
+          .toLowerCase()
+          .includes(w),
+      ),
   );
   const waiting = shown.filter((l) => l.opensOn > data.today);
   // Opened letters, newest first, grouped by month so a long history stays easy to scan.
@@ -89,6 +100,16 @@ export default function Letters() {
           ))}
         </View>
       )}
+      {!!data.letters.length && (
+        <Entry
+          accessibilityLabel="편지 찾기"
+          placeholder="편지 찾기 (제목, 내용, 보낸 사람)"
+          value={query}
+          onChangeText={setQuery}
+          returnKeyType="search"
+          clearButtonMode="while-editing"
+        />
+      )}
       {waiting.length > 0 && (
         <View style={box.group}>
           <Text style={box.month}>기다리는 편지</Text>
@@ -114,7 +135,9 @@ export default function Letters() {
       ))}
       {!!data.letters.length && !shown.length && (
         <Hint>
-          아직 {filter === "받은 편지" ? "받은" : "보낸"} 편지가 없어요.
+          {words.length
+            ? `‘${query.trim()}’에 맞는 편지가 없어요.`
+            : `아직 ${filter === "받은 편지" ? "받은" : "보낸"} 편지가 없어요.`}
         </Hint>
       )}
       {mode && (

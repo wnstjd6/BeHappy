@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useState } from "react";
 import {
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -8,7 +9,16 @@ import {
   View,
 } from "react-native";
 import { photoSource, useRoom, type Photo, type Question } from "./data";
-import { color, hand, radius, styles } from "./ui";
+import {
+  Button,
+  Entry,
+  Sheet,
+  color,
+  hand,
+  radius,
+  styles,
+  useSubmit,
+} from "./ui";
 
 // A small initial badge: green for me, coral for my partner, everywhere.
 export function Who({ id }: { id: string }) {
@@ -35,6 +45,7 @@ export function DayLog({
   open: (p: Photo) => void;
 }) {
   const { data, token } = useRoom();
+  const [editing, setEditing] = useState<Photo | null>(null);
   const people = [...data!.members]
     .sort((a, b) => Number(a.id === data!.me) - Number(b.id === data!.me))
     .filter((m) => photos.some((p) => p.author === m.id));
@@ -81,18 +92,102 @@ export function DayLog({
                     </Pressable>
                   ))}
                 </ScrollView>
-                {!!set[0].caption && (
-                  <Text style={styles.text}>{set[0].caption}</Text>
-                )}
-                {!!set[0].place && (
-                  <Text style={log.place}>{set[0].place}</Text>
-                )}
+                <View style={[styles.row, { alignItems: "flex-start" }]}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    {!!set[0].caption && (
+                      <Text style={styles.text}>{set[0].caption}</Text>
+                    )}
+                    {!!set[0].place && (
+                      <Text style={log.place}>{set[0].place}</Text>
+                    )}
+                  </View>
+                  {m.id === data!.me && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="이 기록 고치기"
+                      onPress={() => setEditing(set[0])}
+                      style={log.edit}
+                    >
+                      <Text style={[styles.bold, { color: color.green }]}>
+                        고치기
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
               </View>
             ))}
           </View>
         );
       })}
+      {editing && (
+        <EditRecord record={editing} close={() => setEditing(null)} />
+      )}
     </>
+  );
+}
+
+// Rewrite the line and place of one of my daily records, or take it back.
+function EditRecord({ record, close }: { record: Photo; close: () => void }) {
+  const { write } = useRoom(),
+    { busy, run } = useSubmit();
+  const [caption, setCaption] = useState(record.caption),
+    [place, setPlace] = useState(record.place);
+  const path = "/posts/" + record.post;
+  return (
+    <Sheet title="일상 기록 고치기" onClose={() => !busy && close()}>
+      <Entry
+        multiline
+        accessibilityLabel="이날의 한 줄"
+        placeholder="이날은 어땠어요? (선택)"
+        value={caption}
+        onChangeText={setCaption}
+        maxLength={200}
+      />
+      <Entry
+        accessibilityLabel="장소"
+        placeholder="어디였나요? (선택)"
+        value={place}
+        onChangeText={setPlace}
+        maxLength={80}
+      />
+      <Button
+        title="고친 기록 저장"
+        disabled={busy}
+        onPress={() =>
+          void run(async () => {
+            await write(path, { caption, place }, "PUT");
+            close();
+          })
+        }
+      />
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={() =>
+          Alert.alert("이 기록을 지울까요?", "사진도 함께 사라져요.", [
+            { text: "취소", style: "cancel" },
+            {
+              text: "지우기",
+              style: "destructive",
+              onPress: () =>
+                void run(async () => {
+                  await write(path, {}, "DELETE");
+                  close();
+                }),
+            },
+          ])
+        }
+        style={{
+          minHeight: 44,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Text style={[styles.bold, { color: color.muted }]}>
+          이 기록 지우기
+        </Text>
+      </Pressable>
+    </Sheet>
   );
 }
 
@@ -151,6 +246,12 @@ const log = StyleSheet.create({
     justifyContent: "center",
   },
   badgeText: { color: color.paper, fontWeight: "700", fontSize: 13 },
+  edit: {
+    minHeight: 44,
+    minWidth: 52,
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
   photo: {
     width: 200,
     height: 250,

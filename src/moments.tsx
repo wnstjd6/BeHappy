@@ -315,7 +315,7 @@ export function Compose({
   if (sent)
     return (
       <Sheet title="오늘 끝에, 너에게" onClose={close}>
-        <SendAway to={to} onDone={close} />
+        <SendAway to={to} body={body} onDone={close} />
       </Sheet>
     );
   return (
@@ -359,21 +359,25 @@ export function Compose({
       )}
       <View style={letter.paper}>
         <View style={styles.row}>
-          {/* A dated letter opens on its own day, so today's date would mislead. */}
-          <Text style={letter.meta}>
-            {dated
-              ? ""
-              : asDate(data!.today).toLocaleDateString("ko-KR", {
+          <View style={{ gap: 2 }}>
+            {/* A dated letter opens on its own day, so today's date would mislead. */}
+            {!dated && (
+              <Text style={letter.meta}>
+                {asDate(data!.today).toLocaleDateString("ko-KR", {
                   month: "long",
                   day: "numeric",
                 })}
-          </Text>
-          <SymbolView
-            name={{ ios: "heart.fill", android: "favorite" }}
-            size={14}
-            tintColor={color.heart}
-          />
-          <Text style={letter.meta}>To. {to}</Text>
+              </Text>
+            )}
+            <Text style={letter.meta}>To. {to}</Text>
+          </View>
+          <View style={letter.seal}>
+            <SymbolView
+              name={{ ios: "heart.fill", android: "favorite" }}
+              size={22}
+              tintColor={color.heart}
+            />
+          </View>
         </View>
         <TextInput
           multiline
@@ -478,7 +482,16 @@ const letter = StyleSheet.create({
     paddingBottom: 24,
     gap: 14,
   },
-  meta: { fontFamily: hand, fontSize: 21, color: color.ink },
+  meta: { fontFamily: hand, fontSize: 22, color: color.ink },
+  // The same heart seal as on the envelope, so the sheet reads as its contents.
+  seal: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: color.envelope,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   // Long Korean lines need room: 17pt with generous leading.
   body: {
     minHeight: 320,

@@ -23,14 +23,6 @@ export function searchRecords(data: Space, query: string): Hit[] {
     return words.every((w) => all.includes(w));
   };
   const hits: Hit[] = [];
-  for (const l of data.letters)
-    if (l.body && match(l.body))
-      hits.push({
-        key: "l" + l.id,
-        kind: "편지",
-        day: l.opensOn,
-        text: l.body,
-      });
   for (const p of data.photos)
     if (match(p.caption, p.place))
       hits.push({

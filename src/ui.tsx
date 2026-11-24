@@ -147,7 +147,18 @@ export function Stars({
     </View>
   );
 }
-export function Entry(props: TextInputProps) {
+// With a label, the label sits tight on its field so the pair reads as one.
+export function Entry({
+  label,
+  ...props
+}: TextInputProps & { label?: string }) {
+  if (label)
+    return (
+      <View style={{ gap: 6 }}>
+        <Text style={styles.bold}>{label}</Text>
+        <Entry {...props} />
+      </View>
+    );
   return (
     <TextInput
       placeholderTextColor="#69756C"

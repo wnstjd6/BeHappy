@@ -340,8 +340,8 @@ export function Compose({
           <Hint>{photo.caption || "이 사진의 뒷면에 편지를 남겨요."}</Hint>
         </>
       )}
-      <Text style={styles.bold}>봉투에 적을 제목</Text>
       <Entry
+        label="봉투에 적을 제목"
         value={title}
         onChangeText={setTitle}
         accessibilityLabel="편지 제목"
@@ -350,8 +350,8 @@ export function Compose({
       />
       {dated && (
         <>
-          <Text style={styles.bold}>봉투를 열어볼 날</Text>
           <Entry
+            label="봉투를 열어볼 날"
             value={day}
             onChangeText={setDay}
             accessibilityLabel="공개 날짜"

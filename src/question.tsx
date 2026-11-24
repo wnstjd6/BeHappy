@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
+import { router } from "expo-router";
 import { memberName, useRoom, type Question } from "./data";
 import {
   Button,
@@ -9,11 +10,19 @@ import {
   Hint,
   P,
   Sheet,
+  color,
   styles,
   useSubmit,
 } from "./ui";
 
-export function QuestionCard({ question }: { question: Question }) {
+export function QuestionCard({
+  question,
+  inline = false,
+}: {
+  question: Question;
+  // In the pager the answers sit on the card instead of behind a sheet.
+  inline?: boolean;
+}) {
   const { data, write } = useRoom(),
     [open, setOpen] = useState(false),
     [draft, setDraft] = useState(""),
@@ -38,20 +47,46 @@ export function QuestionCard({ question }: { question: Question }) {
           함께 답한 지 {data!.streak}일째 이어지고 있어요
         </Text>
       )}
-      <Button
-        secondary
-        title={
-          question.unlocked
-            ? "서로의 답 읽기"
-            : own
-              ? "내 답 보기"
-              : "내 답 남기기"
-        }
-        onPress={() => {
-          setDraft(own?.body || "");
-          setOpen(true);
-        }}
-      />
+      {inline &&
+        question.answers.map((a) => (
+          <View key={a.author} style={{ gap: 4 }}>
+            <Text style={styles.bold}>{memberName(data!, a.author)}</Text>
+            <P>{a.body}</P>
+          </View>
+        ))}
+      {!(inline && own && !current) && (
+        <Button
+          secondary
+          title={
+            inline && own
+              ? "내 답 고치기"
+              : question.unlocked
+                ? "서로의 답 읽기"
+                : own
+                  ? "내 답 보기"
+                  : "내 답 남기기"
+          }
+          onPress={() => {
+            setDraft(own?.body || "");
+            setOpen(true);
+          }}
+        />
+      )}
+      {!inline && data!.questions.length > 1 && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push("/questions")}
+          style={{
+            minHeight: 44,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Text style={[styles.bold, { color: color.green }]}>
+            지난 질문 넘겨 보기
+          </Text>
+        </Pressable>
+      )}
       {open && (
         <Sheet
           title="우리의 하루 질문"

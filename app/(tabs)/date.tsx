@@ -31,6 +31,7 @@ import {
 import courses from "../../src/courses.json";
 import { PlanStatus, useSendPlan } from "../../src/plan";
 import { datePins } from "../../src/date-pins";
+import { Steps } from "../../src/steps";
 import MapView, { Marker } from "react-native-maps";
 
 const areas = [...new Set(courses.map((c) => c.area))];
@@ -161,37 +162,37 @@ export default function Dates() {
             />
           </Pressable>
         </View>
-        {near?.places?.length
-          ? near.places.map((p, n) => (
-              <Pressable
-                key={p.url}
-                accessibilityRole="link"
-                accessibilityLabel={`${p.kind} ${p.name}, ${walk(p.distance)}, 카카오맵에서 보기`}
-                onPress={() =>
-                  void Linking.openURL(p.url.replace(/^http:/, "https:"))
-                }
-                style={[chip.step, { minHeight: 44 }]}
-              >
-                <Text style={chip.number}>{n + 1}</Text>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={styles.bold}>{p.name}</Text>
-                  <Text style={styles.hint}>
-                    {p.kind}, {walk(p.distance)}
-                  </Text>
-                </View>
-                <SymbolView
-                  name={{ ios: "chevron.right", android: "chevron_right" }}
-                  size={14}
-                  tintColor={color.muted}
-                />
-              </Pressable>
-            ))
-          : [place, course.second].map((step, n) => (
-              <View key={n} style={chip.step}>
-                <Text style={chip.number}>{n + 1}</Text>
-                <Text style={[styles.text, { flex: 1 }]}>{step}</Text>
-              </View>
-            ))}
+        <Steps>
+          {near?.places?.length
+            ? near.places.map((p) => (
+                <Pressable
+                  key={p.url}
+                  accessibilityRole="link"
+                  accessibilityLabel={`${p.kind} ${p.name}, ${walk(p.distance)}, 카카오맵에서 보기`}
+                  onPress={() =>
+                    void Linking.openURL(p.url.replace(/^http:/, "https:"))
+                  }
+                  style={[styles.row, { gap: 8 }]}
+                >
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={styles.bold}>{p.name}</Text>
+                    <Text style={styles.hint}>
+                      {p.kind}, {walk(p.distance)}
+                    </Text>
+                  </View>
+                  <SymbolView
+                    name={{ ios: "chevron.right", android: "chevron_right" }}
+                    size={14}
+                    tintColor={color.muted}
+                  />
+                </Pressable>
+              ))
+            : [place, course.second].map((step) => (
+                <Text key={step} style={styles.text}>
+                  {step}
+                </Text>
+              ))}
+        </Steps>
         <Button
           title="이 코스로 오늘 볼래?"
           disabled={busy}

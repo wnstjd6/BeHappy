@@ -265,9 +265,6 @@ export default function Calendar() {
             {days.map((d, i) => {
               if (!d) return <View key={i} style={cal.cell} />;
               const dayPhotos = photos.get(d) || [],
-                covers = data!.members
-                  .map((m) => dayPhotos.find((photo) => photo.author === m.id))
-                  .filter((photo): photo is Photo => !!photo),
                 chosen = selected === d,
                 today = d === data!.today;
               return (
@@ -285,40 +282,66 @@ export default function Calendar() {
                   onPress={() => setSelected(d)}
                   style={cal.cell}
                 >
-                  <View
-                    style={[
-                      cal.number,
-                      today && cal.today,
-                      chosen && cal.chosen,
-                    ]}
-                  >
-                    <Text
-                      style={[cal.numberText, chosen && { color: color.paper }]}
-                    >
-                      {Number(d.slice(-2))}
-                    </Text>
-                    {events.has(d) && (
-                      <View style={cal.heart}>
-                        <SymbolView
-                          name={{ ios: "heart.fill", android: "favorite" }}
-                          size={10}
-                          tintColor={color.green}
-                        />
-                      </View>
-                    )}
-                  </View>
-                  <View style={cal.peas}>
-                    {covers.map((photo, n) => (
+                  {dayPhotos.length ? (
+                    // A day with photos shows its cover inside the cell, plus how many more.
+                    <View style={[cal.tile, chosen && cal.tileChosen]}>
                       <Image
-                        key={photo.id}
-                        source={photoSource(photo.id, token)}
-                        style={[cal.pea, n > 0 && { marginLeft: -7 }]}
+                        source={photoSource(dayPhotos[0].id, token)}
+                        style={StyleSheet.absoluteFill}
                       />
-                    ))}
-                    {!covers.length && marked.has(d) && (
-                      <View style={cal.dot} />
-                    )}
-                  </View>
+                      <View style={[cal.tileNumber, today && cal.tileToday]}>
+                        <Text
+                          style={[
+                            cal.tileNumberText,
+                            today && { color: color.paper },
+                          ]}
+                        >
+                          {Number(d.slice(-2))}
+                        </Text>
+                      </View>
+                      {dayPhotos.length > 1 && (
+                        <Text style={cal.more}>+{dayPhotos.length - 1}</Text>
+                      )}
+                      {events.has(d) && (
+                        <View style={cal.heart}>
+                          <SymbolView
+                            name={{ ios: "heart.fill", android: "favorite" }}
+                            size={10}
+                            tintColor={color.heart}
+                          />
+                        </View>
+                      )}
+                    </View>
+                  ) : (
+                    <>
+                      <View
+                        style={[
+                          cal.number,
+                          today && cal.today,
+                          chosen && cal.chosen,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            cal.numberText,
+                            chosen && { color: color.paper },
+                          ]}
+                        >
+                          {Number(d.slice(-2))}
+                        </Text>
+                        {events.has(d) && (
+                          <View style={cal.heart}>
+                            <SymbolView
+                              name={{ ios: "heart.fill", android: "favorite" }}
+                              size={10}
+                              tintColor={color.heart}
+                            />
+                          </View>
+                        )}
+                      </View>
+                      {marked.has(d) && <View style={cal.dot} />}
+                    </>
+                  )}
                 </Pressable>
               );
             })}
@@ -503,6 +526,42 @@ const cal = StyleSheet.create({
   chosen: { backgroundColor: color.green, borderColor: color.green },
   numberText: { fontSize: 16, color: color.ink, fontWeight: "600" },
   heart: { position: "absolute", top: -3, right: -5 },
+  tile: {
+    width: "88%",
+    height: 62,
+    borderRadius: radius.photo,
+    overflow: "hidden",
+    backgroundColor: color.faint,
+    borderWidth: 2,
+    borderColor: "transparent",
+  },
+  tileChosen: { borderColor: color.green, borderWidth: 3 },
+  tileNumber: {
+    position: "absolute",
+    top: 3,
+    left: 3,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.paper,
+  },
+  tileToday: { backgroundColor: color.green },
+  tileNumberText: { fontSize: 13, fontWeight: "700", color: color.ink },
+  more: {
+    position: "absolute",
+    right: 3,
+    bottom: 3,
+    paddingHorizontal: 5,
+    borderRadius: 8,
+    overflow: "hidden",
+    backgroundColor: color.scrim,
+    color: color.paper,
+    fontSize: 12,
+    fontWeight: "700",
+  },
   peas: { flexDirection: "row", height: 24, alignItems: "center" },
   pea: {
     width: 24,

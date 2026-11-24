@@ -1,8 +1,20 @@
 import React, { useState } from "react";
-import { Pressable, Text } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { SymbolView } from "expo-symbols";
+import { Steps } from "./steps";
 import { router } from "expo-router";
 import { keyForWrite, useRoom } from "./data";
-import { Button, Card, H, Hint, color, styles, useSubmit } from "./ui";
+import {
+  Button,
+  Card,
+  H,
+  Hint,
+  color,
+  hand,
+  radius,
+  styles,
+  useSubmit,
+} from "./ui";
 import courses from "./courses.json";
 
 export type Course = (typeof courses)[number];
@@ -105,21 +117,60 @@ export function PlanCard() {
   if (data.plans.some((p) => p.status === "pending" || p.status === "accepted"))
     return <PlanStatus />;
   return (
-    <Card>
-      <H>오늘 볼래?</H>
-      <Hint>{course.area}</Hint>
-      <Text style={styles.bold}>1　{course.first}</Text>
-      <Text style={styles.bold}>2　{course.second}</Text>
-      <Button
-        title="이 코스로 보내기"
-        disabled={busy}
-        onPress={() => void run(async () => void (await send(course)))}
-      />
-      <Button
-        secondary
-        title="다른 코스"
-        onPress={() => setCourse(randomCourse())}
-      />
-    </Card>
+    <View style={[styles.card, invite.card]}>
+      <View style={styles.row}>
+        <H>오늘 볼래?</H>
+        <Text style={invite.area}>{course.area}</Text>
+      </View>
+      <Steps>
+        {[course.first, course.second].map((stop) => (
+          <Text key={stop} style={styles.text}>
+            {stop}
+          </Text>
+        ))}
+      </Steps>
+      <View style={[styles.row, { gap: 8 }]}>
+        <View style={{ flex: 1 }}>
+          <Button
+            title="이 코스로 보내기"
+            disabled={busy}
+            onPress={() => void run(async () => void (await send(course)))}
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="다른 코스"
+          onPress={() => setCourse(randomCourse())}
+          style={invite.shuffle}
+        >
+          <SymbolView
+            name={{ ios: "shuffle", android: "shuffle" }}
+            size={18}
+            tintColor={color.ink}
+          />
+        </Pressable>
+      </View>
+    </View>
   );
 }
+
+const invite = StyleSheet.create({
+  // Dashed edge makes it read as a little invitation, not a letter.
+  card: { borderStyle: "dashed", borderColor: color.green },
+  area: {
+    fontFamily: hand,
+    fontSize: 22,
+    color: color.green,
+    transform: [{ rotate: "-3deg" }],
+  },
+  shuffle: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.paper,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});

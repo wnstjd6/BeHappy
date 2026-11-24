@@ -28,7 +28,16 @@ export const color = {
   muted: "#5C6856",
   line: "#DDE3D3",
   paper: "#FFFFFF",
+  // Letter world: cream sheet, pea-green envelope, one coral heart seal.
+  cream: "#FFF8E9",
+  envelope: "#DCE8C8",
+  flap: "#CBDCB1",
+  heart: "#E3836A",
+  // Dark veil for small labels on top of photos.
+  scrim: "rgba(45,56,44,0.72)",
 };
+// Handwriting is only for date stamps and short notes; body text stays system.
+export const hand = "NanumPenScript";
 export const radius = { card: 12, control: 10, photo: 8 };
 export function Title({ children }: { children: React.ReactNode }) {
   return (

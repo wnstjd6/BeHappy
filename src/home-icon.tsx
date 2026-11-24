@@ -91,7 +91,7 @@ export function HomeIconPicker() {
                   <SpaceIcon size={58} />
                   <View style={{ flex: 1, gap: 4 }}>
                     <H>우리 사진 아이콘</H>
-                    <Hint>이 기기의 시작 화면과 오늘 탭에 표시돼요.</Hint>
+                    <Hint>오늘 탭 표지에 표시돼요. 앱 아이콘은 바뀌지 않아요.</Hint>
                   </View>
                 </View>
                 <Button

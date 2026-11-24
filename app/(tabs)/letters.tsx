@@ -18,6 +18,7 @@ import { Compose } from "../../src/moments";
 import { OpenLetter } from "../../src/open-letter";
 import { Envelope } from "../../src/envelope";
 import { Who } from "../../src/day-log";
+import { lockNote } from "../../src/letter-lock";
 import { Image } from "react-native";
 
 const day = (key: string) =>
@@ -48,10 +49,11 @@ export default function Letters() {
           .includes(w),
       ),
   );
-  const waiting = shown.filter((l) => l.opensOn > data.today);
+  const waits = (l: Letter) => l.opensOn > data.today || !!lockNote(l);
+  const waiting = shown.filter(waits);
   // Opened letters, newest first, grouped by month so a long history stays easy to scan.
   const months = new Map<string, Letter[]>();
-  for (const l of shown.filter((l) => l.opensOn <= data.today))
+  for (const l of shown.filter((l) => !waits(l)))
     months.set(l.opensOn.slice(0, 7), [
       ...(months.get(l.opensOn.slice(0, 7)) ?? []),
       l,
@@ -118,7 +120,12 @@ export default function Letters() {
               key={l.id}
               letter={l}
               sealed
-              onPress={l.author === data.me ? () => setSelected(l) : undefined}
+              // A condition letter is opened from its own sheet by the partner.
+              onPress={
+                l.author === data.me || lockNote(l)
+                  ? () => setSelected(l)
+                  : undefined
+              }
             />
           ))}
         </View>
@@ -167,7 +174,7 @@ function Row({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${from}의 편지 ${headline}, ${day(l.opensOn)}${sealed ? "에 열려요" : ""}`}
+      accessibilityLabel={`${from}의 편지 ${headline}, ${sealed ? (lockNote(l) ?? day(l.opensOn) + "에 열려요") : day(l.opensOn)}`}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [box.row, pressed && { opacity: 0.7 }]}
@@ -188,7 +195,9 @@ function Row({
           )}
         </View>
         <Text style={styles.hint}>
-          {sealed ? `${day(l.opensOn)}에 열려요` : `From. ${from}`}
+          {sealed
+            ? (lockNote(l) ?? `${day(l.opensOn)}에 열려요`)
+            : `From. ${from}`}
         </Text>
       </View>
       {sealed ? (

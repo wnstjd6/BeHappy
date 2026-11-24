@@ -479,6 +479,7 @@ export function createService(
       }
       return { ok: true };
     }
+    if (method === "GET" && path === "/me") return { id: me.id };
     if (method === "GET" && path === "/state") {
       ensureQuestion();
       const responses = all(

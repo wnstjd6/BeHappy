@@ -1,4 +1,9 @@
+import { existsSync } from "node:fs";
 import { createApi } from "./bootstrap.js";
+
+// Local secrets such as KAKAO_REST_KEY live in server/.env (git-ignored).
+const env = new URL("../.env", import.meta.url);
+if (existsSync(env)) process.loadEnvFile(env);
 
 const app = await createApi();
 app.enableShutdownHooks();

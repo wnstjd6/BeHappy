@@ -1,5 +1,13 @@
-import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SymbolView } from "expo-symbols";
 import { dateKey, memberName, useRoom } from "./data";
 import { cuisines, mealKeywords, recommendMeals } from "./meals";
@@ -11,6 +19,7 @@ import {
   Hint,
   Sheet,
   color,
+  hand,
   styles,
   useSubmit,
   radius,
@@ -51,6 +60,11 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const [want, setWant] = useState<string[]>([]);
+  // The note only flips after the first pick, when a choice changes it.
+  const picked = useRef(false);
+  useEffect(() => {
+    picked.current = true;
+  });
   const own =
     data?.mealPreferences.find((p) => p.author === data.me)?.avoid ?? "";
   const partner = data?.mealPreferences.find((p) => p.author !== data.me);
@@ -174,8 +188,10 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
       <Card>
         {pick ? (
           <>
-            <Hint>{pick.cuisine} · 오늘의 추천</Hint>
-            <H>{pick.name}</H>
+            <MenuNote key={pick.name} flip={picked.current}>
+              <Text style={mealStyles.stamp}>{pick.cuisine}</Text>
+              <H>{pick.name}</H>
+            </MenuNote>
             {meals.length > 1 ? (
               <Button
                 secondary
@@ -201,7 +217,66 @@ function MealSheet({ day, onClose }: { day: string; onClose: () => void }) {
   );
 }
 
+function MenuNote({
+  flip,
+  children,
+}: {
+  flip: boolean;
+  children: React.ReactNode;
+}) {
+  const v = useRef(new Animated.Value(flip ? 0 : 1)).current;
+  useEffect(() => {
+    if (!flip) return;
+    void AccessibilityInfo.isReduceMotionEnabled().then((still) =>
+      still
+        ? v.setValue(1)
+        : Animated.timing(v, {
+            toValue: 1,
+            duration: 280,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }).start(),
+    );
+  }, []);
+  return (
+    <Animated.View
+      style={[
+        mealStyles.note,
+        {
+          opacity: v,
+          transform: [
+            {
+              translateX: v.interpolate({
+                inputRange: [0, 1],
+                outputRange: [36, 0],
+              }),
+            },
+            {
+              rotate: v.interpolate({
+                inputRange: [0, 1],
+                outputRange: ["5deg", "-1deg"],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
 const mealStyles = StyleSheet.create({
+  note: {
+    backgroundColor: color.cream,
+    borderRadius: radius.photo,
+    borderWidth: 1,
+    borderColor: color.line,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 2,
+  },
+  stamp: { fontFamily: hand, fontSize: 21, color: color.green },
   heading: { flexDirection: "row", alignItems: "center", gap: 10 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {

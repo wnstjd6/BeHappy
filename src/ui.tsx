@@ -33,6 +33,8 @@ export const color = {
   envelope: "#DCE8C8",
   flap: "#CBDCB1",
   heart: "#E3836A",
+  // Dark veil for small labels on top of photos.
+  scrim: "rgba(45,56,44,0.72)",
 };
 // Handwriting is only for date stamps and short notes; body text stays system.
 export const hand = "NanumPenScript";

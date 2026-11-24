@@ -125,7 +125,9 @@ export default function Today() {
               horizontal
               data={today}
               keyExtractor={(photo) => photo.id}
-              showsHorizontalScrollIndicator={today.length > 1}
+              showsHorizontalScrollIndicator={false}
+              snapToInterval={album.width + 12}
+              decelerationRate="fast"
               renderItem={({ item: photo }) => {
                 const author = memberName(data, photo.author);
                 const time = new Date(photo.createdAt).toLocaleTimeString(
@@ -136,20 +138,20 @@ export default function Today() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={
-                      author + " · " + time + " 사진 " + photo.caption
+                      (photo.caption || "사진") + ", " + author + " " + time
                     }
                     style={homeStyles.moment}
                     onPress={() => setDetail(photo)}
                   >
-                    <Pic photo={photo} />
-                    <Text style={styles.bold}>
-                      {author} · {time}
-                    </Text>
+                    <Pic photo={photo} style={{ aspectRatio: 4 / 5 }} />
                     {!!photo.caption && (
-                      <Text numberOfLines={2} style={styles.hint}>
+                      <Text numberOfLines={2} style={styles.bold}>
                         {photo.caption}
                       </Text>
                     )}
+                    <Text style={homeStyles.byline}>
+                      {author}, {time}
+                    </Text>
                   </Pressable>
                 );
               }}
@@ -355,6 +357,8 @@ export default function Today() {
   );
 }
 
+// One photo fills most of the card width so the next one peeks in, like an album.
+const album = { width: 232 };
 const homeStyles = StyleSheet.create({
   addPhoto: {
     flexDirection: "row",
@@ -363,7 +367,8 @@ const homeStyles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 4,
   },
-  moment: { width: 156, marginRight: 12, gap: 6, paddingBottom: 6 },
+  moment: { width: album.width, marginRight: 12, gap: 6, paddingBottom: 6 },
+  byline: { fontFamily: hand, fontSize: 19, color: color.muted },
   cover: { borderRadius: radius.card, padding: 18, gap: 12 },
   stamp: { fontFamily: hand, fontSize: 22, color: color.ink },
   edit: {

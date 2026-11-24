@@ -106,7 +106,7 @@ export function HomeIconPicker() {
                 {photo && (
                   <Button
                     secondary
-                    title="완두콩 그림으로 되돌리기"
+                    title="토끼와 돼지 그림으로 되돌리기"
                     disabled={busy}
                     onPress={() => void run(() => save(null))}
                   />

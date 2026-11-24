@@ -58,7 +58,7 @@ export function searchRecords(data: Space, query: string): Hit[] {
         kind: "맛집",
         day: f.day,
         text: [f.name, f.note].filter(Boolean).join(": "),
-        route: { pathname: "/foods" },
+        route: { pathname: "/foods", params: { id: f.id } },
       });
   for (const q of data.questions) {
     const answers = q.answers.map((a) => a.body);

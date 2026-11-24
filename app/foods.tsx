@@ -1,5 +1,6 @@
-import React, { useState } from "react";
-import { Alert, Pressable, Text, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { Alert, Pressable, ScrollView, Text, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
 import { keyForWrite, memberName, useRoom, type Space } from "../src/data";
 import {
   Button,
@@ -9,6 +10,7 @@ import {
   Screen,
   Stars,
   color,
+  radius,
   styles,
   useSubmit,
 } from "../src/ui";
@@ -21,6 +23,10 @@ export default function Foods() {
 }
 
 function FoodLog({ data }: { data: Space }) {
+  // A search hit opens with ?id= and scrolls to that record once.
+  const { id } = useLocalSearchParams<{ id?: string }>(),
+    scroll = useRef<ScrollView>(null),
+    scrolled = useRef(false);
   const { write } = useRoom(),
     { busy, run } = useSubmit();
   const [name, setName] = useState(""),
@@ -40,7 +46,7 @@ function FoodLog({ data }: { data: Space }) {
     ]);
   }
   return (
-    <Screen>
+    <Screen scrollRef={scroll}>
       <Entry
         accessibilityLabel="가게 이름"
         placeholder="예: 을지로 노가리집"
@@ -92,28 +98,44 @@ function FoodLog({ data }: { data: Space }) {
         }
       />
       {data.foods.map((f) => (
-        <Card key={f.id}>
-          <View style={styles.row}>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.bold}>{f.name}</Text>
-              <Hint>
-                {f.day} {memberName(data, f.author)}
-              </Hint>
+        <View
+          key={f.id}
+          style={
+            f.id === id && {
+              borderRadius: radius.card + 2,
+              borderWidth: 2,
+              borderColor: color.green,
+            }
+          }
+          onLayout={(e) => {
+            if (f.id !== id || scrolled.current) return;
+            scrolled.current = true;
+            scroll.current?.scrollTo({ y: e.nativeEvent.layout.y - 16 });
+          }}
+        >
+          <Card>
+            <View style={styles.row}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.bold}>{f.name}</Text>
+                <Hint>
+                  {f.day} {memberName(data, f.author)}
+                </Hint>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={f.name + " 기록 삭제"}
+                disabled={busy}
+                onPress={() => remove(f.id, f.name)}
+                style={{ minHeight: 44, justifyContent: "center" }}
+              >
+                <Text style={[styles.bold, { color: color.muted }]}>삭제</Text>
+              </Pressable>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={f.name + " 기록 삭제"}
-              disabled={busy}
-              onPress={() => remove(f.id, f.name)}
-              style={{ minHeight: 44, justifyContent: "center" }}
-            >
-              <Text style={[styles.bold, { color: color.muted }]}>삭제</Text>
-            </Pressable>
-          </View>
-          <Stars value={f.stars} size={14} />
-          {!!f.note && <Text style={styles.text}>{f.note}</Text>}
-          {f.photo && <AttachedPhoto id={f.photo} label={f.name + " 사진"} />}
-        </Card>
+            <Stars value={f.stars} size={14} />
+            {!!f.note && <Text style={styles.text}>{f.note}</Text>}
+            {f.photo && <AttachedPhoto id={f.photo} label={f.name + " 사진"} />}
+          </Card>
+        </View>
       ))}
     </Screen>
   );

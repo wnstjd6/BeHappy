@@ -86,10 +86,12 @@ const W = 270,
 
 export function SendAway({
   to,
+  title,
   body,
   onDone,
 }: {
   to: string;
+  title?: string;
   body: string;
   onDone: () => void;
 }) {
@@ -226,7 +228,12 @@ export function SendAway({
           ]}
         >
           <Text style={send.to}>To. {to}</Text>
-          <Text style={send.body} numberOfLines={5}>
+          {!!title && (
+            <Text style={send.title} numberOfLines={1}>
+              {title}
+            </Text>
+          )}
+          <Text style={send.body} numberOfLines={title ? 4 : 5}>
             {body}
           </Text>
         </Animated.View>
@@ -458,7 +465,8 @@ const send = StyleSheet.create({
     gap: 4,
   },
   to: { fontFamily: hand, fontSize: 18, color: color.ink },
-  body: { fontSize: 12, lineHeight: 18, color: color.ink },
+  title: { fontSize: 14, fontWeight: "700", color: color.ink },
+  body: { fontSize: 13, lineHeight: 19, color: color.ink },
   // A die-cut sticker: the heart on a cream edge.
   seal: {
     position: "absolute",

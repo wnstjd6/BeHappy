@@ -318,7 +318,7 @@ export function Compose({
   if (sent)
     return (
       <Sheet title="오늘 끝에, 너에게" onClose={close}>
-        <SendAway to={to} body={body} onDone={close} />
+        <SendAway to={to} title={title} body={body} onDone={close} />
       </Sheet>
     );
   return (

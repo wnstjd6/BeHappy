@@ -42,6 +42,8 @@ export type Photo = {
   caption: string;
   place: string;
   saved: number;
+  // Photos shared together share one post id (a single daily record).
+  post: string;
 };
 export type Letter = {
   id: string;

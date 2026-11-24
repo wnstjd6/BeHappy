@@ -46,12 +46,24 @@ type PendingPhoto = {
   place: string;
 };
 
-export function Upload({ close }: { close: () => void }) {
-  const { write } = useRoom(),
+export function Upload({ close, day }: { close: () => void; day?: string }) {
+  const { data, write } = useRoom(),
     { busy, run } = useSubmit();
   const [photos, setPhotos] = useState<PendingPhoto[]>([]);
   const [selected, setSelected] = useState("");
   const [progress, setProgress] = useState("");
+  // One record: every photo in this sheet shares the post id, line and place.
+  const [post] = useState(keyForWrite),
+    [caption, setCaption] = useState(""),
+    [place, setPlace] = useState("");
+  const on = day ?? data!.today;
+  const label =
+    on === data!.today
+      ? "오늘의 일상"
+      : asDate(on).toLocaleDateString("ko-KR", {
+          month: "long",
+          day: "numeric",
+        }) + "의 일상";
   const current =
     photos.find((photo) => photo.request === selected) ?? photos[0];
   const remaining = batchLimit - photos.length;
@@ -110,22 +122,19 @@ export function Upload({ close }: { close: () => void }) {
         "한 번에 8장까지, 사진 한 장당 8MB까지 담을 수 있어요.",
       );
   }
-  function edit(field: "caption" | "place", text: string) {
-    if (current)
-      setPhotos((old) =>
-        old.map((photo) =>
-          photo.request === current.request
-            ? { ...photo, [field]: text }
-            : photo,
-        ),
-      );
-  }
   async function share() {
     let sent = 0;
     try {
-      for (const { request, image, caption, place } of photos) {
+      for (const { request, image } of photos) {
         setProgress(sent + 1 + " / " + photos.length + "장 올리는 중…");
-        await write("/photos", { request, image, caption, place });
+        await write("/photos", {
+          request,
+          image,
+          caption,
+          place,
+          day: on,
+          post,
+        });
         sent++;
         setPhotos((old) => old.filter((photo) => photo.request !== request));
       }
@@ -143,12 +152,14 @@ export function Upload({ close }: { close: () => void }) {
   }
   return (
     <Sheet
-      title="일상 사진 올리기"
+      title={label}
       onClose={() => {
         if (!busy) close();
       }}
     >
-      <Hint>한 번에 8장까지 골라요. 하루에 여러 번 올릴 수 있어요.</Hint>
+      {!photos.length && (
+        <Hint>한 번에 8장까지 골라 하나의 일상으로 남겨요.</Hint>
+      )}
       <Button
         secondary
         title="앨범에서 고르기"
@@ -233,31 +244,31 @@ export function Upload({ close }: { close: () => void }) {
               <Text style={{ color: color.green }}>이 사진 빼기</Text>
             </Pressable>
           </View>
-          <Entry
-            placeholder="이 사진에 한마디 (선택)"
-            accessibilityLabel="사진 설명"
-            value={current.caption}
-            editable={!busy}
-            onChangeText={(text) => edit("caption", text)}
-            maxLength={200}
-          />
-          <Entry
-            placeholder="어디에서 찍었나요? (선택)"
-            accessibilityLabel="장소"
-            value={current.place}
-            editable={!busy}
-            onChangeText={(text) => edit("place", text)}
-            maxLength={80}
-          />
         </>
       )}
-      <Hint>두 사람의 홈에 공유하고, 올린 날짜의 캘린더에 모아 둬요.</Hint>
+      <Entry
+        multiline
+        placeholder="이날은 어땠어요? (선택)"
+        accessibilityLabel="이날의 한 줄"
+        value={caption}
+        editable={!busy}
+        onChangeText={setCaption}
+        maxLength={200}
+      />
+      <Entry
+        placeholder="어디였나요? (선택)"
+        accessibilityLabel="장소"
+        value={place}
+        editable={!busy}
+        onChangeText={setPlace}
+        maxLength={80}
+      />
       <Button
         title={
           progress ||
           (photos.length
-            ? "사진 " + photos.length + "장 공유하기"
-            : "사진 공유하기")
+            ? "사진 " + photos.length + "장으로 남기기"
+            : "일상 남기기")
         }
         disabled={busy || !photos.length}
         onPress={() => void run(share)}

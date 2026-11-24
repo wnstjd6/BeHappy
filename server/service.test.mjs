@@ -95,7 +95,8 @@ test("meal keywords handle aliases, narrower ingredients, unrecognized input and
   assert.ok(wanted.length > 0);
   assert.ok(
     wanted.every(
-      (m) => ["인도식", "브런치"].includes(m.cuisine) && !m.tags.includes("매운"),
+      (m) =>
+        ["인도식", "브런치"].includes(m.cuisine) && !m.tags.includes("매운"),
     ),
   );
 });
@@ -445,7 +446,7 @@ test("partner activity sends one push to the other member's registered device", 
   r("POST", "/photos", a, { ...shot, request: "p2" });
   assert.deepEqual(
     sent.map((m) => [m.to, m.title, m.data.path]),
-    [[device, "이든님이 사진을 올렸어요", "/"]],
+    [[device, "이든님이 오늘의 일상을 남겼어요", "/"]],
   );
   sent.length = 0;
   r("POST", "/letters", b, { body: "잘 자", request: "l1" });
@@ -1067,4 +1068,45 @@ test("place search returns real places, biased to the chosen area when given", a
       searchPlaces(q, null, key, fake),
       (e) => e.status === status,
     );
+});
+
+test("a daily record groups photos, may be written for a past day, never a future one", (t) => {
+  const sent = [];
+  const service = createService(
+    ":memory:",
+    () => new Date("2026-11-24T03:00:00Z"),
+    (m) => sent.push(m),
+  );
+  t.after(() => service.close());
+  const r = service.handle;
+  const a = r("POST", "/rooms", null, create).token;
+  const invite = r("GET", "/state", a).invite;
+  const b = r("POST", "/join", null, { invite, name: "이든" }).token;
+  r("PUT", "/push-token", b, { token: "ExponentPushToken[bbb]" });
+  const before = sent.length;
+  for (const n of [1, 2, 3])
+    r("POST", "/photos", a, {
+      ...shot,
+      day: "2026-11-20",
+      post: "p1",
+      caption: "성수 산책",
+      request: "r" + n,
+    });
+  r("POST", "/photos", a, { ...shot, request: "today" });
+  const photos = r("GET", "/state", b).photos;
+  const past = photos.filter((p) => p.day === "2026-11-20");
+  assert.equal(past.length, 3);
+  assert.ok(past.every((p) => p.post === "p1" && p.caption === "성수 산책"));
+  const alone = photos.find((p) => p.day !== "2026-11-20");
+  assert.equal(alone.post, alone.id);
+  assert.equal(sent.length - before, 2, "one push per record");
+  assert.throws(
+    () =>
+      r("POST", "/photos", a, {
+        ...shot,
+        day: "2026-11-25",
+        request: "future",
+      }),
+    (e) => e.status === 400,
+  );
 });

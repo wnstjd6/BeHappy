@@ -154,7 +154,10 @@ export function Entry(props: TextInputProps) {
       {...props}
       style={[
         styles.input,
-        props.multiline && { minHeight: 110, textAlignVertical: "top" },
+        // Single line: fixed height, no vertical padding, so iOS centres the text.
+        props.multiline
+          ? { minHeight: 110, textAlignVertical: "top" }
+          : { height: 48, paddingVertical: 0 },
         props.style,
       ]}
     />

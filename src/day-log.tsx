@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { photoSource, useRoom, type Photo } from "./data";
+import { familiar, photoSource, useRoom, type Photo } from "./data";
 import { color, hand, radius, styles } from "./ui";
 
 // A small initial badge: green for me, coral for my partner, everywhere.
@@ -54,7 +54,7 @@ export function DayLog({
             >
               <Who id={m.id} />
               <Text style={styles.bold}>
-                {m.id === data!.me ? "나의 일상" : m.name + "의 일상"}
+                {m.id === data!.me ? "나의 일상" : familiar(m.name) + "의 일상"}
               </Text>
               <Text style={styles.hint}>{mine.length}장</Text>
             </View>
@@ -71,7 +71,7 @@ export function DayLog({
                     <Pressable
                       key={p.id}
                       accessibilityRole="button"
-                      accessibilityLabel={`${m.name}의 사진 ${n + 1} / ${set.length}`}
+                      accessibilityLabel={`${familiar(m.name)}의 사진 ${n + 1} / ${set.length}`}
                       onPress={() => open(p)}
                     >
                       <Image

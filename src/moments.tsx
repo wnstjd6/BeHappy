@@ -14,6 +14,7 @@ import { SymbolView } from "expo-symbols";
 import { FIRST_LINE } from "./envelope";
 import * as Picker from "expo-image-picker";
 import {
+  familiar,
   anniversary,
   asDate,
   keyForWrite,
@@ -406,7 +407,7 @@ export function PhotoDetail({
         .filter((l) => l.photo === latest.id)
         .map((l) => (
           <Card key={l.id}>
-            <Hint>{memberName(data!, l.author)}의 편지</Hint>
+            <Hint>{familiar(memberName(data!, l.author))}의 편지</Hint>
             <P>{l.body ?? l.opensOn + "에 열리는 봉투예요."}</P>
           </Card>
         ))}

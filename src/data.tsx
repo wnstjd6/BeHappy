@@ -410,6 +410,7 @@ export function photoSource(id: string, token: string) {
     headers: { Authorization: "Bearer " + token },
   };
 }
+export { familiar } from "./names";
 export function memberName(s: Space, id: string) {
   return id === s.me
     ? "나"

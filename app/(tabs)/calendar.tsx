@@ -4,6 +4,7 @@ import { ReviewLine } from "../../src/home-records";
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
+  familiar,
   asDate,
   dateKey,
   dayDiff,
@@ -461,7 +462,7 @@ export default function Calendar() {
             <Button
               secondary
               key={l.id}
-              title={memberName(data!, l.author) + "의 편지 읽기"}
+              title={familiar(memberName(data!, l.author)) + "의 편지 읽기"}
               onPress={() => setLetter(l)}
             />
           ))}

@@ -307,45 +307,6 @@ export default function ItineraryScreen() {
           }}
         />
       )}
-      {stops.map((stop, i) => (
-        <Card key={i}>
-          <View style={styles.row}>
-            <H>{i + 1}번째</H>
-            {stops.length > 1 && (
-              <Button
-                secondary
-                title="빼기"
-                onPress={() => setStops(stops.filter((_, n) => n !== i))}
-              />
-            )}
-          </View>
-          <Entry
-            accessibilityLabel={i + 1 + "번째 시간"}
-            placeholder="14:30"
-            keyboardType="numbers-and-punctuation"
-            maxLength={5}
-            value={stop.time}
-            onChangeText={(v) => change(i, "time", v)}
-          />
-          <Entry
-            accessibilityLabel={i + 1 + "번째 장소"}
-            placeholder="어디서 무엇을 할까요?"
-            maxLength={80}
-            value={stop.place}
-            onChangeText={(v) => change(i, "place", v)}
-          />
-          <Entry
-            accessibilityLabel={i + 1 + "번째 메모"}
-            placeholder="메모 (예약, 준비물)"
-            maxLength={120}
-            value={stop.note}
-            onChangeText={(v) => change(i, "note", v)}
-          />
-        </Card>
-      ))}
-      {stops.length < 10 && (
-        <Button secondary title="장소 하나 더" onPress={() => add()} />
-      )}
       {stops.length < 10 && (
         <Card>
           <H>장소 검색</H>
@@ -414,6 +375,45 @@ export default function ItineraryScreen() {
             </View>
           ))}
         </Card>
+      )}
+      {stops.map((stop, i) => (
+        <Card key={i}>
+          <View style={styles.row}>
+            <H>{i + 1}번째</H>
+            {stops.length > 1 && (
+              <Button
+                secondary
+                title="빼기"
+                onPress={() => setStops(stops.filter((_, n) => n !== i))}
+              />
+            )}
+          </View>
+          <Entry
+            accessibilityLabel={i + 1 + "번째 시간"}
+            placeholder="14:30"
+            keyboardType="numbers-and-punctuation"
+            maxLength={5}
+            value={stop.time}
+            onChangeText={(v) => change(i, "time", v)}
+          />
+          <Entry
+            accessibilityLabel={i + 1 + "번째 장소"}
+            placeholder="어디서 무엇을 할까요?"
+            maxLength={80}
+            value={stop.place}
+            onChangeText={(v) => change(i, "place", v)}
+          />
+          <Entry
+            accessibilityLabel={i + 1 + "번째 메모"}
+            placeholder="메모 (예약, 준비물)"
+            maxLength={120}
+            value={stop.note}
+            onChangeText={(v) => change(i, "note", v)}
+          />
+        </Card>
+      ))}
+      {stops.length < 10 && (
+        <Button secondary title="장소 하나 더" onPress={() => add()} />
       )}
       {!!area && ideas.length > 0 && stops.length < 10 && (
         <Card>

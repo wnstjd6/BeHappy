@@ -122,7 +122,7 @@ export function SendAway({
       flap.start();
       Animated.timing(t, {
         toValue: 1,
-        duration: 3600,
+        duration: 4000,
         easing: Easing.linear,
         useNativeDriver: true,
       }).start(({ finished }) => {
@@ -147,10 +147,16 @@ export function SendAway({
       easing,
       extrapolate: "clamp",
     });
-  const lid = at([0, 0.1, 0.38, 0.48], [0, 1, 1, 0]);
-  const slide = at([0.1, 0.38], [0, 1]);
-  const arrive = at([0.5, 0.72], [0, 1], Easing.out(Easing.cubic));
-  const carry = at([0.78, 1], [0, 1], Easing.in(Easing.quad));
+  const lid = at([0, 0.09, 0.34, 0.43], [0, 1, 1, 0]);
+  const slide = at([0.09, 0.34], [0, 1]);
+  // The heart sticker comes down big, presses on, and settles a little crooked.
+  const stick = at(
+    [0.45, 0.53, 0.57, 0.6],
+    [0, 0.92, 1.08, 1],
+    Easing.out(Easing.quad),
+  );
+  const arrive = at([0.6, 0.78], [0, 1], Easing.out(Easing.cubic));
+  const carry = at([0.82, 1], [0, 1], Easing.in(Easing.quad));
   const away = (x: number) =>
     carry.interpolate({ inputRange: [0, 1], outputRange: [0, x] });
   return (
@@ -246,16 +252,36 @@ export function SendAway({
           style={[
             send.seal,
             {
-              opacity: lid.interpolate({
-                inputRange: [0, 0.2, 1],
-                outputRange: [1, 0, 0],
+              opacity: stick.interpolate({
+                inputRange: [0, 0.05, 1.08],
+                outputRange: [0, 1, 1],
               }),
+              transform: [
+                {
+                  translateY: stick.interpolate({
+                    inputRange: [0, 0.92, 1.08],
+                    outputRange: [-46, 0, 0],
+                  }),
+                },
+                {
+                  scale: stick.interpolate({
+                    inputRange: [0, 0.92, 1.08],
+                    outputRange: [1.9, 0.9, 1.06],
+                  }),
+                },
+                {
+                  rotate: stick.interpolate({
+                    inputRange: [0, 1.08],
+                    outputRange: ["-24deg", "-8deg"],
+                  }),
+                },
+              ],
             },
           ]}
         >
           <SymbolView
             name={{ ios: "heart.fill", android: "favorite" }}
-            size={20}
+            size={30}
             tintColor={color.heart}
           />
         </Animated.View>
@@ -441,14 +467,17 @@ const send = StyleSheet.create({
   },
   to: { fontFamily: hand, fontSize: 18, color: color.ink },
   body: { fontSize: 12, lineHeight: 18, color: color.ink },
+  // A die-cut sticker: the heart on a cream edge.
   seal: {
     position: "absolute",
     alignSelf: "center",
-    top: LID - 18,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    top: LID - 24,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: color.cream,
+    borderWidth: 1,
+    borderColor: color.line,
     alignItems: "center",
     justifyContent: "center",
   },

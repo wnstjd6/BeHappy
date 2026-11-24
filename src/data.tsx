@@ -54,6 +54,10 @@ export type Letter = {
   createdAt: string;
   // Shown on the envelope, even while the letter is sealed.
   title: string;
+  // "" opens by date; "place" near a spot; "hard" when the partner chooses.
+  lock: "" | "place" | "hard";
+  place: string;
+  openedAt: string | null;
 };
 export type DateLog = {
   id: string;

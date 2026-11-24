@@ -76,8 +76,8 @@ function MealSheet({ day }: { day: string }) {
 
   return (
     <>
-      <Text style={styles.bold}>오늘 안 당기는 건?</Text>
       <Entry
+        label="오늘 안 당기는 건?"
         accessibilityLabel="오늘 안 당기는 음식"
         placeholder="예를 들면 매운 음식, 돈가스"
         maxLength={120}

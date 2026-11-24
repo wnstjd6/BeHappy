@@ -1175,6 +1175,48 @@ test("meeting halfway gives only the midpoint once both share, and forgets after
   assert.deepEqual(state(a).meet, { mid: null, partnerAsked: false });
 });
 
+test("a letter can wait for a place or a hard day, and only the partner can open it there", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const cafe = { lat: 37.5563, lng: 126.9236 };
+  r("POST", "/letters", a, {
+    body: "여기서 처음 만났지",
+    title: "그 카페",
+    lock: "place",
+    place: "연남 카페",
+    ...cafe,
+    request: "p",
+  });
+  r("POST", "/letters", a, { body: "힘내", lock: "hard", request: "h" });
+  const [hard, place] = state(b).letters;
+  assert.deepEqual(
+    [place.lock, place.place, place.body, hard.lock, hard.body],
+    ["place", "연남 카페", null, "hard", null],
+    "condition shows, body stays sealed",
+  );
+  assert.equal(state(a).letters[1].body, "여기서 처음 만났지");
+  const open = (token, id, at) => r("POST", `/letters/${id}/open`, token, at);
+  assert.throws(
+    () => open(a, place.id, cafe),
+    (e) => e.status === 404,
+  );
+  // About 1km away is too far; ~100m is close enough.
+  assert.throws(
+    () => open(b, place.id, { lat: 37.5653, lng: 126.9236 }),
+    (e) => e.status === 403,
+  );
+  assert.equal(state(b).letters[1].body, null);
+  open(b, place.id, { lat: 37.5572, lng: 126.9236 });
+  open(b, hard.id, {});
+  const [h2, p2] = state(b).letters;
+  assert.deepEqual([p2.body, h2.body], ["여기서 처음 만났지", "힘내"]);
+  assert.ok(p2.openedAt);
+  assert.throws(
+    () =>
+      r("POST", "/letters", a, { body: "x", lock: "place", request: "bad" }),
+    (e) => e.status === 400,
+  );
+});
+
 test("region search returns neighbourhoods with their centre", async () => {
   const fake = async () => ({
     ok: true,

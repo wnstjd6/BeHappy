@@ -237,7 +237,10 @@ export function SendAway({
             {body}
           </Text>
         </Animated.View>
+        {/* Front pocket, cut in a V where the closed lid lies. */}
         <View style={send.pocket} />
+        <View style={send.pocketLeft} />
+        <View style={send.pocketRight} />
         {/* Closed lid: folds down over the pocket, then the heart seal goes on. */}
         <Animated.View
           style={[
@@ -442,14 +445,33 @@ const send = StyleSheet.create({
     borderTopColor: color.flap,
     transformOrigin: "top",
   },
+  pocketLeft: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    borderTopWidth: LID,
+    borderTopColor: "transparent",
+    borderLeftWidth: W / 2,
+    borderLeftColor: color.envelope,
+  },
+  pocketRight: {
+    position: "absolute",
+    top: 0,
+    left: W / 2,
+    borderTopWidth: LID,
+    borderTopColor: "transparent",
+    borderRightWidth: W / 2,
+    borderRightColor: color.envelope,
+  },
   pocket: {
     position: "absolute",
     left: 0,
     right: 0,
     bottom: 0,
-    height: H * 0.66,
+    height: H - LID,
     backgroundColor: color.envelope,
-    borderRadius: radius.card,
+    borderBottomLeftRadius: radius.card,
+    borderBottomRightRadius: radius.card,
   },
   sheet: {
     position: "absolute",

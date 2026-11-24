@@ -207,6 +207,7 @@ export function createService(
   addColumn("photos", "kind", "TEXT NOT NULL DEFAULT 'daily'");
   // Photos shared together form one daily record; older rows stand alone.
   addColumn("photos", "post", "TEXT NOT NULL DEFAULT ''");
+  addColumn("letters", "title", "TEXT NOT NULL DEFAULT ''");
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -598,7 +599,7 @@ export function createService(
           me.room,
         ),
         letters: all(
-          "SELECT id,author,photo,opensOn,createdAt,CASE WHEN author=? OR opensOn<=? THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+          "SELECT id,author,photo,opensOn,createdAt,title,CASE WHEN author=? OR opensOn<=? THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
           me.id,
           today,
           me.room,
@@ -1105,7 +1106,7 @@ export function createService(
       )
         fail(404, "사진을 찾지 못했어요.");
       const saved = run(
-        "INSERT INTO letters VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
         me.id,
@@ -1114,6 +1115,7 @@ export function createService(
         day,
         stamp,
         request,
+        clean(body.title, 40, false),
       );
       if (saved.changes)
         tell(
@@ -1125,6 +1127,39 @@ export function createService(
             : "그날이 오면 열어 볼 수 있어요.",
           "/letters",
         );
+      return { ok: true };
+    }
+    // Only the writer can rewrite or take back a letter.
+    if (parts[1] === "letters" && parts.length === 3 && method === "PUT") {
+      const letter = get(
+        "SELECT opensOn FROM letters WHERE id=? AND room=? AND author=?",
+        parts[2],
+        me.room,
+        me.id,
+      );
+      if (!letter) fail(404, "내가 쓴 편지만 고칠 수 있어요.");
+      const day = body.opensOn ?? letter.opensOn;
+      if (day !== letter.opensOn && (!validDay(day) || day < today))
+        fail(400, "오늘 이후 날짜를 골라 주세요.");
+      run(
+        "UPDATE letters SET body=?,title=?,opensOn=? WHERE id=?",
+        clean(body.body, 6000),
+        clean(body.title, 40, false),
+        day,
+        parts[2],
+      );
+      return { ok: true };
+    }
+    if (parts[1] === "letters" && parts.length === 3 && method === "DELETE") {
+      if (
+        !run(
+          "DELETE FROM letters WHERE id=? AND room=? AND author=?",
+          parts[2],
+          me.room,
+          me.id,
+        ).changes
+      )
+        fail(404, "내가 쓴 편지만 지울 수 있어요.");
       return { ok: true };
     }
     if (method === "POST" && path === "/dates") {

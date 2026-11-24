@@ -31,7 +31,7 @@ import { SpaceIcon } from "../../src/space-icon";
 
 import { RenameSpace } from "../../src/rename-space";
 import { FloatHeart, MissYouButton } from "../../src/miss-you";
-import { Envelope, FIRST_LINE } from "../../src/envelope";
+import { Envelope } from "../../src/envelope";
 import { Who } from "../../src/day-log";
 import { PlanCard } from "../../src/plan";
 import { HomeEditor } from "../../src/home-editor";
@@ -86,7 +86,7 @@ export default function Today() {
       <Card>
         <H>오늘 끝에, 너에게</H>
         <Envelope
-          line={FIRST_LINE}
+          note={"To. " + (other?.name ?? "너")}
           label="밤 편지지 꺼내기"
           onPress={() => setSheet("letter")}
         />

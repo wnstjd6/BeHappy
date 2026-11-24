@@ -14,7 +14,7 @@ import {
 } from "../../src/ui";
 import { Compose } from "../../src/moments";
 import { OpenLetter } from "../../src/open-letter";
-import { Envelope, FIRST_LINE } from "../../src/envelope";
+import { Envelope } from "../../src/envelope";
 
 const day = (key: string) =>
   asDate(key).toLocaleDateString("ko-KR", { month: "long", day: "numeric" });
@@ -28,7 +28,9 @@ export default function Letters() {
     <Screen>
       <Title>우리 편지함</Title>
       <Envelope
-        line={FIRST_LINE}
+        note={
+          "To. " + (data.members.find((m) => m.id !== data.me)?.name ?? "너")
+        }
         label="밤 편지지 꺼내기"
         onPress={() => setMode("night")}
       />
@@ -60,6 +62,7 @@ export default function Letters() {
               <Envelope
                 height={112}
                 stamp={day(l.opensOn) + "에 열어요"}
+                title={l.title}
                 label={`${from}의 봉인된 편지, ${day(l.opensOn)}에 열려요`}
                 onPress={
                   l.author === data.me ? () => setSelected(l) : undefined
@@ -79,6 +82,7 @@ export default function Letters() {
               <Text style={box.from}>From. {from}</Text>
               <Text style={box.from}>{day(l.opensOn)}</Text>
             </View>
+            {!!l.title && <Text style={styles.bold}>{l.title}</Text>}
             <Text numberOfLines={3} style={box.preview}>
               {l.body}
             </Text>

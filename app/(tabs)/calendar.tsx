@@ -366,7 +366,8 @@ export default function Calendar() {
               <Envelope
                 key={l.id}
                 height={116}
-                line={"From. " + memberName(data!, l.author)}
+                note={"From. " + memberName(data!, l.author)}
+                title={l.title}
                 stamp={l.opensOn > data!.today ? "봉인" : undefined}
                 label={memberName(data!, l.author) + "의 편지 열기"}
                 onPress={() => setLetter(l)}

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createService, upcoming } from "./service.mjs";
 import { recommendMeals } from "../src/meals.ts";
 import { searchRecords } from "../src/search.ts";
+import { nearbyCourse, searchPlaces, searchRegions } from "./nearby.mjs";
 const create = {
   name: "한결",
   title: "우리의 밤",
@@ -85,9 +86,18 @@ test("meal keywords handle aliases, narrower ingredients, unrecognized input and
   );
   assert.deepEqual(recommendMeals(["화면, 회의"]).meals, all);
   assert.deepEqual(
-    recommendMeals(["한식, 양식, 분식, 일식, 중식, 동남아, 인도식, 멕시코식"])
-      .meals,
+    recommendMeals([
+      "한식, 양식, 분식, 일식, 중식, 동남아, 인도식, 멕시코식, 중동식, 브런치, 해산물, 패스트푸드",
+    ]).meals,
     [],
+  );
+  const wanted = recommendMeals(["매운 음식"], ["인도식", "브런치"]).meals;
+  assert.ok(wanted.length > 0);
+  assert.ok(
+    wanted.every(
+      (m) =>
+        ["인도식", "브런치"].includes(m.cuisine) && !m.tags.includes("매운"),
+    ),
   );
 });
 test("two device pairing, common title and single-use invite", (t) => {
@@ -436,7 +446,7 @@ test("partner activity sends one push to the other member's registered device", 
   r("POST", "/photos", a, { ...shot, request: "p2" });
   assert.deepEqual(
     sent.map((m) => [m.to, m.title, m.data.path]),
-    [[device, "이든님이 사진을 올렸어요", "/"]],
+    [[device, "이든님이 오늘의 일상을 남겼어요", "/"]],
   );
   sent.length = 0;
   r("POST", "/letters", b, { body: "잘 자", request: "l1" });
@@ -961,4 +971,234 @@ test("either partner can fix or delete a date record, and deleting drops its rev
   );
   r("DELETE", "/dates/" + id, b);
   assert.deepEqual([state(a).dates, state(a).reviews], [[], []]);
+});
+
+test("a nearby course strings real places together and refuses bad input", async () => {
+  const places = {
+    AT4: [{ place_name: "석촌호수", distance: "300", place_url: "u1" }],
+    CT1: [],
+    FD6: [{ place_name: "송리단길 파스타", distance: "500", place_url: "u2" }],
+    CE7: [{ place_name: "호수뷰 카페", distance: "200", place_url: "u3" }],
+  };
+  const calls = [];
+  const fake = async (url, init) => {
+    calls.push(init.headers.Authorization);
+    const code = new URL(url).searchParams.get("category_group_code");
+    return { ok: true, json: async () => ({ documents: places[code] }) };
+  };
+  const course = await nearbyCourse(37.51, 127.1, "k", fake, () => 0);
+  assert.equal(course.first, "석촌호수 구경하기");
+  assert.equal(
+    course.second,
+    "송리단길 파스타에서 밥 먹고 호수뷰 카페에서 커피",
+  );
+  assert.deepEqual(
+    course.places.map((p) => p.kind + " " + p.name + " " + p.distance),
+    ["볼거리 석촌호수 300", "맛집 송리단길 파스타 500", "카페 호수뷰 카페 200"],
+  );
+  assert.ok(calls.every((h) => h === "KakaoAK k"));
+  const cafeOnly = async (url) => ({
+    ok: true,
+    json: async () => ({
+      documents:
+        new URL(url).searchParams.get("category_group_code") === "CE7"
+          ? places.CE7
+          : [],
+    }),
+  });
+  assert.deepEqual(
+    [(await nearbyCourse(37.5, 127, "k", cafeOnly, () => 0)).first],
+    ["호수뷰 카페에서 커피"],
+  );
+  const none = async () => ({
+    ok: true,
+    json: async () => ({ documents: [] }),
+  });
+  for (const [args, status] of [
+    [[NaN, 127, "k", fake], 400],
+    [[37.5, 127, "", fake], 503],
+    [[37.5, 127, "k", none], 404],
+    [[37.5, 127, "k", async () => ({ ok: false })], 502],
+  ])
+    await assert.rejects(nearbyCourse(...args), (e) => e.status === status);
+});
+
+test("place search returns real places, biased to the chosen area when given", async () => {
+  let asked;
+  const fake = async (url) => {
+    asked = new URL(url).searchParams;
+    return {
+      ok: true,
+      json: async () => ({
+        documents: [
+          {
+            place_name: "송리단길 파스타",
+            category_name: "음식점 > 양식 > 이탈리안",
+            category_group_name: "음식점",
+            road_address_name: "서울 송파구 백제고분로 1",
+            address_name: "서울 송파구 송파동 1",
+            place_url: "u",
+          },
+        ],
+      }),
+    };
+  };
+  const [hit] = await searchPlaces(
+    " 잠실 파스타 ",
+    { lat: 37.5, lng: 127.1 },
+    "k",
+    fake,
+  );
+  assert.deepEqual(hit, {
+    name: "송리단길 파스타",
+    kind: "이탈리안",
+    address: "서울 송파구 백제고분로 1",
+    url: "u",
+    lat: NaN,
+    lng: NaN,
+  });
+  assert.equal(asked.get("query"), "잠실 파스타");
+  assert.equal(asked.get("x"), "127.1");
+  await searchPlaces("카페", { lat: NaN, lng: NaN }, "k", fake);
+  assert.equal(asked.get("x"), null);
+  for (const [q, key, status] of [
+    ["", "k", 400],
+    ["a".repeat(51), "k", 400],
+    ["카페", "", 503],
+  ])
+    await assert.rejects(
+      searchPlaces(q, null, key, fake),
+      (e) => e.status === status,
+    );
+});
+
+test("a daily record groups photos, may be written for a past day, never a future one", (t) => {
+  const sent = [];
+  const service = createService(
+    ":memory:",
+    () => new Date("2026-11-24T03:00:00Z"),
+    (m) => sent.push(m),
+  );
+  t.after(() => service.close());
+  const r = service.handle;
+  const a = r("POST", "/rooms", null, create).token;
+  const invite = r("GET", "/state", a).invite;
+  const b = r("POST", "/join", null, { invite, name: "이든" }).token;
+  r("PUT", "/push-token", b, { token: "ExponentPushToken[bbb]" });
+  const before = sent.length;
+  for (const n of [1, 2, 3])
+    r("POST", "/photos", a, {
+      ...shot,
+      day: "2026-11-20",
+      post: "p1",
+      caption: "성수 산책",
+      request: "r" + n,
+    });
+  r("POST", "/photos", a, { ...shot, request: "today" });
+  const photos = r("GET", "/state", b).photos;
+  const past = photos.filter((p) => p.day === "2026-11-20");
+  assert.equal(past.length, 3);
+  assert.ok(past.every((p) => p.post === "p1" && p.caption === "성수 산책"));
+  const alone = photos.find((p) => p.day !== "2026-11-20");
+  assert.equal(alone.post, alone.id);
+  assert.equal(sent.length - before, 2, "one push per record");
+  assert.throws(
+    () =>
+      r("POST", "/photos", a, {
+        ...shot,
+        day: "2026-11-25",
+        request: "future",
+      }),
+    (e) => e.status === 400,
+  );
+});
+
+test("a letter can carry a title, and only its writer can rewrite or delete it", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const opens = "2026-12-25";
+  r("POST", "/letters", a, {
+    body: "메리 크리스마스",
+    opensOn: opens,
+    title: "첫 크리스마스",
+    request: "x",
+  });
+  const sealed = state(b).letters[0];
+  assert.equal(sealed.title, "첫 크리스마스");
+  assert.equal(sealed.body, null, "title shows, body stays sealed");
+  assert.throws(
+    () => r("PUT", "/letters/" + sealed.id, b, { body: "가로채기" }),
+    (e) => e.status === 404,
+  );
+  r("PUT", "/letters/" + sealed.id, a, {
+    body: "다시 쓴 편지",
+    title: "우리 첫 겨울",
+  });
+  const mine = state(a).letters[0];
+  assert.deepEqual(
+    [mine.body, mine.title, mine.opensOn],
+    ["다시 쓴 편지", "우리 첫 겨울", opens],
+  );
+  assert.throws(
+    () =>
+      r("PUT", "/letters/" + sealed.id, a, {
+        body: "x",
+        opensOn: "2020-01-01",
+      }),
+    (e) => e.status === 400,
+  );
+  assert.throws(
+    () => r("DELETE", "/letters/" + sealed.id, b),
+    (e) => e.status === 404,
+  );
+  r("DELETE", "/letters/" + sealed.id, a);
+  assert.deepEqual(state(b).letters, []);
+});
+
+test("region search returns neighbourhoods with their centre", async () => {
+  const fake = async () => ({
+    ok: true,
+    json: async () => ({
+      documents: [
+        { address_name: "서울 마포구 망원동", x: "126.9", y: "37.55" },
+      ],
+    }),
+  });
+  assert.deepEqual(await searchRegions(" 망원동 ", "k", fake), [
+    { name: "망원동", address: "서울 마포구 망원동", lat: 37.55, lng: 126.9 },
+  ]);
+  await assert.rejects(searchRegions("", "k", fake), (e) => e.status === 400);
+  await assert.rejects(
+    searchRegions("망원", "", fake),
+    (e) => e.status === 503,
+  );
+});
+
+test("only the sharer can rewrite or delete a daily record, photos and all", (t) => {
+  const { a, b, r, state } = fixture(t);
+  for (const n of [1, 2])
+    r("POST", "/photos", a, {
+      ...shot,
+      post: "p",
+      caption: "첫 줄",
+      request: "p" + n,
+    });
+  r("POST", "/photos", a, { ...shot, request: "old" });
+  const single = state(a).photos.find((p) => p.post !== "p");
+  assert.throws(
+    () => r("PUT", "/posts/p", b, { caption: "x" }),
+    (e) => e.status === 404,
+  );
+  r("PUT", "/posts/p", a, { caption: "고친 줄", place: "망원" });
+  assert.ok(
+    state(b)
+      .photos.filter((p) => p.post === "p")
+      .every((p) => p.caption === "고친 줄" && p.place === "망원"),
+  );
+  assert.throws(
+    () => r("DELETE", "/posts/p", b),
+    (e) => e.status === 404,
+  );
+  r("DELETE", "/posts/p", a);
+  r("DELETE", "/posts/" + single.id, a);
+  assert.deepEqual(state(b).photos, []);
 });

@@ -5,15 +5,21 @@ import {
   Linking,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
+import { SymbolView } from "expo-symbols";
+import { FIRST_LINE, SendAway } from "./envelope";
 import * as Picker from "expo-image-picker";
 import {
   anniversary,
+  asDate,
   keyForWrite,
   memberName,
   useRoom,
+  type Letter,
   type Photo,
 } from "./data";
 import {
@@ -26,6 +32,7 @@ import {
   Pic,
   Sheet,
   color,
+  hand,
   styles,
   useSubmit,
   radius,
@@ -40,12 +47,24 @@ type PendingPhoto = {
   place: string;
 };
 
-export function Upload({ close }: { close: () => void }) {
-  const { write } = useRoom(),
+export function Upload({ close, day }: { close: () => void; day?: string }) {
+  const { data, write } = useRoom(),
     { busy, run } = useSubmit();
   const [photos, setPhotos] = useState<PendingPhoto[]>([]);
   const [selected, setSelected] = useState("");
   const [progress, setProgress] = useState("");
+  // One record: every photo in this sheet shares the post id, line and place.
+  const [post] = useState(keyForWrite),
+    [caption, setCaption] = useState(""),
+    [place, setPlace] = useState("");
+  const on = day ?? data!.today;
+  const label =
+    on === data!.today
+      ? "오늘의 일상"
+      : asDate(on).toLocaleDateString("ko-KR", {
+          month: "long",
+          day: "numeric",
+        }) + "의 일상";
   const current =
     photos.find((photo) => photo.request === selected) ?? photos[0];
   const remaining = batchLimit - photos.length;
@@ -104,22 +123,19 @@ export function Upload({ close }: { close: () => void }) {
         "한 번에 8장까지, 사진 한 장당 8MB까지 담을 수 있어요.",
       );
   }
-  function edit(field: "caption" | "place", text: string) {
-    if (current)
-      setPhotos((old) =>
-        old.map((photo) =>
-          photo.request === current.request
-            ? { ...photo, [field]: text }
-            : photo,
-        ),
-      );
-  }
   async function share() {
     let sent = 0;
     try {
-      for (const { request, image, caption, place } of photos) {
+      for (const { request, image } of photos) {
         setProgress(sent + 1 + " / " + photos.length + "장 올리는 중…");
-        await write("/photos", { request, image, caption, place });
+        await write("/photos", {
+          request,
+          image,
+          caption,
+          place,
+          day: on,
+          post,
+        });
         sent++;
         setPhotos((old) => old.filter((photo) => photo.request !== request));
       }
@@ -137,12 +153,23 @@ export function Upload({ close }: { close: () => void }) {
   }
   return (
     <Sheet
-      title="일상 사진 올리기"
+      title={label}
       onClose={() => {
         if (!busy) close();
       }}
     >
-      <Hint>한 번에 8장까지 골라요. 하루에 여러 번 올릴 수 있어요.</Hint>
+      <Text style={styles.bold}>
+        {asDate(on).toLocaleDateString("ko-KR", {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+          weekday: "short",
+        })}{" "}
+        캘린더에 저장돼요
+      </Text>
+      {!photos.length && (
+        <Hint>한 번에 8장까지 골라 하나의 일상으로 남겨요.</Hint>
+      )}
       <Button
         secondary
         title="앨범에서 고르기"
@@ -227,31 +254,31 @@ export function Upload({ close }: { close: () => void }) {
               <Text style={{ color: color.green }}>이 사진 빼기</Text>
             </Pressable>
           </View>
-          <Entry
-            placeholder="이 사진에 한마디 (선택)"
-            accessibilityLabel="사진 설명"
-            value={current.caption}
-            editable={!busy}
-            onChangeText={(text) => edit("caption", text)}
-            maxLength={200}
-          />
-          <Entry
-            placeholder="어디에서 찍었나요? (선택)"
-            accessibilityLabel="장소"
-            value={current.place}
-            editable={!busy}
-            onChangeText={(text) => edit("place", text)}
-            maxLength={80}
-          />
         </>
       )}
-      <Hint>두 사람의 홈에 공유하고, 올린 날짜의 캘린더에 모아 둬요.</Hint>
+      <Entry
+        multiline
+        placeholder="이날은 어땠어요? (선택)"
+        accessibilityLabel="이날의 한 줄"
+        value={caption}
+        editable={!busy}
+        onChangeText={setCaption}
+        maxLength={200}
+      />
+      <Entry
+        placeholder="어디였나요? (선택)"
+        accessibilityLabel="장소"
+        value={place}
+        editable={!busy}
+        onChangeText={setPlace}
+        maxLength={80}
+      />
       <Button
         title={
           progress ||
           (photos.length
-            ? "사진 " + photos.length + "장 공유하기"
-            : "사진 공유하기")
+            ? "사진 " + photos.length + "장으로 남기기"
+            : "일상 남기기")
         }
         disabled={busy || !photos.length}
         onPress={() => void run(share)}
@@ -262,22 +289,44 @@ export function Upload({ close }: { close: () => void }) {
 export function Compose({
   photo,
   scheduled = false,
+  editing,
   close,
 }: {
   photo?: Photo;
   scheduled?: boolean;
+  // Rewriting one of my letters instead of writing a new one.
+  editing?: Letter;
   close: () => void;
 }) {
   const { data, write } = useRoom(),
     { busy, run } = useSubmit(),
     [request] = useState(keyForWrite);
-  const [body, setBody] = useState(""),
+  const dated =
+    scheduled ||
+    (!!editing && editing.opensOn > editing.createdAt.slice(0, 10));
+  const [body, setBody] = useState(editing?.body ?? ""),
+    [title, setTitle] = useState(editing?.title ?? ""),
     [day, setDay] = useState(
-      scheduled ? anniversary(data!.since, data!.today).date : data!.today,
+      editing?.opensOn ??
+        (scheduled ? anniversary(data!.since, data!.today).date : data!.today),
+    ),
+    [sent, setSent] = useState(false);
+  const to = data!.members.find((m) => m.id !== data!.me)?.name ?? "너";
+  if (sent)
+    return (
+      <Sheet title="오늘 끝에, 너에게" onClose={close}>
+        <SendAway to={to} body={body} onDone={close} />
+      </Sheet>
     );
   return (
     <Sheet
-      title={scheduled ? "기념일 편지" : "오늘 끝에, 너에게"}
+      title={
+        editing
+          ? "편지 고치기"
+          : scheduled
+            ? "기념일 편지"
+            : "오늘 끝에, 너에게"
+      }
       onClose={() => {
         if (!busy) close();
       }}
@@ -288,9 +337,17 @@ export function Compose({
           <Hint>{photo.caption || "이 사진의 뒷면에 편지를 남겨요."}</Hint>
         </>
       )}
-      {scheduled && (
+      {dated && (
         <>
-          <H>봉투를 열어볼 날</H>
+          <Text style={styles.bold}>봉투에 적을 제목</Text>
+          <Entry
+            value={title}
+            onChangeText={setTitle}
+            accessibilityLabel="편지 제목"
+            placeholder="예: 우리 첫 크리스마스"
+            maxLength={40}
+          />
+          <Text style={styles.bold}>봉투를 열어볼 날</Text>
           <Entry
             value={day}
             onChangeText={setDay}
@@ -300,32 +357,66 @@ export function Compose({
           />
         </>
       )}
-      <Entry
-        multiline
-        style={{ minHeight: 210 }}
-        accessibilityLabel="편지 본문"
-        placeholder="오늘 마음에 남은 장면부터 써 보세요."
-        value={body}
-        onChangeText={setBody}
-        maxLength={6000}
-      />
-      <Hint>
-        {scheduled
-          ? "받는 사람은 지정한 날짜부터 읽을 수 있어요."
-          : "오늘 건넨 편지는 두 사람의 캘린더에도 남아요."}
-      </Hint>
+      <View style={letter.paper}>
+        <View style={styles.row}>
+          <View style={{ gap: 2 }}>
+            {/* A dated letter opens on its own day, so today's date would mislead. */}
+            {!dated && (
+              <Text style={letter.meta}>
+                {asDate(data!.today).toLocaleDateString("ko-KR", {
+                  month: "long",
+                  day: "numeric",
+                })}
+              </Text>
+            )}
+            <Text style={letter.meta}>To. {to}</Text>
+          </View>
+          <View style={letter.seal}>
+            <SymbolView
+              name={{ ios: "heart.fill", android: "favorite" }}
+              size={22}
+              tintColor={color.heart}
+            />
+          </View>
+        </View>
+        <TextInput
+          multiline
+          scrollEnabled={false}
+          autoFocus={!photo && !scheduled && !editing}
+          accessibilityLabel="편지 본문"
+          placeholder={FIRST_LINE}
+          placeholderTextColor={color.muted}
+          value={body}
+          onChangeText={setBody}
+          maxLength={6000}
+          style={letter.body}
+        />
+      </View>
+      {dated && <Hint>받는 사람은 지정한 날짜부터 읽을 수 있어요.</Hint>}
       <Button
-        title={scheduled ? "봉투에 담기" : "편지 보내기"}
+        title={
+          editing ? "고친 편지 저장" : scheduled ? "봉투에 담기" : "편지 보내기"
+        }
         disabled={busy || !body.trim()}
         onPress={() =>
           void run(async () => {
+            if (editing) {
+              await write(
+                "/letters/" + editing.id,
+                { body, title, opensOn: dated ? day : undefined },
+                "PUT",
+              );
+              close();
+              return;
+            }
             await write("/letters", {
               request,
               body,
+              title,
               opensOn: scheduled ? day : undefined,
               photo: photo?.id,
             });
-            close();
+            setSent(true);
           })
         }
       />
@@ -379,3 +470,35 @@ export function PhotoDetail({
     </Sheet>
   );
 }
+
+const letter = StyleSheet.create({
+  paper: {
+    backgroundColor: color.cream,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: color.line,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 24,
+    gap: 14,
+  },
+  meta: { fontFamily: hand, fontSize: 22, color: color.ink },
+  // The same heart seal as on the envelope, so the sheet reads as its contents.
+  seal: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: color.envelope,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  // Long Korean lines need room: 17pt with generous leading.
+  body: {
+    minHeight: 320,
+    fontSize: 17,
+    lineHeight: 30,
+    color: color.ink,
+    textAlignVertical: "top",
+    padding: 0,
+  },
+});

@@ -5,3 +5,7 @@ ios/
 android/
 .data/
 .env.local
+
+# local secrets
+.env
+server/.env

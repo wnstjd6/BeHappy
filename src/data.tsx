@@ -42,6 +42,8 @@ export type Photo = {
   caption: string;
   place: string;
   saved: number;
+  // Photos shared together share one post id (a single daily record).
+  post: string;
 };
 export type Letter = {
   id: string;
@@ -50,6 +52,8 @@ export type Letter = {
   body: string | null;
   opensOn: string;
   createdAt: string;
+  // Shown on the envelope, even while the letter is sealed.
+  title: string;
 };
 export type DateLog = {
   id: string;
@@ -217,7 +221,7 @@ class ApiError extends Error {
     super(message);
   }
 }
-async function request(
+export async function request(
   path: string,
   token?: string,
   method = "GET",

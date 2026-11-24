@@ -21,6 +21,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createService } from "./service.mjs";
+import { nearbyCourse, searchPlaces, searchRegions } from "./nearby.mjs";
 
 // shortcut: ignores Expo push receipts, so dead tokens stay until the app re-registers.
 async function sendPush(messages: object[]) {
@@ -102,6 +103,32 @@ class CoupleController {
   @Get("health")
   health() {
     return "behappy-api";
+  }
+
+  @Get("regions")
+  regions(@Req() req: Request) {
+    this.store.handle(req, "/me");
+    return searchRegions(req.query.query, process.env.KAKAO_REST_KEY);
+  }
+
+  @Get("places")
+  places(@Req() req: Request) {
+    this.store.handle(req, "/me");
+    return searchPlaces(
+      req.query.query,
+      { lat: Number(req.query.lat), lng: Number(req.query.lng) },
+      process.env.KAKAO_REST_KEY,
+    );
+  }
+
+  @Get("nearby")
+  nearby(@Req() req: Request) {
+    this.store.handle(req, "/me");
+    return nearbyCourse(
+      Number(req.query.lat),
+      Number(req.query.lng),
+      process.env.KAKAO_REST_KEY,
+    );
   }
 
   @Post("rooms")
@@ -282,6 +309,26 @@ class CoupleController {
   @HttpCode(200)
   letter(@Req() req: Request) {
     return this.store.handle(req, "/letters");
+  }
+
+  @Put("posts/:id")
+  editPost(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/posts/" + id);
+  }
+
+  @Delete("posts/:id")
+  removePost(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/posts/" + id);
+  }
+
+  @Put("letters/:id")
+  editLetter(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/letters/" + id);
+  }
+
+  @Delete("letters/:id")
+  removeLetter(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/letters/" + id);
   }
 
   @Post("dates")

@@ -205,6 +205,9 @@ export function createService(
   addColumn("foods", "photo", "TEXT");
   // Food and review photos are attachments, not part of the daily feed.
   addColumn("photos", "kind", "TEXT NOT NULL DEFAULT 'daily'");
+  // Photos shared together form one daily record; older rows stand alone.
+  addColumn("photos", "post", "TEXT NOT NULL DEFAULT ''");
+  addColumn("letters", "title", "TEXT NOT NULL DEFAULT ''");
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -479,6 +482,7 @@ export function createService(
       }
       return { ok: true };
     }
+    if (method === "GET" && path === "/me") return { id: me.id };
     if (method === "GET" && path === "/state") {
       ensureQuestion();
       const responses = all(
@@ -583,7 +587,7 @@ export function createService(
           me.room,
         ),
         photos: all(
-          "SELECT id,author,day,createdAt,caption,place,saved FROM photos WHERE room=? AND kind='daily' ORDER BY createdAt DESC,rowid DESC",
+          "SELECT id,author,day,createdAt,caption,place,saved,CASE post WHEN '' THEN id ELSE post END AS post FROM photos WHERE room=? AND kind='daily' ORDER BY createdAt DESC,rowid DESC",
           me.room,
         ),
         dates: all(
@@ -595,7 +599,7 @@ export function createService(
           me.room,
         ),
         letters: all(
-          "SELECT id,author,photo,opensOn,createdAt,CASE WHEN author=? OR opensOn<=? THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+          "SELECT id,author,photo,opensOn,createdAt,title,CASE WHEN author=? OR opensOn<=? THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
           me.id,
           today,
           me.room,
@@ -1035,14 +1039,22 @@ export function createService(
       const kind = body.kind ?? "daily";
       if (!["daily", "food", "review"].includes(kind))
         fail(400, "사진 종류를 확인해 주세요.");
+      // A daily record may be written for any past day, never a future one.
+      const day = body.day ?? today;
+      if (!validDay(day) || day > today)
+        fail(400, "오늘이나 지난 날짜를 골라 주세요.");
+      const post = clean(body.post, 100, false);
+      const first =
+        !post ||
+        !get("SELECT 1 FROM photos WHERE author=? AND post=?", me.id, post);
       const { bytes, mime } = imageData(body.image),
         id = randomUUID();
       run(
-        "INSERT INTO photos(id,room,author,day,createdAt,caption,place,bytes,mime,request,kind) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO photos(id,room,author,day,createdAt,caption,place,bytes,mime,request,kind,post) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         id,
         me.room,
         me.id,
-        today,
+        day,
         stamp,
         clean(body.caption, 200, false),
         clean(body.place, 80, false),
@@ -1050,14 +1062,44 @@ export function createService(
         mime,
         request,
         kind,
+        post,
       );
-      if (kind === "daily")
+      if (kind === "daily" && first)
         tell(
-          `${me.name}님이 사진을 올렸어요`,
-          clean(body.caption, 200, false) || "오늘의 사진을 확인해 보세요.",
-          "/",
+          day === today
+            ? `${me.name}님이 오늘의 일상을 남겼어요`
+            : `${me.name}님이 ${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일의 일상을 남겼어요`,
+          clean(body.caption, 200, false) || "캘린더에서 확인해 보세요.",
+          day === today ? "/" : "/calendar?day=" + day,
         );
       return { id };
+    }
+    // A daily record is every photo I shared together; old single photos use their own id.
+    if (parts[1] === "posts" && parts.length === 3) {
+      const mine =
+        "room=? AND author=? AND kind='daily' AND (post=? OR (post='' AND id=?))";
+      const args = [me.room, me.id, parts[2], parts[2]];
+      if (method === "PUT") {
+        const changed = run(
+          `UPDATE photos SET caption=?,place=? WHERE ${mine}`,
+          clean(body.caption, 200, false),
+          clean(body.place, 80, false),
+          ...args,
+        ).changes;
+        if (!changed) fail(404, "내가 남긴 기록만 고칠 수 있어요.");
+        return { ok: true };
+      }
+      if (method === "DELETE") {
+        transaction(() => {
+          run(
+            `UPDATE letters SET photo=NULL WHERE photo IN (SELECT id FROM photos WHERE ${mine})`,
+            ...args,
+          );
+          if (!run(`DELETE FROM photos WHERE ${mine}`, ...args).changes)
+            fail(404, "내가 남긴 기록만 지울 수 있어요.");
+        });
+        return { ok: true };
+      }
     }
     if (
       method === "PUT" &&
@@ -1091,7 +1133,7 @@ export function createService(
       )
         fail(404, "사진을 찾지 못했어요.");
       const saved = run(
-        "INSERT INTO letters VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
         me.id,
@@ -1100,6 +1142,7 @@ export function createService(
         day,
         stamp,
         request,
+        clean(body.title, 40, false),
       );
       if (saved.changes)
         tell(
@@ -1111,6 +1154,39 @@ export function createService(
             : "그날이 오면 열어 볼 수 있어요.",
           "/letters",
         );
+      return { ok: true };
+    }
+    // Only the writer can rewrite or take back a letter.
+    if (parts[1] === "letters" && parts.length === 3 && method === "PUT") {
+      const letter = get(
+        "SELECT opensOn FROM letters WHERE id=? AND room=? AND author=?",
+        parts[2],
+        me.room,
+        me.id,
+      );
+      if (!letter) fail(404, "내가 쓴 편지만 고칠 수 있어요.");
+      const day = body.opensOn ?? letter.opensOn;
+      if (day !== letter.opensOn && (!validDay(day) || day < today))
+        fail(400, "오늘 이후 날짜를 골라 주세요.");
+      run(
+        "UPDATE letters SET body=?,title=?,opensOn=? WHERE id=?",
+        clean(body.body, 6000),
+        clean(body.title, 40, false),
+        day,
+        parts[2],
+      );
+      return { ok: true };
+    }
+    if (parts[1] === "letters" && parts.length === 3 && method === "DELETE") {
+      if (
+        !run(
+          "DELETE FROM letters WHERE id=? AND room=? AND author=?",
+          parts[2],
+          me.room,
+          me.id,
+        ).changes
+      )
+        fail(404, "내가 쓴 편지만 지울 수 있어요.");
       return { ok: true };
     }
     if (method === "POST" && path === "/dates") {

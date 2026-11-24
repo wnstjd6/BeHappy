@@ -1,11 +1,16 @@
 import { useEffect } from "react";
 import { Stack, router } from "expo-router";
+import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import { Provider, useRoom } from "../src/data";
 import { SpaceIconProvider } from "../src/space-icon";
 
 function Navigation() {
   const { data } = useRoom();
+  // Falls back to the system font until loaded; nothing blocks on it.
+  useFonts({
+    NanumPenScript: require("../assets/fonts/NanumPenScript-Regular.ttf"),
+  });
   const opened = Notifications.useLastNotificationResponse();
   const connected = Boolean(data);
   useEffect(() => {
@@ -21,6 +26,14 @@ function Navigation() {
           options={{
             headerShown: true,
             title: "맛집 기록장",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
+          name="questions"
+          options={{
+            headerShown: true,
+            title: "우리의 질문",
             headerBackButtonDisplayMode: "minimal",
           }}
         />

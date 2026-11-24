@@ -1,9 +1,18 @@
 import React, { useState } from "react";
-import { Alert, Pressable, ScrollView, Text, View } from "react-native";
+import {
+  Alert,
+  Linking,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import {
   keyForWrite,
   memberName,
+  request as api,
   useRoom,
   type Itinerary,
   type Stop,
@@ -21,6 +30,18 @@ import {
   useSubmit,
 } from "../src/ui";
 import courses from "../src/courses.json";
+import areaCenters from "../src/areas.json";
+
+const centers: Record<string, number[]> = areaCenters;
+type Found = {
+  name: string;
+  kind: string;
+  address: string;
+  url: string;
+  lat: number;
+  lng: number;
+};
+type Region = { name: string; address: string; lat: number; lng: number };
 
 const areas = [...new Set(courses.map((c) => c.area))];
 const blank: Stop = { time: "", place: "", note: "" };
@@ -61,13 +82,19 @@ function Chip({
 }
 
 export default function ItineraryScreen() {
-  const { data, write } = useRoom();
+  const { data, write, token } = useRoom();
+  const [query, setQuery] = useState(""),
+    [hits, setHits] = useState<Found[] | null>(null);
   const { id } = useLocalSearchParams<{ id?: string }>();
   const found = data?.itineraries.find((i) => i.id === id) ?? null;
   const [base, setBase] = useState<Itinerary | null>(found);
   const [title, setTitle] = useState(found?.title ?? "");
   const [day, setDay] = useState(found?.day ?? data?.today ?? "");
   const [area, setArea] = useState(found?.area ?? "");
+  // Centre of an area found by search; the built-in areas have their own.
+  const [picked, setPicked] = useState<number[] | null>(null),
+    [regionQuery, setRegionQuery] = useState(""),
+    [regions, setRegions] = useState<Region[] | null>(null);
   const [stops, setStops] = useState<Stop[]>(
     found?.stops ?? [{ ...blank, time: "13:00" }],
   );
@@ -89,12 +116,47 @@ export default function ItineraryScreen() {
     setArea(i.area);
     setStops(i.stops);
   }
-  function add(place = "") {
+  function add(place = "", note = "") {
     const last = stops[stops.length - 1];
     const empty = stops.findIndex((s) => !s.place.trim());
     if (place && empty >= 0)
-      return setStops(stops.map((s, i) => (i === empty ? { ...s, place } : s)));
-    setStops([...stops, { ...blank, place, time: later(last?.time ?? "") }]);
+      return setStops(
+        stops.map((s, i) =>
+          i === empty ? { ...s, place, note: s.note || note } : s,
+        ),
+      );
+    setStops([
+      ...stops,
+      { ...blank, place, note, time: later(last?.time ?? "") },
+    ]);
+  }
+  async function findRegion() {
+    const q = new URLSearchParams({ query: regionQuery });
+    let found = (await api("/regions?" + q, token)) as Region[];
+    // Nicknames like "홍대" are not addresses; fall back to the best place match.
+    if (!found.length) {
+      const [hit] = (await api("/places?" + q, token)) as Found[];
+      if (hit)
+        found = [
+          {
+            name: regionQuery.trim(),
+            address: hit.address,
+            lat: hit.lat,
+            lng: hit.lng,
+          },
+        ];
+    }
+    setRegions(found);
+  }
+  async function search() {
+    // Nearest first around the chosen area; anywhere when no area is picked.
+    const [lat, lng] = picked ?? centers[area] ?? [];
+    const params = new URLSearchParams({ query });
+    if (lat !== undefined) {
+      params.set("lat", String(lat));
+      params.set("lng", String(lng));
+    }
+    setHits((await api("/places?" + params, token)) as Found[]);
   }
   const change = (i: number, key: keyof Stop, value: string) =>
     setStops(stops.map((s, n) => (n === i ? { ...s, [key]: value } : s)));
@@ -187,10 +249,64 @@ export default function ItineraryScreen() {
             key={a}
             label={a}
             on={area === a}
-            onPress={() => setArea(area === a ? "" : a)}
+            onPress={() => {
+              setArea(area === a ? "" : a);
+              setPicked(null);
+            }}
           />
         ))}
       </ScrollView>
+      <View style={[styles.row, { gap: 8 }]}>
+        <View style={{ flex: 1 }}>
+          <Entry
+            accessibilityLabel="지역 검색어"
+            placeholder="다른 동네 찾기 (예: 망원동, 해운대)"
+            maxLength={30}
+            returnKeyType="search"
+            value={regionQuery}
+            onChangeText={setRegionQuery}
+            onSubmitEditing={() => regionQuery.trim() && void run(findRegion)}
+          />
+        </View>
+        <Button
+          secondary
+          title="찾기"
+          disabled={busy || !regionQuery.trim()}
+          onPress={() => void run(findRegion)}
+        />
+      </View>
+      {regions && !regions.length && (
+        <Hint>
+          그런 동네를 찾지 못했어요. 동 이름이나 역 이름으로 찾아보세요.
+        </Hint>
+      )}
+      {regions?.map((r) => (
+        <Pressable
+          key={r.address}
+          accessibilityRole="button"
+          accessibilityLabel={r.address + " 고르기"}
+          onPress={() => {
+            setArea(r.name);
+            setPicked([r.lat, r.lng]);
+            setRegions(null);
+            setRegionQuery("");
+          }}
+          style={{ minHeight: 44, justifyContent: "center" }}
+        >
+          <Text style={styles.bold}>{r.name}</Text>
+          <Text style={styles.hint}>{r.address}</Text>
+        </Pressable>
+      ))}
+      {!!area && !areas.includes(area) && (
+        <Chip
+          label={area}
+          on
+          onPress={() => {
+            setArea("");
+            setPicked(null);
+          }}
+        />
+      )}
       {stops.map((stop, i) => (
         <Card key={i}>
           <View style={styles.row}>
@@ -229,6 +345,75 @@ export default function ItineraryScreen() {
       ))}
       {stops.length < 10 && (
         <Button secondary title="장소 하나 더" onPress={() => add()} />
+      )}
+      {stops.length < 10 && (
+        <Card>
+          <H>장소 검색</H>
+          <View style={[styles.row, { gap: 8 }]}>
+            <View style={{ flex: 1 }}>
+              <Entry
+                accessibilityLabel="장소 검색어"
+                placeholder={(area || "잠실") + " 파스타, 방탈출, 전시"}
+                maxLength={50}
+                returnKeyType="search"
+                value={query}
+                onChangeText={setQuery}
+                onSubmitEditing={() => query.trim() && void run(search)}
+              />
+            </View>
+            <Button
+              secondary
+              title="검색"
+              disabled={busy || !query.trim()}
+              onPress={() => void run(search)}
+            />
+          </View>
+          {hits && !hits.length && (
+            <Hint>찾는 곳이 없어요. 가게 이름이나 동네를 넣어 보세요.</Hint>
+          )}
+          {hits?.map((f) => (
+            <View key={f.url} style={[styles.row, { gap: 4 }]}>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={f.name + " 자세히 보기, 카카오맵"}
+                onPress={() =>
+                  void Linking.openURL(f.url.replace(/^http:/, "https:"))
+                }
+                style={{
+                  flex: 1,
+                  minHeight: 52,
+                  justifyContent: "center",
+                  gap: 2,
+                }}
+              >
+                <Text style={styles.bold}>{f.name}</Text>
+                <Text style={styles.hint} numberOfLines={1}>
+                  {f.kind}, {f.address}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={f.name + " 코스에 넣기"}
+                onPress={() => {
+                  add(f.name, f.address);
+                  setHits(hits.filter((x) => x.url !== f.url));
+                }}
+                style={{
+                  width: 44,
+                  height: 44,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <SymbolView
+                  name={{ ios: "plus.circle", android: "add_circle" }}
+                  size={24}
+                  tintColor={color.green}
+                />
+              </Pressable>
+            </View>
+          ))}
+        </Card>
       )}
       {!!area && ideas.length > 0 && stops.length < 10 && (
         <Card>

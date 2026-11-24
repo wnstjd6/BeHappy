@@ -5,87 +5,75 @@ import {
   Easing,
   Pressable,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { useRoom } from "./data";
-import { color, radius, useSubmit } from "./ui";
+import { color, useSubmit } from "./ui";
 
-const drift = [-26, -10, 4, 18, -18, 10];
+const calm = () => AccessibilityInfo.isReduceMotionEnabled();
 
-function Burst({ onDone }: { onDone: () => void }) {
-  const values = useRef(drift.map(() => new Animated.Value(0))).current;
+// One small heart that rises once over the envelope after a nudge is sent.
+export function FloatHeart({ onDone }: { onDone: () => void }) {
+  const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.stagger(
-      60,
-      values.map((v) =>
-        Animated.timing(v, {
-          toValue: 1,
-          duration: 900,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ),
-    ).start(onDone);
+    Animated.timing(v, {
+      toValue: 1,
+      duration: 1100,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start(onDone);
   }, []);
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {values.map((v, i) => (
-        <Animated.View
-          key={i}
-          style={[
-            hearts.heart,
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        heart.float,
+        {
+          opacity: v.interpolate({
+            inputRange: [0, 0.15, 0.75, 1],
+            outputRange: [0, 1, 1, 0],
+          }),
+          transform: [
             {
-              opacity: v.interpolate({
-                inputRange: [0, 0.7, 1],
-                outputRange: [1, 1, 0],
+              translateY: v.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, -46],
               }),
-              transform: [
-                { translateX: drift[i] },
-                {
-                  translateY: v.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0, -70 - i * 8],
-                  }),
-                },
-                {
-                  scale: v.interpolate({
-                    inputRange: [0, 0.3, 1],
-                    outputRange: [0.4, 1.15, 0.8],
-                  }),
-                },
-              ],
             },
-          ]}
-        >
-          <SymbolView
-            name={{ ios: "heart.fill", android: "favorite" }}
-            size={i % 2 ? 14 : 18}
-            tintColor={color.green}
-          />
-        </Animated.View>
-      ))}
-    </View>
+            {
+              scale: v.interpolate({
+                inputRange: [0, 0.3, 1],
+                outputRange: [0.5, 1.15, 0.9],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      <SymbolView
+        name={{ ios: "heart.fill", android: "favorite" }}
+        size={22}
+        tintColor={color.heart}
+      />
+    </Animated.View>
   );
 }
 
-export function MissYouButton() {
+export function MissYouButton({ onSent }: { onSent?: () => void }) {
   const { write } = useRoom();
   const { busy, run } = useSubmit();
-  const [bursts, setBursts] = useState<number[]>([]);
   const [sent, setSent] = useState(false);
   const pop = useRef(new Animated.Value(1)).current;
-  const next = useRef(0);
   useEffect(() => {
     if (!sent) return;
     const id = setTimeout(() => setSent(false), 1800);
     return () => clearTimeout(id);
   }, [sent]);
   async function press() {
-    if (!(await AccessibilityInfo.isReduceMotionEnabled())) {
-      setBursts((all) => [...all, next.current++]);
-      pop.setValue(0.88);
+    const still = await calm();
+    if (!still) {
+      pop.setValue(0.86);
       Animated.spring(pop, {
         toValue: 1,
         friction: 3,
@@ -95,49 +83,36 @@ export function MissYouButton() {
     await run(async () => {
       await write("/nudge", {});
       setSent(true);
+      if (!still) onSent?.();
     });
   }
   return (
-    <View>
-      {bursts.map((id) => (
-        <Burst
-          key={id}
-          onDone={() => setBursts((all) => all.filter((b) => b !== id))}
+    <Animated.View style={{ transform: [{ scale: pop }] }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={sent ? "보고 싶어 보냈어요" : "보고 싶어 보내기"}
+        disabled={busy}
+        onPress={() => void press()}
+        style={heart.button}
+      >
+        <SymbolView
+          name={{ ios: sent ? "heart.fill" : "heart", android: "favorite" }}
+          size={26}
+          tintColor={color.heart}
         />
-      ))}
-      <Animated.View style={{ transform: [{ scale: pop }] }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="보고 싶어 보내기"
-          disabled={busy}
-          onPress={() => void press()}
-          style={hearts.button}
-        >
-          <SymbolView
-            name={{
-              ios: sent ? "heart.fill" : "heart",
-              android: "favorite",
-            }}
-            size={16}
-            tintColor={sent ? color.green : color.ink}
-          />
-          <Text style={hearts.label}>{sent ? "보냈어요" : "보고 싶어"}</Text>
-        </Pressable>
-      </Animated.View>
-    </View>
+      </Pressable>
+    </Animated.View>
   );
 }
 
-const hearts = StyleSheet.create({
-  heart: { position: "absolute", top: 8, left: "50%", marginLeft: -9 },
+const heart = StyleSheet.create({
+  float: { position: "absolute", top: 6, alignSelf: "center" },
   button: {
-    flexDirection: "row",
-    gap: 6,
-    minHeight: 44,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: "center",
-    paddingHorizontal: 12,
-    borderRadius: radius.control,
+    justifyContent: "center",
     backgroundColor: color.paper,
   },
-  label: { fontWeight: "600", color: color.ink },
 });

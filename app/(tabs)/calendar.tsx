@@ -18,7 +18,6 @@ import {
   Button,
   Card,
   Entry,
-  Gallery,
   H,
   Hint,
   Screen,
@@ -36,6 +35,7 @@ import { AttachPhoto } from "../../src/attach-photo";
 import { AddMark } from "../../src/add-mark";
 import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
+import { Bubbles, DayLog } from "../../src/day-log";
 
 import { QuestionCard } from "../../src/question";
 function Review({ item, close }: { item: DateLog; close: () => void }) {
@@ -141,10 +141,16 @@ export default function Calendar() {
         : month + "-" + String(i - offset + 1).padStart(2, "0"),
   );
   const entries = data!.dates.filter((x) => x.day === selected),
-    letters = data!.letters.filter((x) => x.opensOn === selected),
-    question = data!.questions.find((x) => x.day === selected);
+    question = data!.questions.find((x) => x.day === selected),
+    // Only what was actually left that day shows on its page.
+    answered = question && question.count > 0 ? question : undefined,
+    dayPhotos = photos.get(selected) || [],
+    empty =
+      !dayPhotos.length &&
+      !answered &&
+      !entries.length &&
+      !data!.itineraries.some((i) => i.day === selected);
   const marked = new Set([
-    ...data!.letters.map((l) => l.opensOn),
     ...data!.dates.map((d) => d.day),
     ...data!.itineraries.map((i) => i.day),
     ...data!.questions.filter((q) => q.count > 0).map((q) => q.day),
@@ -187,7 +193,7 @@ export default function Calendar() {
       </View>
       <Entry
         accessibilityLabel="기록 검색"
-        placeholder="편지, 장소, 질문, 우리 말로 찾기"
+        placeholder="사진, 장소, 질문, 우리 말로 찾기"
         clearButtonMode="while-editing"
         returnKeyType="search"
         value={query}
@@ -265,9 +271,6 @@ export default function Calendar() {
             {days.map((d, i) => {
               if (!d) return <View key={i} style={cal.cell} />;
               const dayPhotos = photos.get(d) || [],
-                covers = data!.members
-                  .map((m) => dayPhotos.find((photo) => photo.author === m.id))
-                  .filter((photo): photo is Photo => !!photo),
                 chosen = selected === d,
                 today = d === data!.today;
               return (
@@ -285,38 +288,37 @@ export default function Calendar() {
                   onPress={() => setSelected(d)}
                   style={cal.cell}
                 >
-                  <View
-                    style={[
-                      cal.number,
-                      today && cal.today,
-                      chosen && cal.chosen,
-                    ]}
-                  >
-                    <Text
-                      style={[cal.numberText, chosen && { color: color.paper }]}
+                  <View style={[cal.box, chosen && cal.boxChosen]}>
+                    {dayPhotos.length > 0 && (
+                      // A day with photos fills its cell with the cover, plus how many more.
+                      <Image
+                        source={photoSource(dayPhotos[0].id, token)}
+                        style={StyleSheet.absoluteFill}
+                      />
+                    )}
+                    <View
+                      style={[
+                        cal.label,
+                        dayPhotos.length > 0 && cal.labelOnPhoto,
+                      ]}
                     >
-                      {Number(d.slice(-2))}
-                    </Text>
+                      <Text style={cal.numberText}>{Number(d.slice(-2))}</Text>
+                      {today && <View style={cal.todayDot} />}
+                    </View>
+                    {dayPhotos.length > 1 && (
+                      <Text style={cal.more}>+{dayPhotos.length - 1}</Text>
+                    )}
+                    {!dayPhotos.length && marked.has(d) && (
+                      <View style={cal.dot} />
+                    )}
                     {events.has(d) && (
                       <View style={cal.heart}>
                         <SymbolView
                           name={{ ios: "heart.fill", android: "favorite" }}
                           size={10}
-                          tintColor={color.green}
+                          tintColor={color.heart}
                         />
                       </View>
-                    )}
-                  </View>
-                  <View style={cal.peas}>
-                    {covers.map((photo, n) => (
-                      <Image
-                        key={photo.id}
-                        source={photoSource(photo.id, token)}
-                        style={[cal.pea, n > 0 && { marginLeft: -7 }]}
-                      />
-                    ))}
-                    {!covers.length && marked.has(d) && (
-                      <View style={cal.dot} />
                     )}
                   </View>
                 </Pressable>
@@ -353,29 +355,36 @@ export default function Calendar() {
                 />
               )}
             </View>
-            {(photos.get(selected) || []).length ? (
-              <Gallery photos={photos.get(selected)!} open={setPic} />
-            ) : (
-              <Hint>이날 올린 사진이 아직 없어요.</Hint>
+            {dayPhotos.length > 0 && (
+              <DayLog photos={dayPhotos} open={setPic} />
             )}
-            <View style={[styles.row, { gap: 8 }]}>
-              {selected === data!.today && (
-                <View style={{ flex: 1 }}>
-                  <Button
-                    secondary
-                    title="사진 남기기"
-                    onPress={() => setUpload(true)}
-                  />
-                </View>
-              )}
-              <View style={{ flex: 1 }}>
+            {answered && <Bubbles question={answered} />}
+            {selected <= data!.today &&
+              (empty ? (
+                <>
+                  <Text style={styles.text}>이날의 첫 장면을 남겨 볼까요?</Text>
+                  <Button title="사진 추가" onPress={() => setUpload(true)} />
+                </>
+              ) : (
                 <Button
                   secondary
-                  title="기념일 추가"
-                  onPress={() => setMarking(true)}
+                  title="사진 더 남기기"
+                  onPress={() => setUpload(true)}
                 />
-              </View>
-            </View>
+              ))}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setMarking(true)}
+              style={{
+                minHeight: 44,
+                justifyContent: "center",
+                alignSelf: "flex-start",
+              }}
+            >
+              <Text style={[styles.bold, { color: color.green }]}>
+                + 이날을 기념일로
+              </Text>
+            </Pressable>
           </Card>
           {data!.itineraries
             .filter((i) => i.day === selected)
@@ -432,22 +441,13 @@ export default function Calendar() {
               />
             </Card>
           ))}
-          {letters.map((l) => (
-            <Button
-              secondary
-              key={l.id}
-              title={memberName(data!, l.author) + "의 편지 읽기"}
-              onPress={() => setLetter(l)}
-            />
-          ))}
-          {question && <QuestionCard key={question.day} question={question} />}
           {pic && <PhotoDetail photo={pic} close={() => setPic(null)} />}
           {letter && (
             <OpenLetter letter={letter} close={() => setLetter(null)} />
           )}
           {log && <Review item={log} close={() => setLog(null)} />}
           {fixing && <EditDate item={fixing} close={() => setFixing(null)} />}
-          {upload && <Upload close={() => setUpload(false)} />}
+          {upload && <Upload day={selected} close={() => setUpload(false)} />}
           {marking && (
             <AddMark day={selected} close={() => setMarking(false)} />
           )}
@@ -489,20 +489,50 @@ const cal = StyleSheet.create({
     fontSize: 14,
     paddingBottom: 6,
   },
-  cell: { width: "14.2857%", height: 70, alignItems: "center", gap: 4 },
-  number: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+  cell: { width: "14.2857%", height: 70, padding: 2 },
+  // Selected day: the whole cell gets a dark green frame; today: a small green dot.
+  box: {
+    flex: 1,
+    width: "100%",
+    borderRadius: radius.photo,
+    overflow: "hidden",
     alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1.5,
+    paddingTop: 6,
+    gap: 4,
+    borderWidth: 2.5,
     borderColor: "transparent",
   },
-  today: { borderColor: color.green },
-  chosen: { backgroundColor: color.green, borderColor: color.green },
-  numberText: { fontSize: 16, color: color.ink, fontWeight: "600" },
-  heart: { position: "absolute", top: -3, right: -5 },
+  boxChosen: { borderColor: color.green },
+  label: { flexDirection: "row", alignItems: "center", gap: 3 },
+  labelOnPhoto: {
+    position: "absolute",
+    top: 3,
+    left: 3,
+    paddingHorizontal: 6,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: color.paper,
+  },
+  numberText: { fontSize: 15, color: color.ink, fontWeight: "700" },
+  todayDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: color.green,
+  },
+  heart: { position: "absolute", top: 2, right: 3 },
+  more: {
+    position: "absolute",
+    right: 3,
+    bottom: 3,
+    paddingHorizontal: 5,
+    borderRadius: 8,
+    overflow: "hidden",
+    backgroundColor: color.scrim,
+    color: color.paper,
+    fontSize: 12,
+    fontWeight: "700",
+  },
   peas: { flexDirection: "row", height: 24, alignItems: "center" },
   pea: {
     width: 24,

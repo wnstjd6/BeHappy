@@ -1,8 +1,17 @@
 import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Alert,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { keyForWrite, useRoom } from "../../src/data";
+import { keyForWrite, request as api, useRoom } from "../../src/data";
+import { locate, nearestArea, type Spot } from "../../src/nearby";
 import { Conversation } from "../../src/conversation";
 import { MealPicker } from "../../src/meal-picker";
 import {
@@ -25,8 +34,19 @@ import { datePins } from "../../src/date-pins";
 import MapView, { Marker } from "react-native-maps";
 
 const areas = [...new Set(courses.map((c) => c.area))];
+const NEAR = "내 주변";
+type Nearby = {
+  first: string;
+  second: string;
+  places: { name: string; kind: string; distance: number; url: string }[];
+};
+// About 70m a minute on foot, rounded up so 30m still reads "1분".
+const walk = (m: number) =>
+  m < 1000
+    ? `걸어서 ${Math.max(1, Math.ceil(m / 70))}분`
+    : `${(m / 1000).toFixed(1)}km`;
 export default function Dates() {
-  const { data, write } = useRoom(),
+  const { data, write, token } = useRoom(),
     { busy, run } = useSubmit(),
     send = useSendPlan();
   const [cursor, setCursor] = useState(() =>
@@ -36,13 +56,39 @@ export default function Dates() {
     [edit, setEdit] = useState(false),
     [first, setFirst] = useState(""),
     [second, setSecond] = useState(""),
-    [request, setRequest] = useState("");
+    [request, setRequest] = useState(""),
+    [spot, setSpot] = useState<Spot | null>(null),
+    [nearby, setNearby] = useState<Nearby | null>(null);
+  // Real places around us from the server; falls back to the closest known area.
+  async function findNearby(here: Spot | null) {
+    const at = here ?? (await locate());
+    if (!at) {
+      Alert.alert("위치 권한이 없어요.", "동네를 직접 골라 주세요.");
+      return;
+    }
+    setSpot(at);
+    try {
+      setNearby(
+        (await api(`/nearby?lat=${at.lat}&lng=${at.lng}`, token)) as Nearby,
+      );
+      setArea(NEAR);
+    } catch (error) {
+      const fallback = nearestArea(at);
+      setArea(fallback);
+      setCursor(Math.floor(Math.random() * courses.length));
+      Alert.alert(
+        `가까운 ${fallback} 코스를 보여 드릴게요.`,
+        error instanceof Error ? error.message : undefined,
+      );
+    }
+  }
   if (!data) return null;
   const { pins, region } = datePins(data);
   const upcoming = data.itineraries.filter((i) => i.day >= data.today);
   const saved = data.photos.filter((p) => p.saved && p.place),
-    list = area ? courses.filter((c) => c.area === area) : courses,
-    course = list[cursor % list.length],
+    near = area === NEAR ? nearby : null,
+    list = area && !near ? courses.filter((c) => c.area === area) : courses,
+    course = near ? { area: NEAR, ...near } : list[cursor % list.length],
     fromSaved = !area && saved.length > 0;
   const place = fromSaved ? saved[cursor % saved.length].place : course.first;
   return (
@@ -54,6 +100,22 @@ export default function Dates() {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: 8 }}
       >
+        <Pressable
+          accessibilityRole="radio"
+          accessibilityState={{ checked: area === NEAR, busy }}
+          disabled={busy}
+          onPress={() => void run(() => findNearby(null))}
+          style={[chip.base, chip.near, area === NEAR && chip.on]}
+        >
+          <SymbolView
+            name={{ ios: "location.fill", android: "near_me" }}
+            size={14}
+            tintColor={area === NEAR ? color.paper : color.green}
+          />
+          <Text style={[styles.bold, area === NEAR && { color: color.paper }]}>
+            {NEAR}
+          </Text>
+        </Pressable>
         {[null, ...areas].map((a) => (
           <Pressable
             key={a ?? "all"}
@@ -77,7 +139,9 @@ export default function Dates() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="다른 코스 보기"
+            disabled={busy}
             onPress={() => {
+              if (near) return void run(() => findNearby(spot));
               const length = fromSaved ? saved.length : list.length;
               setCursor(
                 // Any other course at random, never the one on screen.
@@ -97,19 +161,42 @@ export default function Dates() {
             />
           </Pressable>
         </View>
-        {[place, course.second].map((step, n) => (
-          <View key={n} style={chip.step}>
-            <Text style={chip.number}>{n + 1}</Text>
-            <Text style={[styles.text, { flex: 1 }]}>{step}</Text>
-          </View>
-        ))}
+        {near?.places?.length
+          ? near.places.map((p, n) => (
+              <Pressable
+                key={p.url}
+                accessibilityRole="link"
+                accessibilityLabel={`${p.kind} ${p.name}, ${walk(p.distance)}, 카카오맵에서 보기`}
+                onPress={() => void Linking.openURL(p.url)}
+                style={[chip.step, { minHeight: 44 }]}
+              >
+                <Text style={chip.number}>{n + 1}</Text>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.bold}>{p.name}</Text>
+                  <Text style={styles.hint}>
+                    {p.kind}, {walk(p.distance)}
+                  </Text>
+                </View>
+                <SymbolView
+                  name={{ ios: "chevron.right", android: "chevron_right" }}
+                  size={14}
+                  tintColor={color.muted}
+                />
+              </Pressable>
+            ))
+          : [place, course.second].map((step, n) => (
+              <View key={n} style={chip.step}>
+                <Text style={chip.number}>{n + 1}</Text>
+                <Text style={[styles.text, { flex: 1 }]}>{step}</Text>
+              </View>
+            ))}
         <Button
           title="이 코스로 오늘 볼래?"
           disabled={busy}
           onPress={() =>
             void run(async () => {
               await send({
-                area: fromSaved ? "" : course.area,
+                area: fromSaved || near ? "" : course.area,
                 first: place,
                 second: course.second,
               });
@@ -239,7 +326,7 @@ export default function Dates() {
                   first,
                   second,
                   request,
-                  area: fromSaved ? "" : course.area,
+                  area: fromSaved || near ? "" : course.area,
                 });
                 setEdit(false);
                 router.navigate({
@@ -266,6 +353,7 @@ const chip = StyleSheet.create({
     backgroundColor: color.paper,
   },
   on: { backgroundColor: color.green, borderColor: color.green },
+  near: { flexDirection: "row", alignItems: "center", gap: 4 },
   icon: {
     width: 44,
     height: 44,

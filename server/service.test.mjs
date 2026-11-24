@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createService, upcoming } from "./service.mjs";
 import { recommendMeals } from "../src/meals.ts";
 import { searchRecords } from "../src/search.ts";
+import { nearbyCourse } from "./nearby.mjs";
 const create = {
   name: "한결",
   title: "우리의 밤",
@@ -961,4 +962,54 @@ test("either partner can fix or delete a date record, and deleting drops its rev
   );
   r("DELETE", "/dates/" + id, b);
   assert.deepEqual([state(a).dates, state(a).reviews], [[], []]);
+});
+
+test("a nearby course strings real places together and refuses bad input", async () => {
+  const places = {
+    AT4: [{ place_name: "석촌호수", distance: "300", place_url: "u1" }],
+    CT1: [],
+    FD6: [{ place_name: "송리단길 파스타", distance: "500", place_url: "u2" }],
+    CE7: [{ place_name: "호수뷰 카페", distance: "200", place_url: "u3" }],
+  };
+  const calls = [];
+  const fake = async (url, init) => {
+    calls.push(init.headers.Authorization);
+    const code = new URL(url).searchParams.get("category_group_code");
+    return { ok: true, json: async () => ({ documents: places[code] }) };
+  };
+  const course = await nearbyCourse(37.51, 127.1, "k", fake, () => 0);
+  assert.equal(course.first, "석촌호수 구경하기");
+  assert.equal(
+    course.second,
+    "송리단길 파스타에서 밥 먹고 호수뷰 카페에서 커피",
+  );
+  assert.deepEqual(
+    course.places.map((p) => p.kind + " " + p.name + " " + p.distance),
+    ["볼거리 석촌호수 300", "맛집 송리단길 파스타 500", "카페 호수뷰 카페 200"],
+  );
+  assert.ok(calls.every((h) => h === "KakaoAK k"));
+  const cafeOnly = async (url) => ({
+    ok: true,
+    json: async () => ({
+      documents:
+        new URL(url).searchParams.get("category_group_code") === "CE7"
+          ? places.CE7
+          : [],
+    }),
+  });
+  assert.deepEqual(
+    [(await nearbyCourse(37.5, 127, "k", cafeOnly, () => 0)).first],
+    ["호수뷰 카페에서 커피"],
+  );
+  const none = async () => ({
+    ok: true,
+    json: async () => ({ documents: [] }),
+  });
+  for (const [args, status] of [
+    [[NaN, 127, "k", fake], 400],
+    [[37.5, 127, "", fake], 503],
+    [[37.5, 127, "k", none], 404],
+    [[37.5, 127, "k", async () => ({ ok: false })], 502],
+  ])
+    await assert.rejects(nearbyCourse(...args), (e) => e.status === status);
 });

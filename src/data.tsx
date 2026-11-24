@@ -217,7 +217,7 @@ class ApiError extends Error {
     super(message);
   }
 }
-async function request(
+export async function request(
   path: string,
   token?: string,
   method = "GET",

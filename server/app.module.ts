@@ -21,6 +21,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createService } from "./service.mjs";
+import { nearbyCourse } from "./nearby.mjs";
 
 // shortcut: ignores Expo push receipts, so dead tokens stay until the app re-registers.
 async function sendPush(messages: object[]) {
@@ -102,6 +103,16 @@ class CoupleController {
   @Get("health")
   health() {
     return "behappy-api";
+  }
+
+  @Get("nearby")
+  nearby(@Req() req: Request) {
+    this.store.handle(req, "/me");
+    return nearbyCourse(
+      Number(req.query.lat),
+      Number(req.query.lng),
+      process.env.KAKAO_REST_KEY,
+    );
   }
 
   @Post("rooms")

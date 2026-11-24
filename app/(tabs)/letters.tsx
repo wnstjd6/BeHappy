@@ -1,7 +1,13 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SymbolView } from "expo-symbols";
-import { asDate, memberName, useRoom, type Letter } from "../../src/data";
+import {
+  asDate,
+  memberName,
+  unread,
+  useRoom,
+  type Letter,
+} from "../../src/data";
 import {
   Button,
   Entry,
@@ -169,12 +175,13 @@ function Row({
 }) {
   const { data } = useRoom();
   const from = memberName(data!, l.author);
+  const fresh = unread(l, data!.me);
   const headline =
     l.title || (sealed ? "봉인된 편지" : (l.body ?? "").split("\n")[0]);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${from}의 편지 ${headline}, ${sealed ? (lockNote(l) ?? day(l.opensOn) + "에 열려요") : day(l.opensOn)}`}
+      accessibilityLabel={`${fresh ? "읽지 않은 " : ""}${from}의 편지 ${headline}, ${sealed ? (lockNote(l) ?? day(l.opensOn) + "에 열려요") : day(l.opensOn)}`}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [box.row, pressed && { opacity: 0.7 }]}
@@ -182,6 +189,7 @@ function Row({
       <Who id={l.author} />
       <View style={{ flex: 1, gap: 2 }}>
         <View style={[styles.row, { justifyContent: "flex-start", gap: 6 }]}>
+          {fresh && <View style={box.dot} />}
           <Text style={[styles.bold, { flexShrink: 1 }]} numberOfLines={1}>
             {headline}
           </Text>
@@ -216,6 +224,7 @@ function Row({
 }
 
 const box = StyleSheet.create({
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.heart },
   empty: { alignItems: "center", gap: 8, paddingVertical: 8 },
   waiting: { width: 240, height: 204 },
   tab: {

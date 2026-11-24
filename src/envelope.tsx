@@ -21,7 +21,10 @@ export function Envelope({
   height = 120,
   onPress,
   label,
+  fresh = false,
 }: {
+  // A letter waiting to be read: the seal beats softly.
+  fresh?: boolean;
   note?: string;
   stamp?: string;
   title?: string;
@@ -30,6 +33,34 @@ export function Envelope({
   label: string;
 }) {
   const [width, setWidth] = useState(0);
+  const beat = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!fresh) return;
+    let loop: Animated.CompositeAnimation | undefined;
+    void AccessibilityInfo.isReduceMotionEnabled().then((still) => {
+      if (still) return;
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(beat, {
+            toValue: 1.18,
+            duration: 220,
+            useNativeDriver: true,
+          }),
+          Animated.timing(beat, {
+            toValue: 1,
+            duration: 220,
+            useNativeDriver: true,
+          }),
+          Animated.delay(1400),
+        ]),
+      );
+      loop.start();
+    });
+    return () => {
+      loop?.stop();
+      beat.setValue(1);
+    };
+  }, [fresh, beat]);
   // A triangle lid from the top edge to just past the middle, the seal at its tip.
   const lid = Math.round(height * 0.56);
   return (
@@ -56,13 +87,15 @@ export function Envelope({
           ]}
         />
       )}
-      <View style={[env.seal, { top: lid - 19 }]}>
+      <Animated.View
+        style={[env.seal, { top: lid - 19, transform: [{ scale: beat }] }]}
+      >
         <SymbolView
           name={{ ios: "heart.fill", android: "favorite" }}
           size={20}
           tintColor={color.heart}
         />
-      </View>
+      </Animated.View>
       {!!title && (
         <Text style={env.title} numberOfLines={1}>
           {title}

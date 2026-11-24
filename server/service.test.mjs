@@ -1217,6 +1217,33 @@ test("a letter can wait for a place or a hard day, and only the partner can open
   );
 });
 
+test("a received letter stays unread until its reader opens it", (t) => {
+  const { a, b, r, state } = fixture(t);
+  r("POST", "/letters", a, { body: "잘 자", request: "u" });
+  r("POST", "/letters", a, {
+    body: "나중에",
+    opensOn: "2026-12-25",
+    request: "later",
+  });
+  const [later, now] = state(b).letters;
+  assert.equal(now.readAt, null);
+  const read = (token, id) => r("POST", `/letters/${id}/read`, token, {});
+  assert.throws(
+    () => read(a, now.id),
+    (e) => e.status === 404,
+  );
+  assert.throws(
+    () => read(b, later.id),
+    (e) => e.status === 404,
+    "sealed",
+  );
+  read(b, now.id);
+  const first = state(b).letters[1].readAt;
+  assert.ok(first);
+  read(b, now.id);
+  assert.equal(state(b).letters[1].readAt, first, "first read is kept");
+});
+
 test("region search returns neighbourhoods with their centre", async () => {
   const fake = async () => ({
     ok: true,

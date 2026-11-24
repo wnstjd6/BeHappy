@@ -228,6 +228,16 @@ export function createService(
   addColumn("letters", "lat", "REAL");
   addColumn("letters", "lng", "REAL");
   addColumn("letters", "openedAt", "TEXT");
+  // When the partner first read it; letters from before this column count as read.
+  if (
+    !db
+      .prepare("PRAGMA table_info(letters)")
+      .all()
+      .some((c) => c.name === "readAt")
+  ) {
+    addColumn("letters", "readAt", "TEXT");
+    db.exec("UPDATE letters SET readAt=createdAt");
+  }
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -641,7 +651,7 @@ export function createService(
         ),
         meet: meetState(),
         letters: all(
-          "SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+          "SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
           me.id,
           today,
           me.id,
@@ -1278,6 +1288,30 @@ export function createService(
           ? "편지가 기다리던 곳에 도착했어요."
           : "오늘 안부를 먼저 물어봐 주세요.",
         "/letters",
+      );
+      return { ok: true };
+    }
+    // Only the reader marks a letter read, and only once it can be read.
+    if (
+      parts[1] === "letters" &&
+      parts[3] === "read" &&
+      parts.length === 4 &&
+      method === "POST"
+    ) {
+      if (
+        !get(
+          "SELECT id FROM letters WHERE id=? AND room=? AND author<>? AND opensOn<=? AND (lock='' OR openedAt IS NOT NULL)",
+          parts[2],
+          me.room,
+          me.id,
+          today,
+        )
+      )
+        fail(404, "읽을 수 있는 편지를 찾지 못했어요.");
+      run(
+        "UPDATE letters SET readAt=COALESCE(readAt,?) WHERE id=?",
+        stamp,
+        parts[2],
       );
       return { ok: true };
     }

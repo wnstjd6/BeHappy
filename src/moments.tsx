@@ -361,23 +361,24 @@ export function Compose({
         </>
       )}
       <View style={letter.paper}>
-        <View style={styles.row}>
-          <View style={{ gap: 2 }}>
-            {/* A dated letter opens on its own day, so today's date would mislead. */}
-            {!dated && (
-              <Text style={letter.meta}>
-                {asDate(data!.today).toLocaleDateString("ko-KR", {
-                  month: "long",
-                  day: "numeric",
-                })}
-              </Text>
-            )}
-            <Text style={letter.meta}>To. {to}</Text>
-          </View>
+        {/* One line: who it's for, the day (a dated letter opens on its own day,
+            so today's date would mislead), and the heart seal. */}
+        <View style={letter.head}>
+          <Text style={[letter.meta, { flex: 1 }]} numberOfLines={1}>
+            To. {to}
+          </Text>
+          {!dated && (
+            <Text style={letter.meta}>
+              {asDate(data!.today).toLocaleDateString("ko-KR", {
+                month: "long",
+                day: "numeric",
+              })}
+            </Text>
+          )}
           <View style={letter.seal}>
             <SymbolView
               name={{ ios: "heart.fill", android: "favorite" }}
-              size={22}
+              size={20}
               tintColor={color.heart}
             />
           </View>
@@ -493,12 +494,13 @@ const letter = StyleSheet.create({
     paddingBottom: 24,
     gap: 14,
   },
-  meta: { fontFamily: hand, fontSize: 22, color: color.ink },
+  head: { flexDirection: "row", alignItems: "center", gap: 10 },
+  meta: { fontFamily: hand, fontSize: 22, lineHeight: 28, color: color.ink },
   // The same heart seal as on the envelope, so the sheet reads as its contents.
   seal: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: color.envelope,
     alignItems: "center",
     justifyContent: "center",

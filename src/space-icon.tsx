@@ -63,7 +63,7 @@ export function SpaceIcon({ size }: { size: number }) {
   return (
     <Image
       accessible={false}
-      source={photo ? { uri: photo } : require("../assets/pea-letter.png")}
+      source={photo ? { uri: photo } : require("../assets/bunny-piggy-letter.png")}
       resizeMode={photo ? "cover" : "contain"}
       style={{
         width: size,

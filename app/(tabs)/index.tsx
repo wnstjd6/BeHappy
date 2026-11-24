@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import {
   anniversary,
   asDate,
@@ -20,6 +20,7 @@ import {
   Screen,
   Title,
   color,
+  hand,
   radius,
   styles,
 } from "../../src/ui";
@@ -29,7 +30,8 @@ import { Compose, PhotoDetail, Upload } from "../../src/moments";
 import { SpaceIcon } from "../../src/space-icon";
 
 import { RenameSpace } from "../../src/rename-space";
-import { MissYouButton } from "../../src/miss-you";
+import { FloatHeart, MissYouButton } from "../../src/miss-you";
+import { Envelope, FIRST_LINE } from "../../src/envelope";
 import { PlanCard } from "../../src/plan";
 import { HomeEditor } from "../../src/home-editor";
 import { themes, type HomeBlock } from "../../src/home-settings";
@@ -44,12 +46,18 @@ import {
 import { SymbolView } from "expo-symbols";
 
 export default function Today() {
+  // `/?write=letter` opens the night letter straight away (links, reminders).
+  const { write: opening } = useLocalSearchParams<{ write?: string }>();
   const { data, write } = useRoom(),
     [sheet, setSheet] = useState<"upload" | "name" | "letter" | "home" | null>(
       null,
     ),
     [openedLetter, setOpenedLetter] = useState<Letter | null>(null),
-    [detail, setDetail] = useState<Photo | null>(null);
+    [detail, setDetail] = useState<Photo | null>(null),
+    [floats, setFloats] = useState<number[]>([]);
+  useEffect(() => {
+    if (opening === "letter") setSheet("letter");
+  }, [opening]);
   if (!data) return null;
   const today = data.photos.filter((p) => p.day === data.today),
     next = anniversary(data.since, data.today);
@@ -75,17 +83,12 @@ export default function Today() {
   const blocks: Record<HomeBlock, React.ReactNode> = {
     letter: (
       <Card>
-        <View style={styles.row}>
-          <H>오늘 끝에, 너에게</H>
-          <SymbolView
-            name={{ ios: "envelope.open", android: "drafts" }}
-            size={24}
-            tintColor={color.muted}
-          />
-        </View>
-        {!data.letters.length && (
-          <Hint>잠들기 전, 오늘 고마웠던 순간을 편지에 담아 보세요.</Hint>
-        )}
+        <H>오늘 끝에, 너에게</H>
+        <Envelope
+          line={FIRST_LINE}
+          label="밤 편지지 꺼내기"
+          onPress={() => setSheet("letter")}
+        />
         {incoming && (
           <Button
             secondary
@@ -251,11 +254,11 @@ export default function Today() {
     <Screen>
       <View style={[homeStyles.cover, { backgroundColor: cover.cover }]}>
         <View style={styles.row}>
-          <Text style={styles.bold}>
+          <Text style={homeStyles.stamp}>
             {asDate(data.today).toLocaleDateString("ko-KR", {
               month: "long",
               day: "numeric",
-              weekday: "long",
+              weekday: "short",
             })}
           </Text>
           <Pressable
@@ -266,37 +269,56 @@ export default function Today() {
           >
             <SymbolView
               name={{ ios: "slider.horizontal.3", android: "tune" }}
-              size={16}
+              size={17}
               tintColor={color.ink}
             />
-            <Text style={{ fontWeight: "600", color: color.ink }}>
-              홈 꾸미기
-            </Text>
           </Pressable>
         </View>
-        <View style={styles.row}>
+        <View style={[styles.row, { alignItems: "flex-end" }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={data.title + " 이름 변경"}
-            style={{ flex: 1, gap: 5 }}
+            style={{ flex: 1, gap: 4 }}
             onPress={() => {
               setSheet("name");
             }}
           >
-            <Title>{data.title}</Title>
+            <Text style={homeStyles.name} numberOfLines={2}>
+              {data.title}
+            </Text>
             <Text style={styles.text}>
-              만난 지 {dayDiff(data.today, data.since) + 1}일째
+              만난 지{" "}
+              <Text style={styles.bold}>
+                {dayDiff(data.today, data.since) + 1}일째
+              </Text>
             </Text>
           </Pressable>
-          <SpaceIcon size={75} />
+          <View>
+            <SpaceIcon size={92} />
+            {floats.map((id) => (
+              <FloatHeart
+                key={id}
+                onDone={() => setFloats((all) => all.filter((f) => f !== id))}
+              />
+            ))}
+          </View>
         </View>
-        <View style={styles.row}>
-          <Text style={[styles.text, { flex: 1 }]}>
-            {missed
-              ? `${other?.name ?? "상대"}님이 ${missed}에 보고 싶대요`
-              : `${next.count}주년까지 ${dayDiff(next.date, data.today)}일`}
-          </Text>
-          <MissYouButton />
+        <View style={[styles.row, { gap: 12 }]}>
+          {missed ? (
+            <View style={homeStyles.note}>
+              <Text style={styles.bold}>
+                {other?.name ?? "상대"}님이 보고 싶대요
+              </Text>
+              <Text style={homeStyles.noteTime}>{missed}</Text>
+            </View>
+          ) : (
+            <Text style={[styles.text, { flex: 1 }]}>
+              {next.count}주년까지 {dayDiff(next.date, data.today)}일
+            </Text>
+          )}
+          <MissYouButton
+            onSent={() => setFloats((all) => [...all, Date.now()])}
+          />
         </View>
       </View>
       {ordered.map((id) => (
@@ -342,14 +364,25 @@ const homeStyles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   moment: { width: 156, marginRight: 12, gap: 6, paddingBottom: 6 },
-  cover: { borderRadius: radius.card, padding: 18, gap: 10 },
+  cover: { borderRadius: radius.card, padding: 18, gap: 12 },
+  stamp: { fontFamily: hand, fontSize: 22, color: color.ink },
   edit: {
-    flexDirection: "row",
-    gap: 6,
-    minHeight: 44,
+    width: 44,
+    height: 44,
     alignItems: "center",
-    paddingHorizontal: 12,
-    borderRadius: radius.control,
+    justifyContent: "center",
+    borderRadius: 22,
     backgroundColor: color.paper,
   },
+  name: { fontSize: 30, fontWeight: "800", color: color.ink },
+  note: {
+    flex: 1,
+    backgroundColor: color.cream,
+    borderRadius: radius.photo,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 2,
+    transform: [{ rotate: "-1deg" }],
+  },
+  noteTime: { fontFamily: hand, fontSize: 20, color: color.ink },
 });

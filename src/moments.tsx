@@ -5,12 +5,17 @@ import {
   Linking,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
+import { SymbolView } from "expo-symbols";
+import { FIRST_LINE } from "./envelope";
 import * as Picker from "expo-image-picker";
 import {
   anniversary,
+  asDate,
   keyForWrite,
   memberName,
   useRoom,
@@ -26,6 +31,7 @@ import {
   Pic,
   Sheet,
   color,
+  hand,
   styles,
   useSubmit,
   radius,
@@ -300,20 +306,37 @@ export function Compose({
           />
         </>
       )}
-      <Entry
-        multiline
-        style={{ minHeight: 210 }}
-        accessibilityLabel="편지 본문"
-        placeholder="오늘 마음에 남은 장면부터 써 보세요."
-        value={body}
-        onChangeText={setBody}
-        maxLength={6000}
-      />
-      <Hint>
-        {scheduled
-          ? "받는 사람은 지정한 날짜부터 읽을 수 있어요."
-          : "오늘 건넨 편지는 두 사람의 캘린더에도 남아요."}
-      </Hint>
+      <View style={letter.paper}>
+        <View style={styles.row}>
+          <Text style={letter.meta}>
+            {asDate(data!.today).toLocaleDateString("ko-KR", {
+              month: "long",
+              day: "numeric",
+            })}
+          </Text>
+          <SymbolView
+            name={{ ios: "heart.fill", android: "favorite" }}
+            size={14}
+            tintColor={color.heart}
+          />
+          <Text style={letter.meta}>
+            To. {data!.members.find((m) => m.id !== data!.me)?.name ?? "너"}
+          </Text>
+        </View>
+        <TextInput
+          multiline
+          scrollEnabled={false}
+          autoFocus={!photo && !scheduled}
+          accessibilityLabel="편지 본문"
+          placeholder={FIRST_LINE}
+          placeholderTextColor={color.muted}
+          value={body}
+          onChangeText={setBody}
+          maxLength={6000}
+          style={letter.body}
+        />
+      </View>
+      {scheduled && <Hint>받는 사람은 지정한 날짜부터 읽을 수 있어요.</Hint>}
       <Button
         title={scheduled ? "봉투에 담기" : "편지 보내기"}
         disabled={busy || !body.trim()}
@@ -379,3 +402,26 @@ export function PhotoDetail({
     </Sheet>
   );
 }
+
+const letter = StyleSheet.create({
+  paper: {
+    backgroundColor: color.cream,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: color.line,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 24,
+    gap: 14,
+  },
+  meta: { fontFamily: hand, fontSize: 21, color: color.ink },
+  // Long Korean lines need room: 17pt with generous leading.
+  body: {
+    minHeight: 320,
+    fontSize: 17,
+    lineHeight: 30,
+    color: color.ink,
+    textAlignVertical: "top",
+    padding: 0,
+  },
+});

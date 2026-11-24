@@ -1,20 +1,24 @@
 import React, { useState } from "react";
-import { Pressable, Text } from "react-native";
-import { memberName, useRoom, type Letter } from "../../src/data";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { asDate, memberName, useRoom, type Letter } from "../../src/data";
 import {
   Button,
-  Card,
   H,
   Hint,
-  P,
-  Pic,
   Screen,
-  Sheet,
   Title,
+  color,
+  hand,
+  radius,
   styles,
 } from "../../src/ui";
 import { Compose } from "../../src/moments";
 import { OpenLetter } from "../../src/open-letter";
+import { Envelope, FIRST_LINE } from "../../src/envelope";
+
+const day = (key: string) =>
+  asDate(key).toLocaleDateString("ko-KR", { month: "long", day: "numeric" });
+
 export default function Letters() {
   const { data } = useRoom();
   const [mode, setMode] = useState<"night" | "special" | null>(null),
@@ -23,35 +27,64 @@ export default function Letters() {
   return (
     <Screen>
       <Title>우리 편지함</Title>
-      <Card>
-        <H>오늘 끝에, 너에게</H>
-        <Hint>오늘 얼굴을 보고도 못 했던 말이 있나요?</Hint>
-        <Button title="밤 편지 쓰기" onPress={() => setMode("night")} />
-      </Card>
+      <Envelope
+        line={FIRST_LINE}
+        label="밤 편지지 꺼내기"
+        onPress={() => setMode("night")}
+      />
+      <Button title="밤 편지 쓰기" onPress={() => setMode("night")} />
       <Button
         secondary
         title="기념일에 열 편지 쓰기"
         onPress={() => setMode("special")}
       />
       <H>주고받은 편지</H>
-      {!data.letters.length && <Hint>처음 건넨 편지가 여기에 남아요.</Hint>}
-      {data.letters.map((l) => (
-        <Pressable
-          key={l.id}
-          accessibilityRole="button"
-          onPress={() => setSelected(l)}
-        >
-          <Card>
-            <Hint>
-              {memberName(data, l.author)} · {l.opensOn}
-              {l.opensOn > data.today ? " 공개 예정" : ""}
-            </Hint>
-            <Text numberOfLines={2} style={styles.bold}>
-              {l.body ?? "아직 봉인된 편지"}
+      {!data.letters.length && (
+        <View style={box.empty}>
+          <Image
+            source={require("../../assets/bunny-piggy-waiting.png")}
+            accessibilityLabel="첫 봉투를 기다리는 토끼와 돼지"
+            style={box.waiting}
+            resizeMode="contain"
+          />
+          <Hint>처음 건넨 편지가 여기에 남아요.</Hint>
+        </View>
+      )}
+      {data.letters.map((l) => {
+        const from = memberName(data, l.author);
+        // Sealed until its day: only the envelope and the opening date show.
+        if (l.opensOn > data.today)
+          return (
+            <View key={l.id} style={{ gap: 6 }}>
+              <Text style={box.from}>From. {from}</Text>
+              <Envelope
+                height={112}
+                stamp={day(l.opensOn) + "에 열어요"}
+                label={`${from}의 봉인된 편지, ${day(l.opensOn)}에 열려요`}
+                onPress={
+                  l.author === data.me ? () => setSelected(l) : undefined
+                }
+              />
+            </View>
+          );
+        return (
+          <Pressable
+            key={l.id}
+            accessibilityRole="button"
+            accessibilityLabel={`${from}의 편지, ${day(l.opensOn)}`}
+            onPress={() => setSelected(l)}
+            style={({ pressed }) => [box.letter, pressed && { opacity: 0.8 }]}
+          >
+            <View style={styles.row}>
+              <Text style={box.from}>From. {from}</Text>
+              <Text style={box.from}>{day(l.opensOn)}</Text>
+            </View>
+            <Text numberOfLines={3} style={box.preview}>
+              {l.body}
             </Text>
-          </Card>
-        </Pressable>
-      ))}
+          </Pressable>
+        );
+      })}
       {mode && (
         <Compose scheduled={mode === "special"} close={() => setMode(null)} />
       )}
@@ -61,3 +94,18 @@ export default function Letters() {
     </Screen>
   );
 }
+
+const box = StyleSheet.create({
+  empty: { alignItems: "center", gap: 8, paddingVertical: 8 },
+  waiting: { width: 240, height: 204 },
+  from: { fontFamily: hand, fontSize: 20, color: color.ink },
+  letter: {
+    backgroundColor: color.cream,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: color.line,
+    padding: 16,
+    gap: 6,
+  },
+  preview: { fontSize: 16, lineHeight: 26, color: color.ink },
+});

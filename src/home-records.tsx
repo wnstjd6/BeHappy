@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
-  familiar,
   asDate,
   dateKey,
   keyForWrite,
@@ -106,7 +105,7 @@ export function ReviewLine({ data, review }: { data: Space; review: Review }) {
       {review.photo && (
         <AttachedPhoto
           id={review.photo}
-          label={familiar(memberName(data, review.author)) + "의 평가 사진"}
+          label={memberName(data, review.author) + "의 평가 사진"}
         />
       )}
     </View>

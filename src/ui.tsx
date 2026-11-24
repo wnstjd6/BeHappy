@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
-import { familiar, memberName, photoSource, useRoom, type Photo } from "./data";
+import { memberName, photoSource, useRoom, type Photo } from "./data";
 export const color = {
   green: "#476443",
   mint: "#E6F0D7",
@@ -260,7 +260,7 @@ export function Gallery({
           key={pic.id}
           accessibilityRole="button"
           accessibilityLabel={
-            (data ? familiar(memberName(data, pic.author)) : "") +
+            (data ? memberName(data, pic.author) : "") +
             "의 사진 " +
             pic.caption
           }

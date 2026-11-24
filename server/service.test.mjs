@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { createService, upcoming } from "./service.mjs";
 import { recommendMeals } from "../src/meals.ts";
 import { searchRecords } from "../src/search.ts";
-import { familiar } from "../src/names.ts";
 import { nearbyCourse, searchPlaces } from "./nearby.mjs";
 const create = {
   name: "한결",
@@ -1110,15 +1109,4 @@ test("a daily record groups photos, may be written for a past day, never a futur
       }),
     (e) => e.status === 400,
   );
-});
-
-test("a name ending in a final consonant takes 이 before 의", () => {
-  assert.deepEqual(["준성", "미주", "나", "상대", "Alex", "민"].map(familiar), [
-    "준성이",
-    "미주",
-    "나",
-    "상대",
-    "Alex",
-    "민이",
-  ]);
 });

@@ -1,12 +1,6 @@
 import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
-import {
-  familiar,
-  asDate,
-  memberName,
-  useRoom,
-  type Letter,
-} from "../../src/data";
+import { asDate, memberName, useRoom, type Letter } from "../../src/data";
 import {
   Button,
   H,
@@ -66,7 +60,7 @@ export default function Letters() {
               <Envelope
                 height={112}
                 stamp={day(l.opensOn) + "에 열어요"}
-                label={`${familiar(from)}의 봉인된 편지, ${day(l.opensOn)}에 열려요`}
+                label={`${from}의 봉인된 편지, ${day(l.opensOn)}에 열려요`}
                 onPress={
                   l.author === data.me ? () => setSelected(l) : undefined
                 }
@@ -77,7 +71,7 @@ export default function Letters() {
           <Pressable
             key={l.id}
             accessibilityRole="button"
-            accessibilityLabel={`${familiar(from)}의 편지, ${day(l.opensOn)}`}
+            accessibilityLabel={`${from}의 편지, ${day(l.opensOn)}`}
             onPress={() => setSelected(l)}
             style={({ pressed }) => [box.letter, pressed && { opacity: 0.8 }]}
           >

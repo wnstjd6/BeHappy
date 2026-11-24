@@ -1,4 +1,3 @@
-import { familiar } from "./data";
 import React, { useState } from "react";
 import { Button, Card, H, Hint, P, Sheet } from "./ui";
 import topics from "./topics.json";
@@ -55,7 +54,7 @@ export function Conversation({
           </Card>
           {answers.length === 1 && !passed ? (
             <Card>
-              <H>이제 {familiar(players[1])} 차례예요</H>
+              <H>이제 {players[1]} 차례예요</H>
               <Hint>첫 선택은 가려 두었어요. 휴대폰을 건네주세요.</Hint>
               <Button
                 title="휴대폰을 받았어요"
@@ -64,7 +63,7 @@ export function Conversation({
             </Card>
           ) : answers.length < 2 ? (
             <Card>
-              <H>{familiar(players[answers.length])}의 선택은?</H>
+              <H>{players[answers.length]}의 선택은?</H>
               {options.map((option, index) => (
                 <Button
                   secondary

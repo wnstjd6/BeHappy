@@ -2,13 +2,7 @@ import React, { useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import MapView, { Marker } from "react-native-maps";
 import { ReviewLine } from "../src/home-records";
-import {
-  familiar,
-  memberName,
-  useRoom,
-  type DateLog,
-  type Photo,
-} from "../src/data";
+import { memberName, useRoom, type DateLog, type Photo } from "../src/data";
 import { PhotoDetail } from "../src/moments";
 import { Card, H, Hint, Pic, Screen, color, radius, styles } from "../src/ui";
 import { datePins } from "../src/date-pins";
@@ -141,9 +135,7 @@ export default function DateMap() {
                   <Pressable
                     key={p.id}
                     accessibilityRole="button"
-                    accessibilityLabel={
-                      familiar(memberName(data, p.author)) + "의 사진"
-                    }
+                    accessibilityLabel={memberName(data, p.author) + "의 사진"}
                     onPress={() => setPhoto(p)}
                   >
                     <Pic photo={p} style={{ width: 84 }} />

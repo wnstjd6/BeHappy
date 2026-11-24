@@ -74,7 +74,14 @@ if (await isBeHappy()) {
     {
       cwd: root,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, EXPO_NO_TELEMETRY: "1" },
+      // The simulator app dials 127.0.0.1, so make "localhost" bind IPv4 first.
+      env: {
+        ...process.env,
+        EXPO_NO_TELEMETRY: "1",
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, "--dns-result-order=ipv4first"]
+          .filter(Boolean)
+          .join(" "),
+      },
     },
   );
   child.stdout.pipe(process.stdout);

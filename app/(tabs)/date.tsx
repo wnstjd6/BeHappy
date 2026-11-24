@@ -38,6 +38,7 @@ import MapView, { Marker } from "react-native-maps";
 
 const areas = [...new Set(courses.map((c) => c.area))];
 const NEAR = "내 주변";
+const MID = "둘의 중간";
 const icons = {
   산책: { ios: "figure.walk", android: "directions_walk" },
   식사: { ios: "fork.knife", android: "restaurant" },
@@ -92,7 +93,24 @@ export default function Dates() {
     [spot, setSpot] = useState<Spot | null>(null),
     [nearby, setNearby] = useState<Nearby | null>(null);
   // Real places around us from the server; falls back to the closest known area.
-  async function findNearby(here: Spot | null) {
+  // Shares my spot; once both have shared, the course comes from the midpoint.
+  async function meetHalfway() {
+    const here = await locate();
+    if (!here) {
+      Alert.alert(
+        "위치 권한이 없어요.",
+        "중간 지점을 찾으려면 위치가 필요해요.",
+      );
+      return;
+    }
+    const { mid } = (await write("/meet", here, "PUT")) as { mid: Spot | null };
+    if (mid) return findNearby(mid, MID);
+    Alert.alert(
+      `${partner}님에게 알렸어요.`,
+      `${partner}님도 '${MID}'을 누르면 둘의 중간에서 만날 곳을 찾아 드려요.`,
+    );
+  }
+  async function findNearby(here: Spot | null, label = NEAR) {
     const at = here ?? (await locate());
     if (!at) {
       Alert.alert("위치 권한이 없어요.", "동네를 직접 골라 주세요.");
@@ -103,7 +121,7 @@ export default function Dates() {
       setNearby(
         (await api(`/nearby?lat=${at.lat}&lng=${at.lng}`, token)) as Nearby,
       );
-      setArea(NEAR);
+      setArea(label);
     } catch (error) {
       const fallback = nearestArea(at);
       setArea(fallback);
@@ -118,15 +136,22 @@ export default function Dates() {
   const { pins, region } = datePins(data);
   const upcoming = data.itineraries.filter((i) => i.day >= data.today);
   const saved = data.photos.filter((p) => p.saved && p.place),
-    near = area === NEAR ? nearby : null,
+    near = area === NEAR || area === MID ? nearby : null,
+    partner = data.members.find((m) => m.id !== data.me)?.name ?? "상대",
     list = area && !near ? courses.filter((c) => c.area === area) : courses,
-    course = near ? { area: NEAR, ...near } : list[cursor % list.length],
+    course = near ? { area: area!, ...near } : list[cursor % list.length],
     fromSaved = !area && saved.length > 0;
   const place = fromSaved ? saved[cursor % saved.length].place : course.first;
   return (
     <Screen>
       <Title>일단 만나</Title>
       <PlanStatus />
+      {data.meet.partnerAsked && area !== MID && (
+        <Hint>
+          {partner}님이 지금 만나재요. 아래 '{MID}'을 누르면 둘의 중간에서 만날
+          곳을 찾아요.
+        </Hint>
+      )}
       <View style={[styles.card, tk.ticket]}>
         <ScrollView
           horizontal
@@ -150,6 +175,22 @@ export default function Dates() {
               style={[styles.bold, area === NEAR && { color: color.paper }]}
             >
               {NEAR}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ checked: area === MID, busy }}
+            disabled={busy}
+            onPress={() => void run(meetHalfway)}
+            style={[chip.tab, chip.near, area === MID && chip.on]}
+          >
+            <SymbolView
+              name={{ ios: "person.2.fill", android: "group" }}
+              size={14}
+              tintColor={area === MID ? color.paper : color.green}
+            />
+            <Text style={[styles.bold, area === MID && { color: color.paper }]}>
+              {MID}
             </Text>
           </Pressable>
           {[null, ...areas].map((a) => (
@@ -226,7 +267,7 @@ export default function Dates() {
             accessibilityLabel="다른 코스 보기"
             disabled={busy}
             onPress={() => {
-              if (near) return void run(() => findNearby(spot));
+              if (near) return void run(() => findNearby(spot, area!));
               const length = fromSaved ? saved.length : list.length;
               setCursor(
                 // Any other course at random, never the one on screen.

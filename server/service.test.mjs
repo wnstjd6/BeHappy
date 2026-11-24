@@ -1154,6 +1154,27 @@ test("a letter can carry a title, and only its writer can rewrite or delete it",
   assert.deepEqual(state(b).letters, []);
 });
 
+test("meeting halfway gives only the midpoint once both share, and forgets after an hour", (t) => {
+  const { a, b, r, state, move } = fixture(t);
+  const meet = (token, at) => r("PUT", "/meet", token, at);
+  assert.throws(
+    () => meet(a, { lat: 91, lng: 0 }),
+    (e) => e.status === 400,
+  );
+  assert.deepEqual(meet(a, { lat: 37.5, lng: 127.0 }), { mid: null });
+  assert.equal(state(b).meet.partnerAsked, true);
+  assert.equal(state(a).meet.mid, null);
+  const { mid } = meet(b, { lat: 37.6, lng: 127.2 });
+  assert.deepEqual(
+    [mid.lat.toFixed(2), mid.lng.toFixed(2)],
+    ["37.55", "127.10"],
+  );
+  assert.deepEqual(state(a).meet.mid, mid);
+  assert.equal("lat" in state(a).meet, false, "no raw partner position");
+  move("2026-11-20T16:01:00Z");
+  assert.deepEqual(state(a).meet, { mid: null, partnerAsked: false });
+});
+
 test("a letter can wait for a place or a hard day, and only the partner can open it there", (t) => {
   const { a, b, r, state } = fixture(t);
   const cafe = { lat: 37.5563, lng: 126.9236 };

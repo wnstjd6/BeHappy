@@ -157,6 +157,8 @@ export type Space = {
   members: { id: string; name: string }[];
   photos: Photo[];
   letters: Letter[];
+  // Only the midpoint of both shared positions, never the partner's own.
+  meet: { mid: { lat: number; lng: number } | null; partnerAsked: boolean };
   dates: DateLog[];
   reviews: Review[];
 };

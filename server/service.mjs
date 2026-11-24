@@ -196,6 +196,7 @@ export function createService(
     CREATE TABLE IF NOT EXISTS quiz (room TEXT NOT NULL REFERENCES rooms, item INTEGER NOT NULL, author TEXT NOT NULL REFERENCES members, self INTEGER NOT NULL, guess INTEGER NOT NULL, PRIMARY KEY(room,item,author));
     CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, day TEXT NOT NULL, first TEXT NOT NULL, second TEXT NOT NULL, area TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS itineraries (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, area TEXT NOT NULL, stops TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
+    CREATE TABLE IF NOT EXISTS meets (member TEXT PRIMARY KEY REFERENCES members, room TEXT NOT NULL REFERENCES rooms, lat REAL NOT NULL, lng REAL NOT NULL, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS nudges (room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS expressions_room ON expressions(room);
     CREATE INDEX IF NOT EXISTS photo_room_day ON photos(room,day);
@@ -411,6 +412,27 @@ export function createService(
       today = calendarDay(now, room.zone);
     const tell = (title, body, path) =>
       pushTo(me.room, me.id, title, body, path);
+    // Shared positions last an hour; only the straight-line midpoint leaves the server.
+    // shortcut: midpoint by distance, not travel time; upgrade with a routing API.
+    function meetState() {
+      const fresh = all(
+        "SELECT member,lat,lng FROM meets WHERE room=? AND at>=?",
+        me.room,
+        new Date(now.getTime() - 3600000).toISOString(),
+      );
+      const mine = fresh.find((m) => m.member === me.id),
+        theirs = fresh.find((m) => m.member !== me.id);
+      return {
+        mid:
+          mine && theirs
+            ? {
+                lat: (mine.lat + theirs.lat) / 2,
+                lng: (mine.lng + theirs.lng) / 2,
+              }
+            : null,
+        partnerAsked: !!theirs,
+      };
+    }
     function ensureQuestion() {
       const ordinal = Math.floor(Date.parse(today + "T12:00:00Z") / 86400000);
       const offset = parseInt(digest(me.room).slice(0, 8), 16);
@@ -617,6 +639,7 @@ export function createService(
           "SELECT r.* FROM reviews r JOIN dates d ON r.dateId=d.id WHERE d.room=?",
           me.room,
         ),
+        meet: meetState(),
         letters: all(
           "SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
           me.id,
@@ -1200,6 +1223,34 @@ export function createService(
           "/letters",
         );
       return { ok: true };
+    }
+    if (method === "PUT" && path === "/meet") {
+      const lat = Number(body.lat),
+        lng = Number(body.lng);
+      if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180))
+        fail(400, "위치를 확인해 주세요.");
+      run(
+        "INSERT INTO meets VALUES(?,?,?,?,?) ON CONFLICT(member) DO UPDATE SET lat=excluded.lat,lng=excluded.lng,at=excluded.at",
+        me.id,
+        me.room,
+        lat,
+        lng,
+        stamp,
+      );
+      const { mid } = meetState();
+      if (mid)
+        tell(
+          "둘의 중간 지점을 찾았어요",
+          "데이트 탭에서 중간에서 만날 코스를 확인해 보세요.",
+          "/date",
+        );
+      else
+        tell(
+          `${me.name}님이 지금 만나재요`,
+          "위치를 보내면 둘의 중간에서 만날 곳을 찾아 드려요.",
+          "/date",
+        );
+      return { mid };
     }
     // Only the partner opens a condition letter; a place letter checks they are there.
     if (

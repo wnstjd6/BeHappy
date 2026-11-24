@@ -221,16 +221,16 @@ export default function ItineraryScreen() {
           )}
         </Card>
       )}
-      <Text style={styles.bold}>코스 이름</Text>
       <Entry
+        label="코스 이름"
         accessibilityLabel="코스 이름"
         placeholder="예시 · 잠실에서 하루"
         maxLength={40}
         value={title}
         onChangeText={setTitle}
       />
-      <Text style={styles.bold}>날짜</Text>
       <Entry
+        label="날짜"
         accessibilityLabel="데이트 날짜"
         placeholder="2026-11-28"
         keyboardType="numbers-and-punctuation"
@@ -238,7 +238,8 @@ export default function ItineraryScreen() {
         value={day}
         onChangeText={setDay}
       />
-      <Text style={styles.bold}>지역</Text>
+      {/* Tight on its chips, like the labelled fields above. */}
+      <Text style={[styles.bold, { marginBottom: -10 }]}>지역</Text>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}

@@ -46,22 +46,22 @@ export function EditDate({
   }
   return (
     <Sheet title="데이트 기록 고치기" onClose={() => !busy && close()}>
-      <Text style={styles.bold}>다녀온 곳</Text>
       <Entry
+        label="다녀온 곳"
         accessibilityLabel="다녀온 곳"
         maxLength={80}
         value={first}
         onChangeText={setFirst}
       />
-      <Text style={styles.bold}>이어서 간 곳</Text>
       <Entry
+        label="이어서 간 곳"
         accessibilityLabel="이어서 간 곳"
         maxLength={80}
         value={second}
         onChangeText={setSecond}
       />
-      <Text style={styles.bold}>날짜</Text>
       <Entry
+        label="날짜"
         accessibilityLabel="다녀온 날짜"
         keyboardType="numbers-and-punctuation"
         maxLength={10}

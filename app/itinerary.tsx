@@ -1,5 +1,12 @@
 import React, { useState } from "react";
-import { Alert, Pressable, ScrollView, Text, View } from "react-native";
+import {
+  Alert,
+  Linking,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
@@ -281,28 +288,46 @@ export default function ItineraryScreen() {
             <Hint>찾는 곳이 없어요. 가게 이름이나 동네를 넣어 보세요.</Hint>
           )}
           {hits?.map((f) => (
-            <Pressable
-              key={f.url}
-              accessibilityRole="button"
-              accessibilityLabel={f.name + " 코스에 넣기"}
-              onPress={() => {
-                add(f.name, f.address);
-                setHits(hits.filter((x) => x.url !== f.url));
-              }}
-              style={[styles.row, { minHeight: 52, gap: 12 }]}
-            >
-              <View style={{ flex: 1, gap: 2 }}>
+            <View key={f.url} style={[styles.row, { gap: 4 }]}>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={f.name + " 자세히 보기, 카카오맵"}
+                onPress={() =>
+                  void Linking.openURL(f.url.replace(/^http:/, "https:"))
+                }
+                style={{
+                  flex: 1,
+                  minHeight: 52,
+                  justifyContent: "center",
+                  gap: 2,
+                }}
+              >
                 <Text style={styles.bold}>{f.name}</Text>
                 <Text style={styles.hint} numberOfLines={1}>
                   {f.kind}, {f.address}
                 </Text>
-              </View>
-              <SymbolView
-                name={{ ios: "plus.circle", android: "add_circle" }}
-                size={22}
-                tintColor={color.green}
-              />
-            </Pressable>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={f.name + " 코스에 넣기"}
+                onPress={() => {
+                  add(f.name, f.address);
+                  setHits(hits.filter((x) => x.url !== f.url));
+                }}
+                style={{
+                  width: 44,
+                  height: 44,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <SymbolView
+                  name={{ ios: "plus.circle", android: "add_circle" }}
+                  size={24}
+                  tintColor={color.green}
+                />
+              </Pressable>
+            </View>
           ))}
         </Card>
       )}

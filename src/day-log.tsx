@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { photoSource, useRoom, type Photo } from "./data";
+import { photoSource, useRoom, type Photo, type Question } from "./data";
 import { color, hand, radius, styles } from "./ui";
 
 // A small initial badge: green for me, coral for my partner, everywhere.
@@ -96,7 +96,52 @@ export function DayLog({
   );
 }
 
+// A question both answered, shown as the two people's speech bubbles.
+export function Bubbles({ question }: { question: Question }) {
+  const { data } = useRoom();
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={styles.bold}>{question.prompt}</Text>
+      {question.answers.map((a) => {
+        const mine = a.author === data!.me;
+        return (
+          <View
+            key={a.author}
+            style={[log.bubble, mine ? log.bubbleMine : log.bubbleTheirs]}
+          >
+            <Text style={log.who}>
+              {mine ? "나" : data!.members.find((m) => m.id === a.author)?.name}
+            </Text>
+            <Text style={styles.text}>{a.body}</Text>
+          </View>
+        );
+      })}
+      {!question.unlocked && (
+        <Text style={styles.hint}>상대가 답하면 함께 열려요.</Text>
+      )}
+    </View>
+  );
+}
+
 const log = StyleSheet.create({
+  bubble: {
+    maxWidth: "86%",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 16,
+    gap: 2,
+  },
+  bubbleMine: {
+    alignSelf: "flex-end",
+    backgroundColor: color.mint,
+    borderBottomRightRadius: 4,
+  },
+  bubbleTheirs: {
+    alignSelf: "flex-start",
+    backgroundColor: color.cream,
+    borderBottomLeftRadius: 4,
+  },
+  who: { fontFamily: hand, fontSize: 18, color: color.ink },
   person: { gap: 10 },
   badge: {
     width: 26,

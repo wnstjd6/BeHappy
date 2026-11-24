@@ -157,6 +157,15 @@ export function Upload({ close, day }: { close: () => void; day?: string }) {
         if (!busy) close();
       }}
     >
+      <Text style={styles.bold}>
+        {asDate(on).toLocaleDateString("ko-KR", {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+          weekday: "short",
+        })}{" "}
+        캘린더에 저장돼요
+      </Text>
       {!photos.length && (
         <Hint>한 번에 8장까지 골라 하나의 일상으로 남겨요.</Hint>
       )}

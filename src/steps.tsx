@@ -10,7 +10,14 @@ export function Steps({ children }: { children: React.ReactNode[] }) {
         <View key={n} style={step.row}>
           <View style={step.rail}>
             <Text style={step.number}>{n + 1}</Text>
-            {n < children.length - 1 && <View style={step.line} />}
+            {n < children.length - 1 && (
+              // A column of dots: RN can't dash a single border side on iOS.
+              <View style={step.line}>
+                {Array.from({ length: 14 }, (_, i) => (
+                  <View key={i} style={step.dot} />
+                ))}
+              </View>
+            )}
           </View>
           <View style={step.body}>{child}</View>
         </View>
@@ -35,6 +42,13 @@ const step = StyleSheet.create({
     lineHeight: 23,
     overflow: "hidden",
   },
-  line: { flex: 1, width: 1.5, backgroundColor: color.flap, marginVertical: 2 },
+  line: {
+    flex: 1,
+    overflow: "hidden",
+    alignItems: "center",
+    gap: 3,
+    paddingVertical: 3,
+  },
+  dot: { width: 2, height: 3, borderRadius: 1, backgroundColor: color.green },
   body: { flex: 1, minHeight: 44, paddingTop: 2, paddingBottom: 12 },
 });

@@ -599,7 +599,9 @@ export function createService(
           me.room,
         ),
         letters: all(
-          "SELECT id,author,photo,opensOn,createdAt,title,CASE WHEN author=? OR opensOn<=? THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+          "SELECT id,author,CASE WHEN author=? OR opensOn<=? THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,CASE WHEN author=? OR opensOn<=? THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+          me.id,
+          today,
           me.id,
           today,
           me.room,
@@ -1037,7 +1039,7 @@ export function createService(
         );
       if (existing) return existing;
       const kind = body.kind ?? "daily";
-      if (!["daily", "food", "review"].includes(kind))
+      if (!["daily", "food", "review", "letter"].includes(kind))
         fail(400, "사진 종류를 확인해 주세요.");
       // A daily record may be written for any past day, never a future one.
       const day = body.day ?? today;
@@ -1168,13 +1170,23 @@ export function createService(
       const day = body.opensOn ?? letter.opensOn;
       if (day !== letter.opensOn && (!validDay(day) || day < today))
         fail(400, "오늘 이후 날짜를 골라 주세요.");
+      const photo =
+        "photo" in body ? clean(body.photo, 80, false) || null : undefined;
+      if (
+        photo &&
+        !get("SELECT id FROM photos WHERE id=? AND room=?", photo, me.room)
+      )
+        fail(404, "사진을 찾지 못했어요.");
       run(
-        "UPDATE letters SET body=?,title=?,opensOn=? WHERE id=?",
+        "UPDATE letters SET body=?,title=?,opensOn=?,photo=COALESCE(?,photo) WHERE id=?",
         clean(body.body, 6000),
         clean(body.title, 40, false),
         day,
+        photo ?? null,
         parts[2],
       );
+      if (photo === null)
+        run("UPDATE letters SET photo=NULL WHERE id=?", parts[2]);
       return { ok: true };
     }
     if (parts[1] === "letters" && parts.length === 3 && method === "DELETE") {

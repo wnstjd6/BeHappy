@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
-import { asDate, memberName, useRoom, type Letter } from "./data";
+import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { asDate, memberName, photoSource, useRoom, type Letter } from "./data";
 import {
   Button,
   Pic,
@@ -21,7 +21,7 @@ export function OpenLetter({
   letter: Letter;
   close: () => void;
 }) {
-  const { data, write } = useRoom(),
+  const { data, write, token } = useRoom(),
     { busy, run } = useSubmit(),
     [editing, setEditing] = useState(false);
   const current = data!.letters.find((l) => l.id === letter.id) ?? letter;
@@ -42,14 +42,20 @@ export function OpenLetter({
       },
     ]);
   }
-  const p = data!.photos.find((v) => v.id === current.photo);
   const day = asDate(current.opensOn).toLocaleDateString("ko-KR", {
     month: "long",
     day: "numeric",
   });
   return (
     <Sheet title="우리의 편지" onClose={close}>
-      {p && <Pic photo={p} style={{ aspectRatio: 1.6 }} />}
+      {current.photo && (
+        <Image
+          source={photoSource(current.photo, token)}
+          accessibilityLabel="편지에 담긴 사진"
+          resizeMode="cover"
+          style={read.photo}
+        />
+      )}
       <View style={read.paper}>
         <View style={styles.row}>
           <Text style={read.meta}>
@@ -91,6 +97,12 @@ export function OpenLetter({
 }
 
 const read = StyleSheet.create({
+  photo: {
+    width: "100%",
+    aspectRatio: 1.4,
+    borderRadius: radius.photo,
+    backgroundColor: color.faint,
+  },
   paper: {
     backgroundColor: color.cream,
     borderRadius: radius.card,

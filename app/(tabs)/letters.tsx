@@ -174,9 +174,19 @@ function Row({
     >
       <Who id={l.author} />
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={styles.bold} numberOfLines={1}>
-          {headline}
-        </Text>
+        <View style={[styles.row, { justifyContent: "flex-start", gap: 6 }]}>
+          <Text style={[styles.bold, { flexShrink: 1 }]} numberOfLines={1}>
+            {headline}
+          </Text>
+          {!!l.photo && (
+            <SymbolView
+              name={{ ios: "photo", android: "image" }}
+              size={14}
+              accessibilityLabel="사진 있음"
+              tintColor={color.muted}
+            />
+          )}
+        </View>
         <Text style={styles.hint}>
           {sealed ? `${day(l.opensOn)}에 열려요` : `From. ${from}`}
         </Text>

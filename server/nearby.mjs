@@ -119,5 +119,40 @@ export async function searchPlaces(query, near, key, fetchImpl = fetch) {
     kind: d.category_name.split(" > ").at(-1) || d.category_group_name,
     address: d.road_address_name || d.address_name,
     url: d.place_url,
+    lat: Number(d.y),
+    lng: Number(d.x),
+  }));
+}
+
+// Neighbourhoods by name ("망원동", "해운대구") for picking a course area anywhere.
+export async function searchRegions(query, key, fetchImpl = fetch) {
+  const text = typeof query === "string" ? query.trim() : "";
+  if (!text || text.length > 30)
+    throw Object.assign(
+      new Error("지역 이름을 1자에서 30자까지 넣어 주세요."),
+      { status: 400 },
+    );
+  if (!key)
+    throw Object.assign(
+      new Error("카카오 키가 없어서 지역을 검색할 수 없어요."),
+      { status: 503 },
+    );
+  const res = await fetchImpl(
+    "https://dapi.kakao.com/v2/local/search/address.json?" +
+      new URLSearchParams({ query: text, size: "10" }),
+    {
+      headers: { Authorization: "KakaoAK " + key },
+      signal: AbortSignal.timeout(5000),
+    },
+  );
+  if (!res.ok)
+    throw Object.assign(new Error("지역을 검색하지 못했어요."), {
+      status: 502,
+    });
+  return (await res.json()).documents.map((d) => ({
+    name: d.address_name.split(" ").at(-1),
+    address: d.address_name,
+    lat: Number(d.y),
+    lng: Number(d.x),
   }));
 }

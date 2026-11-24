@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { SymbolView } from "expo-symbols";
 import { asDate, memberName, useRoom, type Letter } from "../../src/data";
 import {
   Button,
@@ -15,22 +16,40 @@ import {
 import { Compose } from "../../src/moments";
 import { OpenLetter } from "../../src/open-letter";
 import { Envelope } from "../../src/envelope";
+import { Who } from "../../src/day-log";
+import { Image } from "react-native";
 
 const day = (key: string) =>
   asDate(key).toLocaleDateString("ko-KR", { month: "long", day: "numeric" });
+const filters = ["전체", "받은 편지", "보낸 편지"] as const;
 
 export default function Letters() {
   const { data } = useRoom();
   const [mode, setMode] = useState<"night" | "special" | null>(null),
-    [selected, setSelected] = useState<Letter | null>(null);
+    [selected, setSelected] = useState<Letter | null>(null),
+    [filter, setFilter] = useState<(typeof filters)[number]>("전체");
   if (!data) return null;
+  const partner = data.members.find((m) => m.id !== data.me)?.name ?? "너";
+  const shown = data.letters.filter((l) =>
+    filter === "받은 편지"
+      ? l.author !== data.me
+      : filter === "보낸 편지"
+        ? l.author === data.me
+        : true,
+  );
+  const waiting = shown.filter((l) => l.opensOn > data.today);
+  // Opened letters, newest first, grouped by month so a long history stays easy to scan.
+  const months = new Map<string, Letter[]>();
+  for (const l of shown.filter((l) => l.opensOn <= data.today))
+    months.set(l.opensOn.slice(0, 7), [
+      ...(months.get(l.opensOn.slice(0, 7)) ?? []),
+      l,
+    ]);
   return (
     <Screen>
       <Title>우리 편지함</Title>
       <Envelope
-        note={
-          "To. " + (data.members.find((m) => m.id !== data.me)?.name ?? "너")
-        }
+        note={"To. " + partner}
         label="밤 편지지 꺼내기"
         onPress={() => setMode("night")}
       />
@@ -41,7 +60,7 @@ export default function Letters() {
         onPress={() => setMode("special")}
       />
       <H>주고받은 편지</H>
-      {!data.letters.length && (
+      {!data.letters.length ? (
         <View style={box.empty}>
           <Image
             source={require("../../assets/bunny-piggy-waiting.png")}
@@ -51,44 +70,53 @@ export default function Letters() {
           />
           <Hint>처음 건넨 편지가 여기에 남아요.</Hint>
         </View>
+      ) : (
+        <View style={[styles.row, { justifyContent: "flex-start", gap: 6 }]}>
+          {filters.map((f) => (
+            <Pressable
+              key={f}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: filter === f }}
+              onPress={() => setFilter(f)}
+              style={[box.tab, filter === f && box.tabOn]}
+            >
+              <Text
+                style={[styles.bold, filter === f && { color: color.paper }]}
+              >
+                {f}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
       )}
-      {data.letters.map((l) => {
-        const from = memberName(data, l.author);
-        // Sealed until its day: only the envelope and the opening date show.
-        if (l.opensOn > data.today)
-          return (
-            <View key={l.id} style={{ gap: 6 }}>
-              <Text style={box.from}>From. {from}</Text>
-              <Envelope
-                height={112}
-                stamp={day(l.opensOn) + "에 열어요"}
-                title={l.title}
-                label={`${from}의 봉인된 편지, ${day(l.opensOn)}에 열려요`}
-                onPress={
-                  l.author === data.me ? () => setSelected(l) : undefined
-                }
-              />
-            </View>
-          );
-        return (
-          <Pressable
-            key={l.id}
-            accessibilityRole="button"
-            accessibilityLabel={`${from}의 편지, ${day(l.opensOn)}`}
-            onPress={() => setSelected(l)}
-            style={({ pressed }) => [box.letter, pressed && { opacity: 0.8 }]}
-          >
-            <View style={styles.row}>
-              <Text style={box.from}>From. {from}</Text>
-              <Text style={box.from}>{day(l.opensOn)}</Text>
-            </View>
-            {!!l.title && <Text style={styles.bold}>{l.title}</Text>}
-            <Text numberOfLines={3} style={box.preview}>
-              {l.body}
-            </Text>
-          </Pressable>
-        );
-      })}
+      {waiting.length > 0 && (
+        <View style={box.group}>
+          <Text style={box.month}>기다리는 편지</Text>
+          {waiting.map((l) => (
+            <Row
+              key={l.id}
+              letter={l}
+              sealed
+              onPress={l.author === data.me ? () => setSelected(l) : undefined}
+            />
+          ))}
+        </View>
+      )}
+      {[...months].map(([month, list]) => (
+        <View key={month} style={box.group}>
+          <Text style={box.month}>
+            {Number(month.slice(0, 4))}년 {Number(month.slice(5))}월
+          </Text>
+          {list.map((l) => (
+            <Row key={l.id} letter={l} onPress={() => setSelected(l)} />
+          ))}
+        </View>
+      ))}
+      {!!data.letters.length && !shown.length && (
+        <Hint>
+          아직 {filter === "받은 편지" ? "받은" : "보낸"} 편지가 없어요.
+        </Hint>
+      )}
       {mode && (
         <Compose scheduled={mode === "special"} close={() => setMode(null)} />
       )}
@@ -99,17 +127,84 @@ export default function Letters() {
   );
 }
 
+// One compact line per letter: who, title or first line, and the day.
+function Row({
+  letter: l,
+  sealed = false,
+  onPress,
+}: {
+  letter: Letter;
+  sealed?: boolean;
+  onPress?: () => void;
+}) {
+  const { data } = useRoom();
+  const from = memberName(data!, l.author);
+  const headline =
+    l.title || (sealed ? "봉인된 편지" : (l.body ?? "").split("\n")[0]);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${from}의 편지 ${headline}, ${day(l.opensOn)}${sealed ? "에 열려요" : ""}`}
+      disabled={!onPress}
+      onPress={onPress}
+      style={({ pressed }) => [box.row, pressed && { opacity: 0.7 }]}
+    >
+      <Who id={l.author} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={styles.bold} numberOfLines={1}>
+          {headline}
+        </Text>
+        <Text style={styles.hint}>
+          {sealed ? `${day(l.opensOn)}에 열려요` : `From. ${from}`}
+        </Text>
+      </View>
+      {sealed ? (
+        <SymbolView
+          name={{ ios: "lock.fill", android: "lock" }}
+          size={15}
+          tintColor={color.green}
+        />
+      ) : (
+        <Text style={box.date}>
+          {Number(l.opensOn.slice(5, 7))}/{Number(l.opensOn.slice(8))}
+        </Text>
+      )}
+    </Pressable>
+  );
+}
+
 const box = StyleSheet.create({
   empty: { alignItems: "center", gap: 8, paddingVertical: 8 },
   waiting: { width: 240, height: 204 },
-  from: { fontFamily: hand, fontSize: 20, color: color.ink },
-  letter: {
+  tab: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    justifyContent: "center",
+    borderRadius: radius.control,
+    backgroundColor: color.faint,
+  },
+  tabOn: { backgroundColor: color.green },
+  group: {
     backgroundColor: color.cream,
     borderRadius: radius.card,
     borderWidth: 1,
     borderColor: color.line,
-    padding: 16,
-    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
-  preview: { fontSize: 16, lineHeight: 26, color: color.ink },
+  month: {
+    fontFamily: hand,
+    fontSize: 22,
+    color: color.green,
+    paddingVertical: 4,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 60,
+    borderTopWidth: 1,
+    borderTopColor: color.line,
+  },
+  date: { fontFamily: hand, fontSize: 21, color: color.ink },
 });

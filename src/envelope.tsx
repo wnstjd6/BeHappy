@@ -79,57 +79,97 @@ export function Envelope({
   );
 }
 
-// After sending: the sheet slips into the envelope, which then flies off once.
+// After sending: the sheet slips into the envelope, a little bird flies in, picks it up
+// and carries it away to the partner.
 export function SendAway({ to, onDone }: { to: string; onDone: () => void }) {
-  const slip = useRef(new Animated.Value(0)).current;
-  const fly = useRef(new Animated.Value(0)).current;
+  // One timeline drives every part, so the steps can never fall out of order.
+  const t = useRef(new Animated.Value(0)).current;
+  const wing = useRef(new Animated.Value(0)).current;
   useEffect(() => {
+    let stopped = false;
     void AccessibilityInfo.isReduceMotionEnabled().then((still) => {
+      if (stopped) return;
       if (still) {
-        setTimeout(onDone, 700);
+        setTimeout(onDone, 900);
         return;
       }
-      Animated.sequence([
-        Animated.timing(slip, {
-          toValue: 1,
-          duration: 650,
-          easing: Easing.inOut(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.delay(180),
-        Animated.timing(fly, {
-          toValue: 1,
-          duration: 560,
-          easing: Easing.in(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]).start(onDone);
-    });
-  }, []);
-  return (
-    <View accessibilityLabel="편지를 봉투에 넣어 보내는 중" style={send.stage}>
-      <Animated.View
-        style={{
-          gap: 0,
-          opacity: fly.interpolate({
-            inputRange: [0, 0.8, 1],
-            outputRange: [1, 1, 0],
+      const flap = Animated.loop(
+        Animated.sequence([
+          Animated.timing(wing, {
+            toValue: 1,
+            duration: 130,
+            useNativeDriver: true,
           }),
-          transform: [
-            {
-              translateY: fly.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, -420],
-              }),
-            },
-            {
-              rotate: fly.interpolate({
-                inputRange: [0, 1],
-                outputRange: ["0deg", "-10deg"],
-              }),
-            },
-          ],
-        }}
+          Animated.timing(wing, {
+            toValue: 0,
+            duration: 130,
+            useNativeDriver: true,
+          }),
+        ]),
+      );
+      flap.start();
+      Animated.timing(t, {
+        toValue: 1,
+        duration: 2800,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        flap.stop();
+        if (finished) onDone();
+      });
+    });
+    return () => {
+      stopped = true;
+    };
+  }, []);
+  // 0–0.22 the sheet slips in, 0.22–0.52 the bird flies over, 0.62–1 it carries the envelope off.
+  const slip = t.interpolate({
+    inputRange: [0, 0.22, 1],
+    outputRange: [0, 1, 1],
+    easing: Easing.inOut(Easing.cubic),
+  });
+  const arrive = t.interpolate({
+    inputRange: [0, 0.22, 0.52, 1],
+    outputRange: [0, 0, 1, 1],
+  });
+  const carry = t.interpolate({
+    inputRange: [0, 0.62, 1],
+    outputRange: [0, 0, 1],
+    easing: Easing.in(Easing.quad),
+  });
+  const away = (to: number) =>
+    carry.interpolate({ inputRange: [0, 1], outputRange: [0, to] });
+  return (
+    <View
+      accessibilityLabel={`새가 ${to}에게 편지를 전하러 가는 중`}
+      style={send.stage}
+    >
+      <Animated.View
+        style={[
+          send.parcel,
+          {
+            opacity: carry.interpolate({
+              inputRange: [0, 0.85, 1],
+              outputRange: [1, 1, 0],
+            }),
+            transform: [
+              { translateX: away(240) },
+              { translateY: away(-300) },
+              {
+                scale: carry.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [1, 0.35],
+                }),
+              },
+              {
+                rotate: carry.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: ["0deg", "-12deg"],
+                }),
+              },
+            ],
+          },
+        ]}
       >
         <Animated.View
           style={[
@@ -139,23 +179,82 @@ export function SendAway({ to, onDone }: { to: string; onDone: () => void }) {
                 {
                   translateY: slip.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [0, 130],
+                    outputRange: [0, 64],
                   }),
                 },
               ],
+              // Fully tucked in by the end, so no edge peeks out below the envelope.
+              opacity: slip.interpolate({
+                inputRange: [0, 0.8, 1],
+                outputRange: [1, 1, 0],
+              }),
             },
           ]}
         >
           <Text style={send.line}>To. {to}</Text>
           <View style={send.rule} />
-          <View style={send.rule} />
           <View style={[send.rule, { width: "60%" }]} />
         </Animated.View>
-        <View style={{ marginTop: -40 }}>
-          <Envelope label="봉투" note={"To. " + to} />
+        <View style={{ marginTop: -24 }}>
+          <Envelope label="봉투" note={"To. " + to} height={104} />
         </View>
       </Animated.View>
-      <Text style={send.done}>편지를 보냈어요</Text>
+      <Animated.View
+        style={[
+          send.bird,
+          {
+            opacity: arrive.interpolate({
+              inputRange: [0, 0.2, 1],
+              outputRange: [0, 1, 1],
+            }),
+            transform: [
+              {
+                translateX: Animated.add(
+                  arrive.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [-200, 0],
+                  }),
+                  away(240),
+                ),
+              },
+              {
+                translateY: Animated.add(
+                  arrive.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [-160, 0],
+                  }),
+                  away(-300),
+                ),
+              },
+              {
+                scale: carry.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [1, 0.6],
+                }),
+              },
+              {
+                scaleY: wing.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [1, 0.72],
+                }),
+              },
+              {
+                rotate: wing.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: ["-6deg", "6deg"],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <SymbolView
+          name={{ ios: "bird.fill", android: "flutter_dash" }}
+          size={52}
+          tintColor={color.green}
+        />
+      </Animated.View>
+      <Text style={send.done}>{to}에게 편지를 보냈어요</Text>
     </View>
   );
 }
@@ -215,16 +314,20 @@ const env = StyleSheet.create({
 });
 
 const send = StyleSheet.create({
+  // Small enough to look like something a bird could carry.
+  parcel: { alignSelf: "center", width: 200 },
+  // The bird hovers right above the envelope's seal before lifting it.
+  bird: { position: "absolute", alignSelf: "center", bottom: 128 },
   stage: {
-    height: 420,
+    height: 440,
     justifyContent: "flex-end",
     gap: 16,
     paddingBottom: 24,
   },
   sheet: {
     alignSelf: "center",
-    width: "74%",
-    height: 150,
+    width: "78%",
+    height: 88,
     backgroundColor: color.cream,
     borderRadius: radius.photo,
     borderWidth: 1,

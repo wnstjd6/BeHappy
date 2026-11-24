@@ -3,6 +3,7 @@ import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { asDate, memberName, photoSource, useRoom, type Letter } from "./data";
 import {
   Button,
+  Hint,
   Pic,
   Sheet,
   color,
@@ -12,6 +13,8 @@ import {
   useSubmit,
 } from "./ui";
 import { Compose } from "./moments";
+import { lockNote } from "./letter-lock";
+import { locate } from "./nearby";
 
 // Reading stays calm: the same cream sheet, no motion.
 export function OpenLetter({
@@ -65,9 +68,28 @@ export function OpenLetter({
         </View>
         {!!current.title && <Text style={styles.bold}>{current.title}</Text>}
         <Text selectable style={read.body}>
-          {current.body ?? day + "에 봉투가 열려요."}
+          {current.body ?? lockNote(current) ?? day + "에 봉투가 열려요."}
         </Text>
       </View>
+      {mine && lockNote(current) && (
+        <Hint>{lockNote(current)}. 아직 열어 보지 않았어요.</Hint>
+      )}
+      {!mine && current.body === null && current.lock && (
+        <Button
+          title={
+            current.lock === "place" ? "여기서 열어 보기" : "오늘 꺼내 볼게요"
+          }
+          disabled={busy}
+          onPress={() =>
+            void run(async () => {
+              const here = current.lock === "place" ? await locate() : {};
+              if (!here)
+                throw new Error("위치 권한을 허용해야 이 편지를 열 수 있어요.");
+              await write(`/letters/${current.id}/open`, here);
+            })
+          }
+        />
+      )}
       {mine && (
         <>
           <Button

@@ -14,6 +14,19 @@ const clean = (value, limit, required = true) => {
     fail(400, "입력한 내용의 길이를 확인해 주세요.");
   return text;
 };
+const OPEN_RADIUS = 200;
+// Haversine; NaN (missing or bad coordinates) never counts as near.
+function metersBetween(a, b) {
+  const rad = Math.PI / 180,
+    dLat = (Number(b.lat) - a.lat) * rad,
+    dLng = (Number(b.lng) - a.lng) * rad;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * rad) *
+      Math.cos(Number(b.lat) * rad) *
+      Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
 function validDay(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return false;
   const date = new Date(value + "T12:00:00Z");
@@ -208,6 +221,12 @@ export function createService(
   // Photos shared together form one daily record; older rows stand alone.
   addColumn("photos", "post", "TEXT NOT NULL DEFAULT ''");
   addColumn("letters", "title", "TEXT NOT NULL DEFAULT ''");
+  // '' opens by date; 'place' near (lat,lng); 'hard' when the partner chooses.
+  addColumn("letters", "lock", "TEXT NOT NULL DEFAULT ''");
+  addColumn("letters", "place", "TEXT NOT NULL DEFAULT ''");
+  addColumn("letters", "lat", "REAL");
+  addColumn("letters", "lng", "REAL");
+  addColumn("letters", "openedAt", "TEXT");
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -599,7 +618,7 @@ export function createService(
           me.room,
         ),
         letters: all(
-          "SELECT id,author,CASE WHEN author=? OR opensOn<=? THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,CASE WHEN author=? OR opensOn<=? THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+          "SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
           me.id,
           today,
           me.id,
@@ -1125,9 +1144,19 @@ export function createService(
     if (method === "POST" && path === "/letters") {
       const request = clean(body.request, 100),
         text = clean(body.body, 6000),
-        day = body.opensOn || today;
+        day = body.opensOn || today,
+        lock = body.lock || "",
+        place = lock === "place" ? clean(body.place, 60) : "",
+        lat = lock === "place" ? Number(body.lat) : null,
+        lng = lock === "place" ? Number(body.lng) : null;
       if (!validDay(day) || day < today)
         fail(400, "오늘 이후 날짜를 골라 주세요.");
+      if (
+        !["", "place", "hard"].includes(lock) ||
+        (lock && day !== today) ||
+        (lock === "place" && !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180))
+      )
+        fail(400, "편지가 열릴 조건을 다시 골라 주세요.");
       const photo = clean(body.photo, 80, false) || null;
       if (
         photo &&
@@ -1135,7 +1164,7 @@ export function createService(
       )
         fail(404, "사진을 찾지 못했어요.");
       const saved = run(
-        "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title,lock,place,lat,lng) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
         me.id,
@@ -1145,8 +1174,22 @@ export function createService(
         stamp,
         request,
         clean(body.title, 40, false),
+        lock,
+        place,
+        lat,
+        lng,
       );
-      if (saved.changes)
+      if (saved.changes && lock)
+        tell(
+          lock === "place"
+            ? `${me.name}님이 ${place}에서 열리는 편지를 남겼어요`
+            : `${me.name}님이 힘든 날 열어 볼 편지를 남겼어요`,
+          lock === "place"
+            ? "그곳에 가면 열어 볼 수 있어요."
+            : "마음이 지친 날 꺼내 보세요.",
+          "/letters",
+        );
+      else if (saved.changes)
         tell(
           day === today
             ? `${me.name}님의 편지가 도착했어요`
@@ -1156,6 +1199,35 @@ export function createService(
             : "그날이 오면 열어 볼 수 있어요.",
           "/letters",
         );
+      return { ok: true };
+    }
+    // Only the partner opens a condition letter; a place letter checks they are there.
+    if (
+      parts[1] === "letters" &&
+      parts[3] === "open" &&
+      parts.length === 4 &&
+      method === "POST"
+    ) {
+      const letter = get(
+        "SELECT lock,lat,lng FROM letters WHERE id=? AND room=? AND author<>? AND lock<>'' AND openedAt IS NULL",
+        parts[2],
+        me.room,
+        me.id,
+      );
+      if (!letter) fail(404, "열 수 있는 편지를 찾지 못했어요.");
+      if (
+        letter.lock === "place" &&
+        !(metersBetween(letter, body) <= OPEN_RADIUS)
+      )
+        fail(403, "아직 그곳이 아니에요. 가까이 가서 다시 열어 보세요.");
+      run("UPDATE letters SET openedAt=? WHERE id=?", stamp, parts[2]);
+      tell(
+        `${me.name}님이 편지를 열었어요`,
+        letter.lock === "place"
+          ? "편지가 기다리던 곳에 도착했어요."
+          : "오늘 안부를 먼저 물어봐 주세요.",
+        "/letters",
+      );
       return { ok: true };
     }
     // Only the writer can rewrite or take back a letter.

@@ -13,6 +13,7 @@ import {
 import { SymbolView } from "expo-symbols";
 import { FIRST_LINE, SendAway } from "./envelope";
 import { AttachPhoto } from "./attach-photo";
+import { LockPicker, lockNote, type Lock } from "./letter-lock";
 import * as Picker from "expo-image-picker";
 import {
   anniversary,
@@ -312,6 +313,7 @@ export function Compose({
         (scheduled ? anniversary(data!.since, data!.today).date : data!.today),
     ),
     [sent, setSent] = useState(false),
+    [lock, setLock] = useState<Lock>({ lock: "" }),
     // A photo-back letter keeps its daily photo; others may tuck one in.
     [attached, setAttached] = useState<string | null>(editing?.photo ?? null);
   const to = data!.members.find((m) => m.id !== data!.me)?.name ?? "너";
@@ -399,12 +401,15 @@ export function Compose({
       {!photo && (
         <AttachPhoto kind="letter" value={attached} onChange={setAttached} />
       )}
+      {!dated && !editing && <LockPicker value={lock} onChange={setLock} />}
       {dated && <Hint>받는 사람은 지정한 날짜부터 읽을 수 있어요.</Hint>}
       <Button
         title={
           editing ? "고친 편지 저장" : scheduled ? "봉투에 담기" : "편지 보내기"
         }
-        disabled={busy || !body.trim()}
+        disabled={
+          busy || !body.trim() || (lock.lock === "place" && !lock.place)
+        }
         onPress={() =>
           void run(async () => {
             if (editing) {
@@ -427,6 +432,7 @@ export function Compose({
               title,
               opensOn: scheduled ? day : undefined,
               photo: photo?.id ?? attached,
+              ...lock,
             });
             setSent(true);
           })
@@ -476,7 +482,7 @@ export function PhotoDetail({
         .map((l) => (
           <Card key={l.id}>
             <Hint>{memberName(data!, l.author)}의 편지</Hint>
-            <P>{l.body ?? l.opensOn + "에 열리는 봉투예요."}</P>
+            <P>{l.body ?? lockNote(l) ?? l.opensOn + "에 열리는 봉투예요."}</P>
           </Card>
         ))}
     </Sheet>

@@ -6,6 +6,7 @@ import {
   asDate,
   dayDiff,
   memberName,
+  unread,
   useRoom,
   type Photo,
   type Letter,
@@ -64,9 +65,7 @@ export default function Today() {
     next = anniversary(data.since, data.today);
   const recent = today.find((x) => x.author !== data.me) ?? today[0];
   const other = data.members.find((m) => m.id !== data.me);
-  const incoming = data.letters.find(
-    (l) => l.author !== data.me && l.opensOn === data.today && l.body !== null,
-  );
+  const incoming = data.letters.find((l) => unread(l, data.me));
   const cover = themes[data.home.theme];
   // Daytime leads with meeting up, evening with the night letter.
   const hour = new Date().getHours();
@@ -85,18 +84,16 @@ export default function Today() {
     letter: (
       <Card>
         <H>하루 마무리</H>
+        {incoming && <Hint>새 편지가 왔어요. 봉투를 눌러 열어 보세요.</Hint>}
+        {/* A new letter takes the envelope's place until it is read. */}
         <Envelope
-          note={"To. " + (other?.name ?? "너")}
-          label="밤 편지지 꺼내기"
-          onPress={() => setSheet("letter")}
+          fresh={!!incoming}
+          note={(incoming ? "From. " : "To. ") + (other?.name ?? "너")}
+          label={incoming ? "새로 온 편지 열기" : "밤 편지지 꺼내기"}
+          onPress={() =>
+            incoming ? setOpenedLetter(incoming) : setSheet("letter")
+          }
         />
-        {incoming && (
-          <Button
-            secondary
-            title="오늘 도착한 편지 읽기"
-            onPress={() => setOpenedLetter(incoming)}
-          />
-        )}
         <Button title="밤 편지 쓰기" onPress={() => setSheet("letter")} />
       </Card>
     ),

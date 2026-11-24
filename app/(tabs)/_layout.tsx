@@ -1,8 +1,13 @@
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { color } from "../../src/ui";
+import { unread, useRoom } from "../../src/data";
 
 // Icons are SF Symbols pre-rendered a bit smaller by scripts/tab-icons.swift.
 export default function TabsLayout() {
+  const { data } = useRoom();
+  const fresh = data
+    ? data.letters.filter((l) => unread(l, data.me)).length
+    : 0;
   return (
     <NativeTabs tintColor={color.green}>
       <NativeTabs.Trigger name="index">
@@ -37,6 +42,9 @@ export default function TabsLayout() {
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="letters">
         <NativeTabs.Trigger.Label>편지함</NativeTabs.Trigger.Label>
+        {fresh > 0 && (
+          <NativeTabs.Trigger.Badge>{String(fresh)}</NativeTabs.Trigger.Badge>
+        )}
         <NativeTabs.Trigger.Icon
           src={{
             default: require("../../assets/tabs/envelope.png"),

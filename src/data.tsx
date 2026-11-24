@@ -58,7 +58,12 @@ export type Letter = {
   lock: "" | "place" | "hard";
   place: string;
   openedAt: string | null;
+  // When the partner first read it; null while unread or still sealed.
+  readAt: string | null;
 };
+// A letter to me that I can read but have not opened yet.
+export const unread = (l: Letter, me: string) =>
+  l.author !== me && l.body !== null && !l.readAt;
 export type DateLog = {
   id: string;
   author: string;

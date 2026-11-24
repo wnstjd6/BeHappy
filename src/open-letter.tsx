@@ -1,6 +1,13 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { asDate, memberName, photoSource, useRoom, type Letter } from "./data";
+import {
+  asDate,
+  memberName,
+  photoSource,
+  unread,
+  useRoom,
+  type Letter,
+} from "./data";
 import {
   Button,
   Hint,
@@ -29,6 +36,12 @@ export function OpenLetter({
     [editing, setEditing] = useState(false);
   const current = data!.letters.find((l) => l.id === letter.id) ?? letter;
   const mine = current.author === data!.me;
+  const fresh = unread(current, data!.me);
+  // Reading it here is what clears the badge and the new-letter envelope.
+  useEffect(() => {
+    if (fresh)
+      void write(`/letters/${current.id}/read`, {}).catch(() => undefined);
+  }, [fresh, current.id]);
   if (editing && current.body !== null)
     return <Compose editing={current} close={() => setEditing(false)} />;
   function remove() {

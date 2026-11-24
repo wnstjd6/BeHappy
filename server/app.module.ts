@@ -316,6 +316,17 @@ class CoupleController {
     return this.store.handle(req, "/letters");
   }
 
+  // open (a condition letter) or read (mark it read); the service checks which.
+  @Post("letters/:id/:action")
+  @HttpCode(200)
+  letterAction(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Param("action") action: string,
+  ) {
+    return this.store.handle(req, `/letters/${id}/${action}`);
+  }
+
   @Put("posts/:id")
   editPost(@Req() req: Request, @Param("id") id: string) {
     return this.store.handle(req, "/posts/" + id);

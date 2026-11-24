@@ -48,7 +48,7 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Icon
           src={{
             default: require("../../assets/tabs/envelope.png"),
-            selected: require("../../assets/tabs/envelope-fill.png"),
+            selected: require("../../assets/tabs/envelope-open-fill.png"),
           }}
           renderingMode="template"
           md="mail"

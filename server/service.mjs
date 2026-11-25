@@ -14,6 +14,45 @@ const clean = (value, limit, required = true) => {
     fail(400, "입력한 내용의 길이를 확인해 주세요.");
   return text;
 };
+// Strokes are [[x, y, ms], ...] per stroke; x and y in canvas widths.
+const MAX_POINTS = 20000;
+function cleanStrokes(value) {
+  if (value === undefined || value === null) return "";
+  let points = 0;
+  const ok =
+    Array.isArray(value) &&
+    value.length <= 500 &&
+    value.every(
+      (stroke) =>
+        Array.isArray(stroke) &&
+        stroke.length > 0 &&
+        (points += stroke.length) <= MAX_POINTS &&
+        stroke.every(
+          (p) =>
+            Array.isArray(p) &&
+            p.length === 3 &&
+            p.every(Number.isFinite) &&
+            p[0] >= -0.1 &&
+            p[0] <= 1.1 &&
+            p[1] >= -0.1 &&
+            p[1] <= 5 &&
+            p[2] >= 0 &&
+            p[2] <= 3600000,
+        ),
+    );
+  if (!ok) fail(400, "손글씨를 저장하지 못했어요. 다시 써 주세요.");
+  return value.length
+    ? JSON.stringify(
+        value.map((stroke) =>
+          stroke.map(([x, y, ms]) => [
+            Math.round(x * 1e4) / 1e4,
+            Math.round(y * 1e4) / 1e4,
+            Math.round(ms),
+          ]),
+        ),
+      )
+    : "";
+}
 const OPEN_RADIUS = 200;
 // Haversine; NaN (missing or bad coordinates) never counts as near.
 function metersBetween(a, b) {
@@ -228,6 +267,7 @@ export function createService(
   addColumn("letters", "lat", "REAL");
   addColumn("letters", "lng", "REAL");
   addColumn("letters", "openedAt", "TEXT");
+  addColumn("letters", "strokes", "TEXT NOT NULL DEFAULT ''");
   // When the partner first read it; letters from before this column count as read.
   if (
     !db
@@ -651,7 +691,7 @@ export function createService(
         ),
         meet: meetState(),
         letters: all(
-          "SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+          "SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,strokes<>'' AS hand,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
           me.id,
           today,
           me.id,
@@ -1175,8 +1215,10 @@ export function createService(
       return { ok: true };
     }
     if (method === "POST" && path === "/letters") {
-      const request = clean(body.request, 100),
-        text = clean(body.body, 6000),
+      // A handwritten letter may have no typed text.
+      const strokes = cleanStrokes(body.strokes),
+        request = clean(body.request, 100),
+        text = clean(body.body, 6000, !strokes),
         day = body.opensOn || today,
         lock = body.lock || "",
         place = lock === "place" ? clean(body.place, 60) : "",
@@ -1197,7 +1239,7 @@ export function createService(
       )
         fail(404, "사진을 찾지 못했어요.");
       const saved = run(
-        "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title,lock,place,lat,lng) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title,lock,place,lat,lng,strokes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
         me.id,
@@ -1211,6 +1253,7 @@ export function createService(
         place,
         lat,
         lng,
+        strokes,
       );
       if (saved.changes && lock)
         tell(
@@ -1291,6 +1334,23 @@ export function createService(
       );
       return { ok: true };
     }
+    // Strokes come on their own so /state stays light; sealed rules match the body.
+    if (
+      parts[1] === "letters" &&
+      parts[3] === "strokes" &&
+      parts.length === 4 &&
+      method === "GET"
+    ) {
+      const letter = get(
+        "SELECT strokes FROM letters WHERE id=? AND room=? AND (author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)))",
+        parts[2],
+        me.room,
+        me.id,
+        today,
+      );
+      if (!letter) fail(404, "편지를 찾지 못했어요.");
+      return { strokes: letter.strokes ? JSON.parse(letter.strokes) : [] };
+    }
     // Only the reader marks a letter read, and only once it can be read.
     if (
       parts[1] === "letters" &&
@@ -1318,7 +1378,7 @@ export function createService(
     // Only the writer can rewrite or take back a letter.
     if (parts[1] === "letters" && parts.length === 3 && method === "PUT") {
       const letter = get(
-        "SELECT opensOn FROM letters WHERE id=? AND room=? AND author=?",
+        "SELECT opensOn,strokes FROM letters WHERE id=? AND room=? AND author=?",
         parts[2],
         me.room,
         me.id,
@@ -1334,12 +1394,15 @@ export function createService(
         !get("SELECT id FROM photos WHERE id=? AND room=?", photo, me.room)
       )
         fail(404, "사진을 찾지 못했어요.");
+      const strokes =
+        "strokes" in body ? cleanStrokes(body.strokes) : letter.strokes;
       run(
-        "UPDATE letters SET body=?,title=?,opensOn=?,photo=COALESCE(?,photo) WHERE id=?",
-        clean(body.body, 6000),
+        "UPDATE letters SET body=?,title=?,opensOn=?,photo=COALESCE(?,photo),strokes=? WHERE id=?",
+        clean(body.body, 6000, !strokes),
         clean(body.title, 40, false),
         day,
         photo ?? null,
+        strokes,
         parts[2],
       );
       if (photo === null)

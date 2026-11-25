@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
+  Modal,
   PanResponder,
   Pressable,
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
-import { color, styles } from "./ui";
+import { H, color, styles } from "./ui";
 
 // One stroke is [[x, y, ms], ...]; x and y are in canvas widths so any screen
 // size redraws the same shape, ms counts from the letter's first touch.
@@ -32,8 +34,9 @@ export function HandCanvas({
   strokes: Stroke[];
   onChange: (s: Stroke[]) => void;
 }) {
-  const [width, setWidth] = useState(0),
+  const [size, setSize] = useState({ width: 0, height: 0 }),
     [live, setLive] = useState<Stroke | null>(null);
+  const width = size.width;
   // Refs so the responder, made once, always sees the latest values.
   const at = useRef({
     width,
@@ -48,6 +51,12 @@ export function HandCanvas({
   const point = (x: number, y: number): number[] => {
     const w = at.current.width || 1;
     return [x / w, y / w, Date.now() - at.current.t0];
+  };
+  const finish = () => {
+    if (at.current.live)
+      at.current.onChange([...at.current.strokes, at.current.live]);
+    at.current.live = null;
+    setLive(null);
   };
   const responder = useRef(
     PanResponder.create({
@@ -72,26 +81,23 @@ export function HandCanvas({
         ];
         setLive(at.current.live);
       },
-      onPanResponderRelease: () => {
-        if (at.current.live)
-          at.current.onChange([...at.current.strokes, at.current.live]);
-        at.current.live = null;
-        setLive(null);
-      },
+      onPanResponderRelease: () => finish(),
+      // If anything else takes the touch, keep what was drawn so far.
+      onPanResponderTerminate: () => finish(),
     }),
   ).current;
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ flex: 1, gap: 10 }}>
       <View
         accessible
         accessibilityLabel="손글씨 쓰는 칸"
         accessibilityHint="손가락으로 편지를 써 주세요."
-        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-        style={{ height: 320 }}
+        onLayout={(e) => setSize(e.nativeEvent.layout)}
+        style={{ flex: 1 }}
         {...responder.panHandlers}
       >
         {width > 0 && (
-          <Svg width={width} height={320} pointerEvents="none">
+          <Svg width={width} height={size.height} pointerEvents="none">
             {[...strokes, ...(live ? [live] : [])].map((s, i) => (
               <Path key={i} d={path(s, width)} {...ink} />
             ))}
@@ -168,7 +174,14 @@ function timeline(strokes: Stroke[]) {
   };
 }
 
-export function HandReplay({ strokes }: { strokes: Stroke[] }) {
+export function HandReplay({
+  strokes,
+  still = false,
+}: {
+  strokes: Stroke[];
+  // Show the finished letter at once (a preview while composing).
+  still?: boolean;
+}) {
   const [width, setWidth] = useState(0),
     [now, setNow] = useState(0),
     [run, setRun] = useState(0);
@@ -180,9 +193,9 @@ export function HandReplay({ strokes }: { strokes: Stroke[] }) {
   useEffect(() => {
     let frame = 0,
       alive = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((still) => {
+    void AccessibilityInfo.isReduceMotionEnabled().then((shown) => {
       if (!alive) return;
-      if (still) return setNow(Infinity);
+      if (still || shown) return setNow(Infinity);
       const start = Date.now();
       const tick = () => {
         const t = Date.now() - start;
@@ -195,7 +208,7 @@ export function HandReplay({ strokes }: { strokes: Stroke[] }) {
       alive = false;
       cancelAnimationFrame(frame);
     };
-  }, [run, end]);
+  }, [run, end, still]);
   return (
     <View style={{ gap: 8 }}>
       <View
@@ -215,7 +228,7 @@ export function HandReplay({ strokes }: { strokes: Stroke[] }) {
           </Svg>
         )}
       </View>
-      {now >= end && end > 0 && (
+      {!still && now >= end && end > 0 && (
         <View style={{ alignItems: "flex-end" }}>
           <Link
             title="쓰는 모습 다시 보기"
@@ -225,5 +238,55 @@ export function HandReplay({ strokes }: { strokes: Stroke[] }) {
         </View>
       )}
     </View>
+  );
+}
+
+// Writing gets the whole screen: no sheet to scroll or pull down under the pen.
+export function HandPad({
+  strokes,
+  onChange,
+  close,
+}: {
+  strokes: Stroke[];
+  onChange: (s: Stroke[]) => void;
+  close: () => void;
+}) {
+  // A full-screen modal sits under the status bar, so pad by the real insets.
+  const inset = useSafeAreaInsets();
+  return (
+    <Modal
+      visible
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={close}
+    >
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: color.cream,
+          paddingHorizontal: 20,
+          paddingTop: inset.top + 8,
+          paddingBottom: inset.bottom + 8,
+          gap: 12,
+        }}
+      >
+        <View style={styles.row}>
+          <H>손글씨로 쓰기</H>
+          <Pressable accessibilityRole="button" onPress={close} hitSlop={8}>
+            <Text
+              style={{
+                color: color.green,
+                fontSize: 17,
+                fontWeight: "600",
+                padding: 10,
+              }}
+            >
+              다 썼어요
+            </Text>
+          </Pressable>
+        </View>
+        <HandCanvas strokes={strokes} onChange={onChange} />
+      </View>
+    </Modal>
   );
 }

@@ -14,7 +14,7 @@ import { SymbolView } from "expo-symbols";
 import { FIRST_LINE, SendAway } from "./envelope";
 import { AttachPhoto } from "./attach-photo";
 import { Choices, LockPicker, lockNote, type Lock } from "./letter-lock";
-import { HandCanvas, type Stroke } from "./handwriting";
+import { HandPad, HandReplay, type Stroke } from "./handwriting";
 import * as Picker from "expo-image-picker";
 import {
   anniversary,
@@ -319,7 +319,8 @@ export function Compose({
     [hand, setHand] = useState<"type" | "hand">(
       editing?.hand ? "hand" : "type",
     ),
-    [strokes, setStrokes] = useState<Stroke[]>([]);
+    [strokes, setStrokes] = useState<Stroke[]>([]),
+    [pad, setPad] = useState(false);
   // A handwritten letter being rewritten starts from its own strokes.
   useEffect(() => {
     if (editing?.hand)
@@ -389,8 +390,18 @@ export function Compose({
           ["type", "타자로"],
           ["hand", "손글씨로"],
         ]}
-        onChange={setHand}
+        onChange={(next) => {
+          setHand(next);
+          if (next === "hand" && !strokes.length) setPad(true);
+        }}
       />
+      {pad && (
+        <HandPad
+          strokes={strokes}
+          onChange={setStrokes}
+          close={() => setPad(false)}
+        />
+      )}
       <View style={letter.paper}>
         {/* One line: who it's for, the day (a dated letter opens on its own day,
             so today's date would mislead), and the heart seal. */}
@@ -415,7 +426,27 @@ export function Compose({
           </View>
         </View>
         {byHand ? (
-          <HandCanvas strokes={strokes} onChange={setStrokes} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              strokes.length ? "손글씨 이어 쓰기" : "손글씨로 쓰기"
+            }
+            onPress={() => setPad(true)}
+            style={{ minHeight: 200, justifyContent: "center" }}
+          >
+            {strokes.length ? (
+              <>
+                <HandReplay strokes={strokes} still />
+                <Text style={[styles.hint, { textAlign: "right" }]}>
+                  눌러서 이어 쓰기
+                </Text>
+              </>
+            ) : (
+              <Text style={[styles.hint, { textAlign: "center" }]}>
+                눌러서 손글씨로 써 주세요.
+              </Text>
+            )}
+          </Pressable>
         ) : (
           <TextInput
             multiline

@@ -1232,6 +1232,9 @@ export function createService(
         (lock === "place" && !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180))
       )
         fail(400, "편지가 열릴 조건을 다시 골라 주세요.");
+      // Sealed until a day or a condition: the title is all the reader sees.
+      if ((day > today || lock) && !clean(body.title, 40, false))
+        fail(400, "봉투에 적을 제목을 써 주세요.");
       const photo = clean(body.photo, 80, false) || null;
       if (
         photo &&
@@ -1394,6 +1397,8 @@ export function createService(
         !get("SELECT id FROM photos WHERE id=? AND room=?", photo, me.room)
       )
         fail(404, "사진을 찾지 못했어요.");
+      if (day > today && !clean(body.title, 40, false))
+        fail(400, "봉투에 적을 제목을 써 주세요.");
       const strokes =
         "strokes" in body ? cleanStrokes(body.strokes) : letter.strokes;
       run(

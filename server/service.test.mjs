@@ -146,6 +146,7 @@ test("uploads belong to shared local day, preserve earlier photos, support retri
 test("recipient cannot read an anniversary letter before the couple’s local opening date", (t) => {
   const { r, a, b, state, move } = fixture(t);
   r("POST", "/letters", a, {
+    title: "봉투",
     body: "잘 자요.",
     opensOn: "2026-11-21",
     request: "l1",
@@ -535,6 +536,7 @@ test("morning tick reminds both partners once a day and opens scheduled letters"
     request: "m",
   });
   r("POST", "/letters", b, {
+    title: "봉투",
     body: "100일 축하해",
     opensOn: "2026-06-08",
     request: "l",
@@ -1187,7 +1189,12 @@ test("a letter can wait for a place or a hard day, and only the partner can open
     ...cafe,
     request: "p",
   });
-  r("POST", "/letters", a, { body: "힘내", lock: "hard", request: "h" });
+  r("POST", "/letters", a, {
+    title: "봉투",
+    body: "힘내",
+    lock: "hard",
+    request: "h",
+  });
   const [hard, place] = state(b).letters;
   assert.deepEqual(
     [place.lock, place.place, place.body, hard.lock, hard.body],
@@ -1222,6 +1229,7 @@ test("a received letter stays unread until its reader opens it", (t) => {
   const { a, b, r, state } = fixture(t);
   r("POST", "/letters", a, { body: "잘 자", request: "u" });
   r("POST", "/letters", a, {
+    title: "봉투",
     body: "나중에",
     opensOn: "2026-12-25",
     request: "later",
@@ -1275,6 +1283,7 @@ test("a handwritten letter keeps its strokes apart from state and sealed until i
   ];
   r("POST", "/letters", a, { body: "", strokes, request: "h" });
   r("POST", "/letters", a, {
+    title: "봉투",
     body: "",
     strokes,
     opensOn: "2026-12-25",
@@ -1303,6 +1312,22 @@ test("a handwritten letter keeps its strokes apart from state and sealed until i
       }),
     (e) => e.status === 400,
   );
+});
+
+test("a letter that stays sealed needs a title; a letter read right away does not", (t) => {
+  const { a, r } = fixture(t);
+  const send = (extra, request) =>
+    r("POST", "/letters", a, { body: "안녕", request, ...extra });
+  send({}, "now");
+  for (const [extra, request] of [
+    [{ opensOn: "2026-12-25" }, "dated"],
+    [{ lock: "hard" }, "hard"],
+  ])
+    assert.throws(
+      () => send(extra, request),
+      (e) => e.status === 400,
+    );
+  send({ lock: "hard", title: "힘든 날" }, "hard-ok");
 });
 
 test("region search returns neighbourhoods with their centre", async () => {

@@ -329,6 +329,8 @@ export function Compose({
         .catch(() => undefined);
   }, [editing?.id]);
   const byHand = hand === "hand";
+  // Sealed until a day or a condition, the title is all the reader sees first.
+  const needsTitle = (dated || !!lock.lock) && !title.trim();
   // A photo-back letter keeps its daily photo; others may tuck one in.
   const [attached, setAttached] = useState<string | null>(
     editing?.photo ?? null,
@@ -372,6 +374,9 @@ export function Compose({
         placeholder={dated ? "예: 우리 첫 크리스마스" : "예: 오늘 고마웠던 것"}
         maxLength={40}
       />
+      {needsTitle && (
+        <Hint>열리기 전에는 제목만 보여요. 제목을 꼭 적어 주세요.</Hint>
+      )}
       {dated && (
         <>
           <Entry
@@ -474,6 +479,7 @@ export function Compose({
         disabled={
           busy ||
           (byHand ? !strokes.length : !body.trim()) ||
+          needsTitle ||
           (lock.lock === "place" && !lock.place)
         }
         onPress={() =>

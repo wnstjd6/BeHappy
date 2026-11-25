@@ -199,11 +199,14 @@ export function HandCanvas({
     [rubAt, setRubAt] = useState<{ x: number; y: number } | null>(null),
     [pen, setPen] = useState<Pick<Stroke, "c" | "w">>({ c: "ink", w: 2 }),
     // Which screen of the paper is showing; the paper runs on downwards.
-    [page, setPage] = useState(0);
+    [page, setPage] = useState(0),
+    // Pages made with "새 장 만들기", kept even while still blank.
+    [made, setMade] = useState(1);
   const width = size.width;
   // Pages already written on, plus the one showing.
   const used = useMemo(() => bottom(strokes), [strokes]);
   const pages = Math.max(
+    made,
     page + 1,
     size.height ? Math.floor((used * width) / size.height) + 1 : 1,
   );
@@ -340,7 +343,10 @@ export function HandCanvas({
         <Link
           title={page + 1 < pages ? "다음 장" : "새 장 만들기"}
           disabled={page + 1 >= MAX_PAGES}
-          onPress={() => setPage(page + 1)}
+          onPress={() => {
+            setMade(Math.max(made, page + 2));
+            setPage(page + 1);
+          }}
         />
       </View>
       <View style={[styles.row, { gap: 18 }]}>

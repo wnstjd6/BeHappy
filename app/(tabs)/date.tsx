@@ -1,17 +1,19 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Linking,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
+  useWindowDimensions,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { Text } from "../../src/typography";
+import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { keyForWrite, request as api, useRoom } from "../../src/data";
-import { locate, nearestArea, type Spot } from "../../src/nearby";
+import { locate, nearestArea, type Spot, type Region } from "../../src/nearby";
+import { RegionSearch } from "../../src/region-search";
 import { Conversation } from "../../src/conversation";
 import { MealPicker } from "../../src/meal-picker";
 import {
@@ -79,6 +81,12 @@ const walk = (m: number) =>
     ? `걸어서 ${Math.max(1, Math.ceil(m / 70))}분`
     : `${(m / 1000).toFixed(1)}km`;
 export default function Dates() {
+  const { fontScale, width } = useWindowDimensions();
+  const stacked = width / fontScale < 340;
+  const { course: requestedCourse } = useLocalSearchParams<{
+    course?: string;
+  }>();
+  const scroll = useRef<ScrollView>(null);
   const { data, write, token } = useRoom(),
     { busy, run } = useSubmit(),
     send = useSendPlan();
@@ -86,12 +94,29 @@ export default function Dates() {
       Math.floor(Math.random() * courses.length),
     ),
     [area, setArea] = useState<string | null>(null),
+    [showAreas, setShowAreas] = useState(false),
     [edit, setEdit] = useState(false),
     [first, setFirst] = useState(""),
     [second, setSecond] = useState(""),
     [request, setRequest] = useState(""),
-    [spot, setSpot] = useState<Spot | null>(null),
-    [nearby, setNearby] = useState<Nearby | null>(null);
+    [finding, setFinding] = useState(""),
+    [nearby, setNearby] = useState<
+      (Nearby & { center: Spot; region?: Region }) | null
+    >(null);
+  useEffect(() => {
+    if (!requestedCourse) return;
+    const featured = courses.find((item) => item.first === requestedCourse);
+    if (featured) {
+      setNearby(null);
+      setArea(featured.area);
+      setCursor(
+        courses.filter((item) => item.area === featured.area).indexOf(featured),
+      );
+      scroll.current?.scrollTo({ y: 0, animated: false });
+    }
+    // Consume the link so browsing remains independent and a repeat tap reopens the same course.
+    router.setParams({ course: "" });
+  }, [requestedCourse]);
   // Real places around us from the server; falls back to the closest known area.
   // Shares my spot; once both have shared, the course comes from the midpoint.
   async function meetHalfway() {
@@ -110,40 +135,51 @@ export default function Dates() {
       `${partner}님도 '${MID}'을 누르면 둘의 중간에서 만날 곳을 찾아 드려요.`,
     );
   }
-  async function findNearby(here: Spot | null, label = NEAR) {
+  async function findNearby(here: Spot | null, label = NEAR, region?: Region) {
     const at = here ?? (await locate());
     if (!at) {
       Alert.alert("위치 권한이 없어요.", "동네를 직접 골라 주세요.");
       return;
     }
-    setSpot(at);
+    setFinding(label);
     try {
-      setNearby(
-        (await api(`/nearby?lat=${at.lat}&lng=${at.lng}`, token)) as Nearby,
-      );
+      const course = (await api(
+        `/nearby?lat=${at.lat}&lng=${at.lng}`,
+        token,
+      )) as Nearby;
+      setNearby({ ...course, center: at, region });
       setArea(label);
     } catch (error) {
+      if (region)
+        throw new Error(
+          `${label} 주변 코스를 불러오지 못했어요. 다른 동네를 고르거나 다시 시도해 주세요.`,
+        );
       const fallback = nearestArea(at);
+      setNearby(null);
       setArea(fallback);
       setCursor(Math.floor(Math.random() * courses.length));
       Alert.alert(
         `가까운 ${fallback} 코스를 보여 드릴게요.`,
         error instanceof Error ? error.message : undefined,
       );
+    } finally {
+      setFinding("");
     }
   }
   if (!data) return null;
   const { pins, region } = datePins(data);
   const upcoming = data.itineraries.filter((i) => i.day >= data.today);
   const saved = data.photos.filter((p) => p.saved && p.place),
-    near = area === NEAR || area === MID ? nearby : null,
+    near = nearby,
     partner = data.members.find((m) => m.id !== data.me)?.name ?? "상대",
     list = area && !near ? courses.filter((c) => c.area === area) : courses,
     course = near ? { area: area!, ...near } : list[cursor % list.length],
     fromSaved = !area && saved.length > 0;
+  const recordArea =
+    near?.region?.name ?? (fromSaved || near ? "" : course.area);
   const place = fromSaved ? saved[cursor % saved.length].place : course.first;
   return (
-    <Screen>
+    <Screen scrollRef={scroll}>
       <Title>일단 만나</Title>
       <PlanStatus />
       {data.meet.partnerAsked && area !== MID && (
@@ -153,77 +189,82 @@ export default function Dates() {
         </Hint>
       )}
       <View style={[styles.card, tk.ticket]}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 6, paddingHorizontal: 16 }}
-          style={{ marginHorizontal: -16 }}
-        >
+        <View style={[tk.areaHeading, stacked && tk.column]}>
+          <Text accessibilityRole="header" style={tk.area}>
+            {fromSaved ? "찜한 곳에서" : course.area}
+          </Text>
           <Pressable
-            accessibilityRole="radio"
-            accessibilityState={{ checked: area === NEAR, busy }}
+            accessibilityRole="button"
+            accessibilityLabel={`지역 선택, 현재 ${area ?? "전체 지역"}`}
             disabled={busy}
-            onPress={() => void run(() => findNearby(null))}
-            style={[chip.tab, chip.near, area === NEAR && chip.on]}
+            accessibilityState={{ disabled: busy, expanded: showAreas }}
+            onPress={() => setShowAreas(true)}
+            style={tk.chooseArea}
           >
+            <Text style={tk.chooseLabel}>지역 선택</Text>
             <SymbolView
-              name={{ ios: "location.fill", android: "near_me" }}
+              name={{ ios: "chevron.down", android: "expand_more" }}
               size={14}
-              tintColor={area === NEAR ? color.paper : color.green}
+              tintColor={color.green}
             />
-            <Text
-              style={[styles.bold, area === NEAR && { color: color.paper }]}
-            >
-              {NEAR}
-            </Text>
           </Pressable>
-          <Pressable
-            accessibilityRole="radio"
-            accessibilityState={{ checked: area === MID, busy }}
-            disabled={busy}
-            onPress={() => void run(meetHalfway)}
-            style={[chip.tab, chip.near, area === MID && chip.on]}
-          >
-            <SymbolView
-              name={{ ios: "person.2.fill", android: "group" }}
-              size={14}
-              tintColor={area === MID ? color.paper : color.green}
-            />
-            <Text style={[styles.bold, area === MID && { color: color.paper }]}>
-              {MID}
-            </Text>
-          </Pressable>
-          {[null, ...areas].map((a) => (
-            <Pressable
-              key={a ?? "all"}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: area === a }}
-              onPress={() => {
-                setArea(a);
-                setCursor(Math.floor(Math.random() * courses.length));
-              }}
-              style={[chip.tab, area === a && chip.on]}
-            >
-              <Text style={[styles.bold, area === a && { color: color.paper }]}>
-                {a ?? "전체"}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-        <View style={tk.perforation}>
-          <View style={[tk.notch, { left: -27 }]} />
-          <View style={tk.tear}>
-            {Array.from({ length: 40 }, (_, i) => (
-              <View key={i} style={tk.dash} />
-            ))}
-          </View>
-          <View style={[tk.notch, { right: -27 }]} />
         </View>
+        <View style={[tk.shortcuts, stacked && tk.column]}>
+          {[NEAR, MID].map((mode) => {
+            const active = area === mode;
+            return (
+              <Pressable
+                key={mode}
+                accessibilityRole="button"
+                accessibilityLabel={mode}
+                accessibilityState={{ selected: active, disabled: busy }}
+                disabled={busy}
+                onPress={() =>
+                  void run(mode === NEAR ? () => findNearby(null) : meetHalfway)
+                }
+                style={({ pressed }) => [
+                  tk.shortcut,
+                  !stacked && { flex: 1 },
+                  active && tk.active,
+                  pressed && { opacity: 0.7 },
+                ]}
+              >
+                <SymbolView
+                  name={
+                    mode === NEAR
+                      ? { ios: "location", android: "near_me" }
+                      : { ios: "person.2", android: "group" }
+                  }
+                  size={17}
+                  tintColor={active ? color.paper : color.green}
+                />
+                <Text
+                  style={[
+                    styles.bold,
+                    { flexShrink: 1 },
+                    active && { color: color.paper },
+                  ]}
+                >
+                  {mode}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View
+          style={tk.tear}
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+        >
+          {Array.from({ length: 48 }, (_, i) => (
+            <View key={i} style={tk.dash} />
+          ))}
+        </View>
+        {!!finding && <Hint>{finding} 주변 코스를 찾고 있어요…</Hint>}
         <Flip
           id={near ? near.first : place + course.second}
           style={{ gap: 12 }}
         >
-          <Text style={tk.area}>{fromSaved ? "찜한 곳에서" : course.area}</Text>
           <Steps>
             {near?.places?.length
               ? near.places.map((p) => (
@@ -261,13 +302,16 @@ export default function Dates() {
           </Steps>
         </Flip>
         {/* Browse on the left, send on the right: easy to tell apart by thumb. */}
-        <View style={[styles.row, { gap: 8 }]}>
+        <View style={stacked ? { gap: 8 } : [styles.row, { gap: 8 }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="다른 코스 보기"
             disabled={busy}
             onPress={() => {
-              if (near) return void run(() => findNearby(spot, area!));
+              if (near)
+                return void run(() =>
+                  findNearby(near.center, area!, near.region),
+                );
               const length = fromSaved ? saved.length : list.length;
               setCursor(
                 // Any other course at random, never the one on screen.
@@ -278,7 +322,7 @@ export default function Dates() {
                   : cursor,
               );
             }}
-            style={tk.other}
+            style={[tk.other, !stacked && { flex: 1 }]}
           >
             <SymbolView
               name={{ ios: "shuffle", android: "shuffle" }}
@@ -287,14 +331,14 @@ export default function Dates() {
             />
             <Text style={styles.bold}>다른 코스</Text>
           </Pressable>
-          <View style={{ flex: 1.5 }}>
+          <View style={!stacked && { flex: 1.5 }}>
             <Button
               title="이 코스로 오늘 볼래?"
               disabled={busy}
               onPress={() =>
                 void run(async () => {
                   await send({
-                    area: fromSaved || near ? "" : course.area,
+                    area: recordArea,
                     first: place,
                     second: course.second,
                   });
@@ -409,6 +453,61 @@ export default function Dates() {
         first={data.members.find((m) => m.id === data.me)?.name}
         second={data.members.find((m) => m.id !== data.me)?.name}
       />
+      {showAreas && (
+        <Sheet title="지역 선택" onClose={() => setShowAreas(false)}>
+          <RegionSearch
+            onPick={(region) => {
+              setShowAreas(false);
+              void run(() => findNearby(region, region.name, region));
+            }}
+          >
+            {near?.region && <Hint>선택한 지역 · {near.region.address}</Hint>}
+            <View style={tk.areaList}>
+              {[null, ...areas].map((option) => {
+                const selected = !near && area === option;
+                const label = option ?? "전체 지역";
+                return (
+                  <Pressable
+                    key={label}
+                    accessibilityRole="radio"
+                    accessibilityLabel={label}
+                    accessibilityState={{ checked: selected }}
+                    style={({ pressed }) => [
+                      tk.areaOption,
+                      { width: stacked ? "100%" : "49%" },
+                      selected && tk.pickedOption,
+                      pressed && { opacity: 0.7 },
+                    ]}
+                    onPress={() => {
+                      setNearby(null);
+                      setArea(option);
+                      setCursor(Math.floor(Math.random() * courses.length));
+                      setShowAreas(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.bold,
+                        { flex: 1 },
+                        selected && { color: color.green },
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                    {selected && (
+                      <SymbolView
+                        name={{ ios: "checkmark", android: "check" }}
+                        size={17}
+                        tintColor={color.green}
+                      />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </RegionSearch>
+        </Sheet>
+      )}
       {edit && (
         <Sheet
           title="데이트 기록"
@@ -438,7 +537,7 @@ export default function Dates() {
                   first,
                   second,
                   request,
-                  area: fromSaved || near ? "" : course.area,
+                  area: recordArea,
                 });
                 setEdit(false);
                 router.navigate({
@@ -455,8 +554,61 @@ export default function Dates() {
 }
 
 const tk = StyleSheet.create({
-  // A date ticket: area tabs on top, a torn edge, then the stops.
-  ticket: { gap: 12, overflow: "visible" },
+  ticket: { gap: 12 },
+  areaHeading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    columnGap: 12,
+  },
+  column: { flexDirection: "column", alignItems: "stretch" },
+  chooseArea: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 5,
+    minHeight: 44,
+  },
+  chooseLabel: {
+    color: color.green,
+    fontSize: 15,
+    fontWeight: "600",
+    flexShrink: 1,
+  },
+  shortcuts: { flexDirection: "row", gap: 6 },
+  shortcut: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: color.faint,
+    borderRadius: radius.control,
+  },
+  active: { backgroundColor: color.green },
+  areaList: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 6,
+  },
+  areaOption: {
+    minHeight: 48,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: color.line,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  pickedOption: {
+    backgroundColor: color.mint,
+    borderRadius: radius.control,
+    borderColor: "transparent",
+  },
   stop: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   // A small planner notebook: cream page with binder holes along the top.
   note: { backgroundColor: color.cream, paddingTop: 22 },
@@ -476,25 +628,9 @@ const tk = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.line,
   },
-  perforation: { height: 12, justifyContent: "center" },
-  notch: {
-    position: "absolute",
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: color.canvas,
-    borderWidth: 1,
-    borderColor: color.line,
-  },
-  tear: { flexDirection: "row", gap: 4, overflow: "hidden" },
-  dash: { width: 6, height: 1.5, backgroundColor: color.line },
-  area: {
-    fontFamily: hand,
-    fontSize: 26,
-    color: color.green,
-    alignSelf: "flex-start",
-    paddingTop: 4,
-  },
+  tear: { flexDirection: "row", gap: 4, overflow: "hidden", marginVertical: 2 },
+  dash: { flexGrow: 1, height: 1, backgroundColor: color.line },
+  area: { flexShrink: 1, fontFamily: hand, fontSize: 30, color: color.green },
   icon: {
     width: 30,
     height: 30,
@@ -504,7 +640,6 @@ const tk = StyleSheet.create({
     justifyContent: "center",
   },
   other: {
-    flex: 1,
     minHeight: 52,
     flexDirection: "row",
     gap: 6,
@@ -518,45 +653,6 @@ const tk = StyleSheet.create({
 });
 
 const chip = StyleSheet.create({
-  tab: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    justifyContent: "center",
-    borderRadius: radius.control,
-    backgroundColor: color.faint,
-  },
-  base: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    justifyContent: "center",
-    borderRadius: radius.control,
-    borderWidth: 1,
-    borderColor: color.line,
-    backgroundColor: color.paper,
-  },
-  on: { backgroundColor: color.green, borderColor: color.green },
-  near: { flexDirection: "row", alignItems: "center", gap: 4 },
-  icon: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.control,
-    borderWidth: 1,
-    borderColor: color.line,
-  },
-  step: { flexDirection: "row", alignItems: "center", gap: 12 },
-  number: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 1.5,
-    borderColor: color.green,
-    color: color.green,
-    fontWeight: "700",
-    textAlign: "center",
-    lineHeight: 23,
-  },
   link: { minHeight: 44, alignItems: "center", justifyContent: "center" },
   preview: {
     height: 150,

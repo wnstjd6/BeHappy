@@ -233,7 +233,7 @@ export function anniversary(since: string, today: string) {
   if (inYear(year) < today) year++;
   return { date: inYear(year), count: year - start.getFullYear() };
 }
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,

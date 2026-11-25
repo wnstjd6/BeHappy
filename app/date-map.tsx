@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Text } from "../src/typography";
 import MapView, { Marker } from "react-native-maps";
 import { ReviewLine } from "../src/home-records";
 import { memberName, useRoom, type DateLog, type Photo } from "../src/data";

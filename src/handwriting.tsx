@@ -7,9 +7,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
+import { Text } from "./typography";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, G, Line, Path } from "react-native-svg";
 import { SymbolView } from "expo-symbols";
@@ -167,6 +167,19 @@ const tools = [
   ["eraser", "지우개", { ios: "eraser", android: "ink_eraser" }],
 ] as const;
 const pad = StyleSheet.create({
+  tools: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 6,
+  },
+  group: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 10,
+  },
   tool: {
     flexDirection: "row",
     alignItems: "center",
@@ -384,53 +397,56 @@ export function HandCanvas({
           />
         </View>
       </View>
-      <View style={[styles.row, { gap: 18 }]}>
-        {tools.map(([key, label, icon]) => {
-          const on = tool === key;
-          return (
-            <Pressable
-              key={key}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: on }}
-              accessibilityLabel={label}
-              onPress={() => setTool(key)}
-              style={[pad.tool, on && pad.on]}
-            >
-              <SymbolView
-                name={icon}
-                size={18}
-                tintColor={on ? color.paper : color.ink}
-              />
-              <Text style={[styles.bold, on && { color: color.paper }]}>
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
-        <View style={{ flex: 1 }} />
-        <Link
-          title="되돌리기"
-          disabled={!strokes.length}
-          onPress={() => onChange(strokes.slice(0, -1))}
-        />
-        <Link
-          title="모두 지우기"
-          disabled={!strokes.length}
-          onPress={() =>
-            Alert.alert(
-              "모두 지울까요?",
-              "이 편지에 쓴 손글씨가 모두 사라져요.",
-              [
-                { text: "취소", style: "cancel" },
-                {
-                  text: "모두 지우기",
-                  style: "destructive",
-                  onPress: () => onChange([]),
-                },
-              ],
-            )
-          }
-        />
+      <View style={pad.tools}>
+        <View style={pad.group}>
+          {tools.map(([key, label, icon]) => {
+            const on = tool === key;
+            return (
+              <Pressable
+                key={key}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
+                accessibilityLabel={label}
+                onPress={() => setTool(key)}
+                style={[pad.tool, on && pad.on]}
+              >
+                <SymbolView
+                  name={icon}
+                  size={18}
+                  tintColor={on ? color.paper : color.ink}
+                />
+                <Text style={[styles.bold, on && { color: color.paper }]}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={pad.group}>
+          <Link
+            title="되돌리기"
+            disabled={!strokes.length}
+            onPress={() => onChange(strokes.slice(0, -1))}
+          />
+          <Link
+            title="모두 지우기"
+            disabled={!strokes.length}
+            onPress={() =>
+              Alert.alert(
+                "모두 지울까요?",
+                "이 편지에 쓴 손글씨가 모두 사라져요.",
+                [
+                  { text: "취소", style: "cancel" },
+                  {
+                    text: "모두 지우기",
+                    style: "destructive",
+                    onPress: () => onChange([]),
+                  },
+                ],
+              )
+            }
+          />
+        </View>
       </View>
       {/* Always shown so the buttons never move; picking a pen ends erasing. */}
       {

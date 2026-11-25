@@ -1,5 +1,6 @@
 import React from "react";
-import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Image, Pressable, StyleSheet, View } from "react-native";
+import { Text } from "./typography";
 import * as Picker from "expo-image-picker";
 import { keyForWrite, photoSource, useRoom } from "./data";
 import { Button, color, radius, styles, useSubmit } from "./ui";

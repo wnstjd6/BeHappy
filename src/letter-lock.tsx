@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Text } from "./typography";
 import { request as api, useRoom, type Letter } from "./data";
 import { Button, Entry, Hint, color, radius, styles, useSubmit } from "./ui";
 
@@ -36,7 +37,12 @@ export function Choices<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <View style={[styles.row, { justifyContent: "flex-start", gap: 6 }]}>
+    <View
+      style={[
+        styles.row,
+        { justifyContent: "flex-start", flexWrap: "wrap", gap: 6 },
+      ]}
+    >
       {options.map(([key, label]) => (
         <Pressable
           key={key}

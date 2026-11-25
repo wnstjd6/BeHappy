@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
+import { Text } from "./typography";
 import { keyForWrite, useRoom } from "./data";
 import { Button, Entry, Sheet, styles, useSubmit } from "./ui";
 

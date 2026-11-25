@@ -1,12 +1,6 @@
 import React, { useState } from "react";
-import {
-  Alert,
-  Linking,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { Alert, Linking, Pressable, ScrollView, View } from "react-native";
+import { Text } from "../src/typography";
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
@@ -30,6 +24,7 @@ import {
   useSubmit,
 } from "../src/ui";
 import courses from "../src/courses.json";
+import { lookupRegions, type Region } from "../src/nearby";
 import areaCenters from "../src/areas.json";
 
 const centers: Record<string, number[]> = areaCenters;
@@ -41,7 +36,6 @@ type Found = {
   lat: number;
   lng: number;
 };
-type Region = { name: string; address: string; lat: number; lng: number };
 
 const areas = [...new Set(courses.map((c) => c.area))];
 const blank: Stop = { time: "", place: "", note: "" };
@@ -131,22 +125,7 @@ export default function ItineraryScreen() {
     ]);
   }
   async function findRegion() {
-    const q = new URLSearchParams({ query: regionQuery });
-    let found = (await api("/regions?" + q, token)) as Region[];
-    // Nicknames like "홍대" are not addresses; fall back to the best place match.
-    if (!found.length) {
-      const [hit] = (await api("/places?" + q, token)) as Found[];
-      if (hit)
-        found = [
-          {
-            name: regionQuery.trim(),
-            address: hit.address,
-            lat: hit.lat,
-            lng: hit.lng,
-          },
-        ];
-    }
-    setRegions(found);
+    setRegions(await lookupRegions(regionQuery, token));
   }
   async function search() {
     // Nearest first around the chosen area; anywhere when no area is picked.

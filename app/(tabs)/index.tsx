@@ -1,5 +1,13 @@
+import { useDraftExists } from "../../src/letter-drafts";
 import React, { useEffect, useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  FlatList,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { Text } from "../../src/typography";
 import { router, useLocalSearchParams } from "expo-router";
 import {
   anniversary,
@@ -19,7 +27,6 @@ import {
   Invite,
   Pic,
   Screen,
-  Title,
   color,
   hand,
   radius,
@@ -35,7 +42,9 @@ import { FloatHeart, MissYouButton } from "../../src/miss-you";
 import { Envelope } from "../../src/envelope";
 import { Who } from "../../src/day-log";
 import { yearAgo } from "../../src/memories";
+import courses from "../../src/courses.json";
 import { PlanCard } from "../../src/plan";
+import { HomePhotos } from "../../src/home-photos";
 import { HomeEditor } from "../../src/home-editor";
 import { themes, type HomeBlock } from "../../src/home-settings";
 import { Conversation } from "../../src/conversation";
@@ -49,6 +58,8 @@ import {
 import { SymbolView } from "expo-symbols";
 
 export default function Today() {
+  const { width, fontScale } = useWindowDimensions();
+  const stackAnniversary = width / fontScale < 320;
   // `/?write=letter` opens the night letter straight away (links, reminders).
   const { write: opening } = useLocalSearchParams<{ write?: string }>();
   const { data, write } = useRoom(),
@@ -57,135 +68,88 @@ export default function Today() {
     ),
     [openedLetter, setOpenedLetter] = useState<Letter | null>(null),
     [detail, setDetail] = useState<Photo | null>(null),
+    [lastSend, setLastSend] = useState<{ member: string } | null>(null),
     [floats, setFloats] = useState<number[]>([]);
+  useEffect(() => {
+    if (!lastSend) return;
+    const timer = setTimeout(() => setLastSend(null), 2400);
+    return () => clearTimeout(timer);
+  }, [lastSend]);
   useEffect(() => {
     if (opening === "letter") setSheet("letter");
   }, [opening]);
+  const nightDraft = useDraftExists(data?.me, "night");
   if (!data) return null;
-  const today = data.photos.filter((p) => p.day === data.today),
-    next = anniversary(data.since, data.today);
-  const recent = today.find((x) => x.author !== data.me) ?? today[0];
+  const justSent = lastSend?.member === data.me;
+  const next = anniversary(data.since, data.today);
+  const todayPhotos = data.photos.filter((photo) => photo.day === data.today);
+  const nightAction = nightDraft ? "쓰던 밤 편지 이어 쓰기" : "밤 편지 쓰기";
   const other = data.members.find((m) => m.id !== data.me);
   const incoming = data.letters.find((l) => unread(l, data.me));
   const memory = yearAgo(data);
   const cover = themes[data.home.theme];
-  // Daytime leads with meeting up, evening with the night letter.
-  const hour = new Date().getHours();
-  const lead: HomeBlock = hour >= 18 || hour < 5 ? "letter" : "plan";
-  const ordered = data.home.blocks.includes(lead)
-    ? [lead, ...data.home.blocks.filter((id) => id !== lead)]
-    : data.home.blocks;
+  const course =
+    courses[Math.abs(dayDiff(data.today, data.since)) % courses.length];
+  const todayStamp = asDate(data.today).toLocaleDateString("ko-KR", {
+    month: "long",
+    day: "numeric",
+  });
   const missed =
     data.nudge && Date.now() - Date.parse(data.nudge) < 12 * 3600000
       ? new Date(data.nudge).toLocaleTimeString("ko-KR", {
+          timeZone: data.zone,
           hour: "numeric",
           minute: "2-digit",
         })
       : null;
   const blocks: Record<HomeBlock, React.ReactNode> = {
     letter: (
-      <Card>
+      <View style={homeStyles.section}>
         <H>하루 마무리</H>
-        {incoming && <Hint>새 편지가 왔어요. 봉투를 눌러 열어 보세요.</Hint>}
-        {/* A new letter takes the envelope's place until it is read. */}
         <Envelope
           fresh={!!incoming}
           note={(incoming ? "From. " : "To. ") + (other?.name ?? "너")}
-          label={incoming ? "새로 온 편지 열기" : "밤 편지지 꺼내기"}
+          label={incoming ? "새로 온 편지 열기" : nightAction}
+          action={
+            incoming
+              ? "새 편지 열기"
+              : nightDraft
+                ? "이어 쓰기"
+                : "밤 편지 쓰기"
+          }
           onPress={() =>
             incoming ? setOpenedLetter(incoming) : setSheet("letter")
           }
         />
-        <Button title="밤 편지 쓰기" onPress={() => setSheet("letter")} />
-      </Card>
+        {incoming && (
+          <Button
+            secondary
+            title={nightAction}
+            onPress={() => setSheet("letter")}
+          />
+        )}
+      </View>
     ),
     photos: (
-      <Card>
-        <View style={styles.row}>
-          <H>일상 공유</H>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="일상 사진 추가"
-            onPress={() => setSheet("upload")}
-            style={homeStyles.addPhoto}
-          >
-            <SymbolView
-              name={{ ios: "plus", android: "add" }}
-              size={16}
-              tintColor={color.green}
-            />
-            <Text style={{ color: color.green, fontWeight: "600" }}>
-              사진 올리기
-            </Text>
-          </Pressable>
-        </View>
-        {today.length ? (
-          <>
-            <FlatList
-              horizontal
-              data={today}
-              keyExtractor={(photo) => photo.id}
-              showsHorizontalScrollIndicator={false}
-              snapToInterval={album.width + 12}
-              decelerationRate="fast"
-              renderItem={({ item: photo }) => {
-                const author = memberName(data, photo.author);
-                const time = new Date(photo.createdAt).toLocaleTimeString(
-                  "ko-KR",
-                  { timeZone: data.zone, hour: "numeric", minute: "2-digit" },
-                );
-                return (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      (photo.caption || "사진") + ", " + author + " " + time
-                    }
-                    style={homeStyles.moment}
-                    onPress={() => setDetail(photo)}
-                  >
-                    <Pic photo={photo} style={{ aspectRatio: 4 / 5 }} />
-                    {!!photo.caption && (
-                      <Text numberOfLines={2} style={styles.bold}>
-                        {photo.caption}
-                      </Text>
-                    )}
-                    <View
-                      style={[
-                        styles.row,
-                        { justifyContent: "flex-start", gap: 6 },
-                      ]}
-                    >
-                      <Who id={photo.author} />
-                      <Text style={homeStyles.byline}>
-                        {author}, {time}
-                      </Text>
-                    </View>
-                  </Pressable>
-                );
-              }}
-            />
-            <Button
-              secondary
-              title={"오늘 사진 " + today.length + "장 모두 보기"}
-              onPress={() =>
-                router.navigate({
-                  pathname: "/calendar",
-                  params: { day: data.today },
-                })
-              }
-            />
-          </>
-        ) : (
-          <Hint>오늘 보여 주고 싶은 순간을 올려 보세요.</Hint>
-        )}
-      </Card>
+      <HomePhotos
+        day={data.today}
+        photos={todayPhotos}
+        me={data.me}
+        partner={other}
+        onUpload={() => setSheet("upload")}
+      />
     ),
     anniversary: (
       <Card>
         <H>다가오는 날</H>
         {data.upcoming.slice(0, 2).map((event) => (
-          <View key={event.title + event.date} style={styles.row}>
-            <Text style={styles.text}>{event.title}</Text>
+          <View
+            key={event.title + event.date}
+            style={stackAnniversary ? { gap: 2 } : styles.row}
+          >
+            <View style={!stackAnniversary && { flex: 1 }}>
+              <Text style={styles.text}>{event.title}</Text>
+            </View>
             <Text style={styles.bold}>
               {event.days ? "D−" + event.days : "오늘"}
             </Text>
@@ -204,18 +168,50 @@ export default function Today() {
     ),
     calendar: <WeekBlock data={data} />,
     date: (
-      <Card>
-        <H>데이트 코스</H>
-        <Hint>
-          {data.photos.find((p) => p.saved && p.place)?.place ||
-            "오늘은 어디서 만나고 싶으세요?"}
-        </Hint>
-        <Button
-          secondary
-          title="코스 고르고 데이트 기록하기"
-          onPress={() => router.navigate("/date")}
-        />
-      </Card>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`데이트 코스 열기, ${course.area}, ${course.first}, ${course.second}`}
+        onPress={() =>
+          router.navigate({
+            pathname: "/date",
+            params: { course: course.first },
+          })
+        }
+        style={({ pressed }) => [
+          styles.card,
+          homeStyles.course,
+          pressed && { opacity: 0.8 },
+        ]}
+      >
+        <View style={styles.row}>
+          <H>데이트 코스</H>
+          <View style={homeStyles.courseArea}>
+            <Text style={homeStyles.areaStamp}>{course.area}</Text>
+            <SymbolView
+              name={{ ios: "chevron.right", android: "chevron_right" }}
+              size={14}
+              tintColor={color.green}
+            />
+          </View>
+        </View>
+        <View style={homeStyles.route}>
+          <View style={homeStyles.stop}>
+            <View style={homeStyles.rail}>
+              <View style={homeStyles.firstDot} />
+              <View style={homeStyles.routeLine} />
+            </View>
+            <Text style={[styles.bold, homeStyles.firstStop]}>
+              {course.first}
+            </Text>
+          </View>
+          <View style={homeStyles.stop}>
+            <View style={homeStyles.rail}>
+              <View style={homeStyles.lastDot} />
+            </View>
+            <Text style={[styles.text, { flex: 1 }]}>{course.second}</Text>
+          </View>
+        </View>
+      </Pressable>
     ),
     talk: (
       <Conversation
@@ -264,13 +260,26 @@ export default function Today() {
     <Screen>
       <View style={[homeStyles.cover, { backgroundColor: cover.cover }]}>
         <View style={styles.row}>
-          <Text style={homeStyles.stamp}>
-            {asDate(data.today).toLocaleDateString("ko-KR", {
-              month: "long",
-              day: "numeric",
-              weekday: "short",
-            })}
-          </Text>
+          <View>
+            <SpaceIcon size={48} />
+            {floats.map((id) => (
+              <FloatHeart
+                key={id}
+                onDone={() => setFloats((all) => all.filter((f) => f !== id))}
+              />
+            ))}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={data.title + " 이름 변경"}
+            style={{ flex: 1, minHeight: 44, justifyContent: "center" }}
+            onPress={() => setSheet("name")}
+          >
+            <Text style={homeStyles.name}>{data.title}</Text>
+            <Text style={homeStyles.stamp}>
+              {todayStamp} · 만난 지 {dayDiff(data.today, data.since) + 1}일째
+            </Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="우리 홈 꾸미기"
@@ -284,50 +293,31 @@ export default function Today() {
             />
           </Pressable>
         </View>
-        <View style={[styles.row, { alignItems: "flex-end" }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={data.title + " 이름 변경"}
-            style={{ flex: 1, gap: 4 }}
-            onPress={() => {
-              setSheet("name");
-            }}
-          >
-            <Text style={homeStyles.name} numberOfLines={2}>
-              {data.title}
+        <View style={[styles.row, homeStyles.message]}>
+          <View style={{ flex: 1, gap: 3 }}>
+            {!justSent && missed && (
+              <Text style={homeStyles.stamp}>{missed}</Text>
+            )}
+            <Text
+              style={homeStyles.messageText}
+              accessibilityLiveRegion="polite"
+            >
+              {justSent
+                ? other
+                  ? "보고 싶다고 전했어요"
+                  : "마음을 남겼어요"
+                : missed
+                  ? `${other?.name ?? "상대"}님이 보고 싶대요`
+                  : `${next.count}주년까지 ${dayDiff(next.date, data.today)}일`}
             </Text>
-            <Text style={styles.text}>
-              만난 지{" "}
-              <Text style={styles.bold}>
-                {dayDiff(data.today, data.since) + 1}일째
-              </Text>
-            </Text>
-          </Pressable>
-          <View>
-            <SpaceIcon size={92} />
-            {floats.map((id) => (
-              <FloatHeart
-                key={id}
-                onDone={() => setFloats((all) => all.filter((f) => f !== id))}
-              />
-            ))}
           </View>
-        </View>
-        <View style={[styles.row, { gap: 12 }]}>
-          {missed ? (
-            <View style={homeStyles.note}>
-              <Text style={styles.bold}>
-                {other?.name ?? "상대"}님이 보고 싶대요
-              </Text>
-              <Text style={homeStyles.noteTime}>{missed}</Text>
-            </View>
-          ) : (
-            <Text style={[styles.text, { flex: 1 }]}>
-              {next.count}주년까지 {dayDiff(next.date, data.today)}일
-            </Text>
-          )}
           <MissYouButton
-            onSent={() => setFloats((all) => [...all, Date.now()])}
+            key={data.me}
+            sent={justSent}
+            onSent={(animate) => {
+              setLastSend({ member: data.me });
+              if (animate) setFloats((all) => [...all, Date.now()]);
+            }}
           />
         </View>
       </View>
@@ -378,7 +368,7 @@ export default function Today() {
           ))}
         </Card>
       )}
-      {ordered.map((id) => (
+      {data.home.blocks.map((id) => (
         <React.Fragment key={id}>{blocks[id]}</React.Fragment>
       ))}
       {!data.home.blocks.length && (
@@ -404,7 +394,12 @@ export default function Today() {
       <Invite />
       {sheet === "upload" && <Upload close={() => setSheet(null)} />}
       {sheet === "letter" && (
-        <Compose photo={recent} close={() => setSheet(null)} />
+        <Compose
+          suggestedPhoto={
+            todayPhotos.find((p) => p.author !== data.me) ?? todayPhotos[0]
+          }
+          close={() => setSheet(null)}
+        />
       )}
       {sheet === "name" && <RenameSpace close={() => setSheet(null)} />}
       {detail && <PhotoDetail photo={detail} close={() => setDetail(null)} />}
@@ -412,37 +407,71 @@ export default function Today() {
   );
 }
 
-// One photo fills most of the card width so the next one peeks in, like an album.
-const album = { width: 232 };
 const homeStyles = StyleSheet.create({
-  addPhoto: {
+  course: { gap: 15 },
+  courseArea: {
+    flexShrink: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    minHeight: 44,
-    paddingHorizontal: 4,
+    gap: 6,
   },
-  moment: { width: album.width, marginRight: 12, gap: 6, paddingBottom: 6 },
-  byline: { fontFamily: hand, fontSize: 19, color: color.muted },
-  cover: { borderRadius: radius.card, padding: 18, gap: 12 },
-  stamp: { fontFamily: hand, fontSize: 22, color: color.ink },
+  areaStamp: {
+    flexShrink: 1,
+    fontFamily: hand,
+    fontSize: 21,
+    color: color.green,
+    textAlign: "right",
+  },
+  route: { paddingLeft: 2 },
+  stop: { flexDirection: "row", gap: 10 },
+  rail: { width: 10, alignItems: "center", paddingTop: 8 },
+  firstDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: color.green,
+  },
+  routeLine: {
+    flex: 1,
+    width: 1,
+    minHeight: 6,
+    marginBottom: -8,
+    backgroundColor: color.line,
+  },
+  lastDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: color.green,
+  },
+  firstStop: { flex: 1, paddingBottom: 8 },
+
+  section: { gap: 8 },
+  cover: {
+    borderRadius: radius.card,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    gap: 10,
+  },
+  stamp: { fontFamily: hand, fontSize: 20, color: color.green },
   edit: {
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 22,
-    backgroundColor: color.paper,
   },
-  name: { fontSize: 30, fontWeight: "800", color: color.ink },
-  note: {
-    flex: 1,
-    backgroundColor: color.cream,
-    borderRadius: radius.photo,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 2,
-    transform: [{ rotate: "-1deg" }],
+  name: { fontSize: 22, fontWeight: "700", color: color.ink },
+  message: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: color.green,
+    paddingTop: 12,
+    gap: 10,
   },
-  noteTime: { fontFamily: hand, fontSize: 20, color: color.ink },
+  messageText: {
+    fontSize: 24,
+    fontWeight: "700",
+    color: color.ink,
+    letterSpacing: -0.7,
+  },
 });

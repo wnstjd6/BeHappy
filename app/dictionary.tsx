@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
+import { Text } from "../src/typography";
 import { SymbolView } from "expo-symbols";
 import { keyForWrite, memberName, useRoom, type Expression } from "../src/data";
 import {

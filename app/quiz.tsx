@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { Text } from "../src/typography";
 import { useRoom, type QuizItem } from "../src/data";
 import {
   Button,

@@ -4,6 +4,7 @@ import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import { Provider, useRoom } from "../src/data";
 import { SpaceIconProvider } from "../src/space-icon";
+import { TypographyProvider } from "../src/typography";
 import { LogBox } from "react-native";
 
 // RN's native animation module reports the last value of animations that were
@@ -101,9 +102,11 @@ function Navigation() {
 export default function Layout() {
   return (
     <Provider>
-      <SpaceIconProvider>
-        <Navigation />
-      </SpaceIconProvider>
+      <TypographyProvider>
+        <SpaceIconProvider>
+          <Navigation />
+        </SpaceIconProvider>
+      </TypographyProvider>
     </Provider>
   );
 }

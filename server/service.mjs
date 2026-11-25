@@ -4,6 +4,8 @@ import homeCatalog from "./home-catalog.json" with { type: "json" };
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
+const NUDGE_INTERVAL_MS = 2_000;
+const NUDGE_PUSH_QUIET_MS = 30_000;
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const fail = (status, message) => {
   throw Object.assign(new Error(message), { status });
@@ -908,19 +910,32 @@ export function createService(
       return { ok: true };
     }
     if (method === "POST" && path === "/nudge") {
-      const last = get(
-        "SELECT at FROM nudges WHERE author=? ORDER BY at DESC LIMIT 1",
-        me.id,
-      );
-      if (last && now - new Date(last.at) < 30000)
-        fail(429, "방금 마음을 보냈어요. 잠시 후 다시 눌러 주세요.");
-      run("INSERT INTO nudges VALUES(?,?,?)", me.room, me.id, stamp);
-      tell(
-        `${me.name}님이 보고 싶대요`,
-        "꾹 눌러서 마음을 돌려줘 볼까요?",
-        "/",
-      );
-      return { ok: true };
+      const result = transaction(() => {
+        const last = get(
+          "SELECT rowid, at FROM nudges WHERE room=? AND author=? ORDER BY at DESC LIMIT 1",
+          me.room,
+          me.id,
+        );
+        const elapsed = last ? now.getTime() - Date.parse(last.at) : Infinity;
+        if (elapsed < NUDGE_INTERVAL_MS)
+          return {
+            sent: false,
+            notify: false,
+            retryAfterMs: NUDGE_INTERVAL_MS - elapsed,
+          };
+        const notify = elapsed >= NUDGE_PUSH_QUIET_MS;
+        if (notify)
+          run("INSERT INTO nudges VALUES(?,?,?)", me.room, me.id, stamp);
+        else run("UPDATE nudges SET at=? WHERE rowid=?", stamp, last.rowid);
+        return { sent: true, notify, retryAfterMs: NUDGE_INTERVAL_MS };
+      });
+      if (result.notify)
+        tell(
+          `${me.name}님이 보고 싶대요`,
+          "하트를 눌러 마음을 돌려주세요.",
+          "/",
+        );
+      return { ok: true, sent: result.sent, retryAfterMs: result.retryAfterMs };
     }
     if (method === "POST" && path === "/marks") {
       const day = body.day;
@@ -1234,9 +1249,19 @@ export function createService(
       return { ok: true };
     }
     if (method === "POST" && path === "/letters") {
+      const request = clean(body.request, 100);
+      // A sender may recover a draft after the original response was lost.
+      // The opening date or attachment may no longer pass today's validation.
+      if (
+        get(
+          "SELECT id FROM letters WHERE author=? AND request=?",
+          me.id,
+          request,
+        )
+      )
+        return { ok: true };
       // A handwritten letter may have no typed text.
       const strokes = cleanStrokes(body.strokes),
-        request = clean(body.request, 100),
         text = clean(body.body, 6000, !strokes),
         day = body.opensOn || today,
         lock = body.lock || "",

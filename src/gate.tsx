@@ -59,6 +59,8 @@ export function Gate({
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.canvas }}>
       <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.page}
       >

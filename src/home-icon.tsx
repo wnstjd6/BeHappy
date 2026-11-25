@@ -6,9 +6,9 @@ import {
   Platform,
   Pressable,
   Share,
-  Text,
   View,
 } from "react-native";
+import { Text } from "./typography";
 import { requireOptionalNativeModule } from "expo";
 import * as Picker from "expo-image-picker";
 import { Button, Card, H, Hint, Sheet, color, useSubmit, radius } from "./ui";
@@ -91,7 +91,9 @@ export function HomeIconPicker() {
                   <SpaceIcon size={58} />
                   <View style={{ flex: 1, gap: 4 }}>
                     <H>우리 사진 아이콘</H>
-                    <Hint>오늘 탭 표지에 표시돼요. 앱 아이콘은 바뀌지 않아요.</Hint>
+                    <Hint>
+                      오늘 탭 표지에 표시돼요. 앱 아이콘은 바뀌지 않아요.
+                    </Hint>
                   </View>
                 </View>
                 <Button

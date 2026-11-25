@@ -5,9 +5,10 @@ import {
   Easing,
   Pressable,
   StyleSheet,
-  Text,
+  useWindowDimensions,
   View,
 } from "react-native";
+import { Text } from "./typography";
 import { SymbolView } from "expo-symbols";
 import { color, hand, radius } from "./ui";
 import { HandReplay, type Paper, type Stroke } from "./handwriting";
@@ -19,7 +20,8 @@ export function Envelope({
   note,
   stamp,
   title,
-  height = 120,
+  action,
+  height: requestedHeight,
   onPress,
   label,
   fresh = false,
@@ -29,11 +31,26 @@ export function Envelope({
   note?: string;
   stamp?: string;
   title?: string;
+  action?: string;
   height?: number;
   onPress?: () => void;
   label: string;
 }) {
   const [width, setWidth] = useState(0);
+  const screen = useWindowDimensions();
+  // Size the flap from the envelope width and leave room below it on shorter phones.
+  const height =
+    requestedHeight ??
+    Math.round(
+      Math.max(
+        132,
+        Math.min(
+          224,
+          (width || screen.width - 40) * 0.57,
+          screen.height * 0.28,
+        ),
+      ),
+    );
   const beat = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     if (!fresh) return;
@@ -73,7 +90,8 @@ export function Envelope({
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       style={({ pressed }) => [
         env.body,
-        { height, opacity: pressed ? 0.85 : 1 },
+        action ? { minHeight: height, paddingTop: lid + 21 } : { height },
+        { opacity: pressed ? 0.85 : 1 },
       ]}
     >
       {width > 0 && (
@@ -102,7 +120,21 @@ export function Envelope({
           {title}
         </Text>
       )}
-      {!!note && <Text style={env.note}>{note}</Text>}
+      {action ? (
+        <View style={env.address}>
+          {!!note && <Text style={env.recipient}>{note}</Text>}
+          <View style={env.action}>
+            <Text style={env.actionText}>{action}</Text>
+            <SymbolView
+              name={{ ios: "chevron.right", android: "chevron_right" }}
+              size={14}
+              tintColor={color.green}
+            />
+          </View>
+        </View>
+      ) : (
+        !!note && <Text style={env.note}>{note}</Text>
+      )}
       {!!stamp && (
         <View style={env.stamp}>
           <Text style={env.stampText}>{stamp}</Text>
@@ -405,6 +437,36 @@ export function SendAway({
 }
 
 const env = StyleSheet.create({
+  address: {
+    marginTop: "auto",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    columnGap: 16,
+    rowGap: 4,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+  },
+  recipient: {
+    flexShrink: 1,
+    fontFamily: hand,
+    fontSize: 24,
+    color: color.ink,
+  },
+  action: {
+    flexShrink: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginLeft: "auto",
+  },
+  actionText: {
+    flexShrink: 1,
+    fontSize: 16,
+    fontWeight: "600",
+    color: color.green,
+  },
   body: {
     backgroundColor: color.envelope,
     borderRadius: radius.card,

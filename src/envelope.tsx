@@ -260,7 +260,7 @@ export function SendAway({
                 {
                   translateY: slide.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [-118, 22],
+                    outputRange: [-118, 8],
                   }),
                 },
               ],

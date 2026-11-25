@@ -83,10 +83,14 @@ const Pattern = memo(function Pattern({
   paper,
   scale,
   height,
+  page,
 }: {
   paper: Paper;
   scale: number;
   height: number;
+  // Page height while writing: the rule on a page edge is left out so every
+  // page starts and ends alike.
+  page?: number;
 }) {
   if (paper === "plain") return null;
   // Whole cells only, centred, so both sides keep the same margin.
@@ -97,8 +101,15 @@ const Pattern = memo(function Pattern({
   const rows = Array.from(
     { length: Math.floor(height / step) },
     (_, i) => (i + 1) * step,
-  );
+  ).filter((y) => !page || Math.abs(y / page - Math.round(y / page)) > 1e-6);
   const cols = Array.from({ length: across + 1 }, (_, i) => left + i * step);
+  // Vertical lines run from the first to the last rule of each page.
+  const spans = page
+    ? Array.from({ length: Math.round(height / page) }, (_, k) => [
+        k * page + step,
+        (k + 1) * page - step,
+      ])
+    : [[rows[0] ?? 0, rows.at(-1) ?? 0]];
   const line = {
     stroke: color.flap,
     strokeWidth: 1.2,
@@ -119,28 +130,31 @@ const Pattern = memo(function Pattern({
       {rows.map((y) => (
         <Line key={"r" + y} x1={left} x2={right} y1={y} y2={y} {...line} />
       ))}
-      {paper === "grid" &&
-        cols.map((x) => (
+      {spans.map(([top, end]) =>
+        paper === "grid" ? (
+          cols.map((x) => (
+            <Line
+              key={`c${x},${top}`}
+              x1={x}
+              x2={x}
+              y1={top}
+              y2={end}
+              {...line}
+              strokeOpacity={0.7}
+            />
+          ))
+        ) : (
           <Line
-            key={"c" + x}
-            x1={x}
-            x2={x}
-            y1={step}
-            y2={rows.at(-1) ?? step}
-            {...line}
-            strokeOpacity={0.7}
+            key={"m" + top}
+            x1={left + step * 0.6}
+            x2={left + step * 0.6}
+            y1={top}
+            y2={end}
+            stroke={color.heart}
+            strokeOpacity={0.35}
+            strokeWidth={1.2}
           />
-        ))}
-      {paper === "lined" && (
-        <Line
-          x1={left + step * 0.6}
-          x2={left + step * 0.6}
-          y1={rows[0]}
-          y2={rows.at(-1) ?? 0}
-          stroke={color.heart}
-          strokeOpacity={0.35}
-          strokeWidth={1.2}
-        />
+        ),
       )}
     </>
   );
@@ -191,7 +205,8 @@ export function HandCanvas({
   onChange: (s: Stroke[]) => void;
   paper: Paper;
 }) {
-  const [size, setSize] = useState({ width: 0, height: 0 }),
+  // The space available; a page is trimmed to whole rules within it.
+  const [box, setBox] = useState({ width: 0, height: 0 }),
     [live, setLive] = useState<Stroke | null>(null),
     [tool, setTool] = useState<"pen" | "eraser">("pen"),
     // Where the eraser is, in points, to draw its circle under the finger.
@@ -201,6 +216,13 @@ export function HandCanvas({
     [page, setPage] = useState(0),
     // Pages made with "새 장 만들기", kept even while still blank.
     [made, setMade] = useState(1);
+  // Every page is a whole number of rules tall, so the lines sit in the same
+  // place on each page instead of creeping up.
+  const rule = RULE * box.width;
+  const size = {
+    width: box.width,
+    height: rule ? Math.max(rule, Math.floor(box.height / rule) * rule) : 0,
+  };
   const width = size.width;
   // Pages already written on, plus the one showing.
   const used = useMemo(() => bottom(strokes), [strokes]);
@@ -296,39 +318,41 @@ export function HandCanvas({
   ).current;
   return (
     <View style={{ flex: 1, gap: 10 }}>
-      <View
-        accessible
-        accessibilityLabel="손글씨 쓰는 칸"
-        accessibilityHint="손가락으로 편지를 써 주세요."
-        onLayout={(e) => setSize(e.nativeEvent.layout)}
-        style={{ flex: 1 }}
-        {...responder.panHandlers}
-      >
-        {width > 0 && (
-          <Svg width={width} height={size.height} pointerEvents="none">
-            <G y={-page * size.height}>
-              <Pattern
-                paper={paper}
-                scale={width}
-                height={(page + 1) * size.height}
-              />
-              <Written strokes={strokes} scale={width} />
-              {live && <Ink stroke={live} scale={width} />}
-            </G>
-            {rubAt && (
-              <Circle
-                cx={rubAt.x}
-                cy={rubAt.y}
-                r={ERASER * width}
-                fill={color.paper}
-                fillOpacity={0.6}
-                stroke={color.muted}
-                strokeWidth={1.5}
-                strokeDasharray="4 3"
-              />
-            )}
-          </Svg>
-        )}
+      <View style={{ flex: 1 }} onLayout={(e) => setBox(e.nativeEvent.layout)}>
+        <View
+          accessible
+          accessibilityLabel="손글씨 쓰는 칸"
+          accessibilityHint="손가락으로 편지를 써 주세요."
+          style={{ height: size.height }}
+          {...responder.panHandlers}
+        >
+          {width > 0 && (
+            <Svg width={width} height={size.height} pointerEvents="none">
+              <G y={-page * size.height}>
+                <Pattern
+                  paper={paper}
+                  scale={width}
+                  height={(page + 1) * size.height}
+                  page={size.height}
+                />
+                <Written strokes={strokes} scale={width} />
+                {live && <Ink stroke={live} scale={width} />}
+              </G>
+              {rubAt && (
+                <Circle
+                  cx={rubAt.x}
+                  cy={rubAt.y}
+                  r={ERASER * width}
+                  fill={color.paper}
+                  fillOpacity={0.6}
+                  stroke={color.muted}
+                  strokeWidth={1.5}
+                  strokeDasharray="4 3"
+                />
+              )}
+            </Svg>
+          )}
+        </View>
       </View>
       <View style={styles.row}>
         <Link

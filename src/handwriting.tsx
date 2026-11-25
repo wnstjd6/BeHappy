@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Modal,
@@ -47,6 +47,25 @@ function Ink({
     />
   );
 }
+// Lowest point of the writing, in canvas widths (reduce: no huge spread).
+const bottom = (strokes: Stroke[]) =>
+  strokes.reduce((m, s) => s.p.reduce((n, q) => Math.max(n, q[1]), m), 0);
+// Finished strokes redraw only when they change, not on every finger move.
+const Written = memo(function Written({
+  strokes,
+  scale,
+}: {
+  strokes: Stroke[];
+  scale: number;
+}) {
+  return (
+    <>
+      {strokes.map((s, i) => (
+        <Ink key={i} stroke={s} scale={scale} />
+      ))}
+    </>
+  );
+});
 // Paper patterns in canvas widths like the writing, so replays line up.
 // Wide enough to write between with a finger or a pencil.
 const RULE = 0.15;
@@ -58,7 +77,7 @@ export const papers = [
   ["grid", "모눈"],
   ["dots", "점"],
 ] as const;
-function Pattern({
+const Pattern = memo(function Pattern({
   paper,
   scale,
   height,
@@ -101,7 +120,7 @@ function Pattern({
         ))}
     </>
   );
-}
+});
 // Eraser radius in canvas widths (about 12pt on a phone).
 const ERASER = 0.035;
 const tools = [
@@ -158,7 +177,7 @@ export function HandCanvas({
     [page, setPage] = useState(0);
   const width = size.width;
   // Pages already written on, plus the one showing.
-  const used = Math.max(0, ...strokes.flatMap((s) => s.p.map((q) => q[1])));
+  const used = useMemo(() => bottom(strokes), [strokes]);
   const pages = Math.max(
     page + 1,
     size.height ? Math.floor((used * width) / size.height) + 1 : 1,
@@ -266,9 +285,8 @@ export function HandCanvas({
                 scale={width}
                 height={(page + 1) * size.height}
               />
-              {[...strokes, ...(live ? [live] : [])].map((s, i) => (
-                <Ink key={i} stroke={s} scale={width} />
-              ))}
+              <Written strokes={strokes} scale={width} />
+              {live && <Ink stroke={live} scale={width} />}
             </G>
             {rubAt && (
               <Circle
@@ -449,9 +467,8 @@ export function HandReplay({
     [now, setNow] = useState(0),
     [run, setRun] = useState(0),
     [fast, setFast] = useState(false);
-  const { timed, end } = timeline(strokes);
-  const tall =
-    Math.max(0, ...strokes.flatMap((s) => s.p.map((p) => p[1]))) + 0.06;
+  const { timed, end } = useMemo(() => timeline(strokes), [strokes]);
+  const tall = useMemo(() => bottom(strokes), [strokes]) + 0.06;
   // Canvas widths become points: the full width, or smaller to fit `fit`.
   const scale = fit ? Math.min(width, fit / tall) : width;
   const height = fit ?? Math.max(160, tall * width);

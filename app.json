@@ -9,6 +9,7 @@
     "ios": {
       "bundleIdentifier": "com.behappy.couple",
       "supportsTablet": true,
+      "requireFullScreen": true,
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "같은 Wi-Fi의 BeHappy 서버에 연결해 사진과 편지를 공유합니다.",
         "RCTMetroPort": "8431",

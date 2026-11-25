@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createService, upcoming } from "./service.mjs";
 import { recommendMeals } from "../src/meals.ts";
 import { searchRecords } from "../src/search.ts";
+import { yearAgo } from "../src/memories.ts";
 import { nearbyCourse, searchPlaces, searchRegions } from "./nearby.mjs";
 const create = {
   name: "한결",
@@ -1242,6 +1243,25 @@ test("a received letter stays unread until its reader opens it", (t) => {
   assert.ok(first);
   read(b, now.id);
   assert.equal(state(b).letters[1].readAt, first, "first read is kept");
+});
+
+test("year-ago picks the closest past year with a photo or an opened letter that day", () => {
+  const base = { today: "2026-11-25", photos: [], letters: [] };
+  assert.equal(yearAgo(base), null);
+  const data = {
+    ...base,
+    photos: [{ day: "2024-11-25" }, { day: "2025-11-24" }],
+    letters: [
+      { opensOn: "2025-11-25", body: null },
+      { opensOn: "2024-11-25", body: "그날" },
+    ],
+  };
+  const found = yearAgo(data);
+  assert.deepEqual(
+    [found.back, found.day, found.photos.length, found.letters.length],
+    [2, "2024-11-25", 1, 1],
+    "a sealed letter a year ago does not count",
+  );
 });
 
 test("a handwritten letter keeps its strokes apart from state and sealed until it opens", (t) => {

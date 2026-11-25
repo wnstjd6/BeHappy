@@ -34,6 +34,7 @@ import { RenameSpace } from "../../src/rename-space";
 import { FloatHeart, MissYouButton } from "../../src/miss-you";
 import { Envelope } from "../../src/envelope";
 import { Who } from "../../src/day-log";
+import { yearAgo } from "../../src/memories";
 import { PlanCard } from "../../src/plan";
 import { HomeEditor } from "../../src/home-editor";
 import { themes, type HomeBlock } from "../../src/home-settings";
@@ -66,6 +67,7 @@ export default function Today() {
   const recent = today.find((x) => x.author !== data.me) ?? today[0];
   const other = data.members.find((m) => m.id !== data.me);
   const incoming = data.letters.find((l) => unread(l, data.me));
+  const memory = yearAgo(data);
   const cover = themes[data.home.theme];
   // Daytime leads with meeting up, evening with the night letter.
   const hour = new Date().getHours();
@@ -329,6 +331,53 @@ export default function Today() {
           />
         </View>
       </View>
+      {memory && (
+        <Card>
+          <H>{memory.back}년 전 오늘</H>
+          <Hint>
+            {asDate(memory.day).toLocaleDateString("ko-KR", {
+              year: "numeric",
+              month: "long",
+              day: "numeric",
+            })}
+          </Hint>
+          {memory.photos.length > 0 && (
+            <FlatList
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              data={memory.photos}
+              keyExtractor={(p) => p.id}
+              contentContainerStyle={{ gap: 8 }}
+              renderItem={({ item }) => (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={item.caption || "그날의 사진"}
+                  onPress={() => setDetail(item)}
+                >
+                  <Pic photo={item} style={{ width: 120 }} />
+                </Pressable>
+              )}
+            />
+          )}
+          {memory.letters.map((l) => (
+            <Pressable
+              key={l.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${memberName(data, l.author)}의 편지 열기`}
+              onPress={() => setOpenedLetter(l)}
+              style={[
+                styles.row,
+                { justifyContent: "flex-start", minHeight: 44 },
+              ]}
+            >
+              <Who id={l.author} />
+              <Text style={[styles.bold, { flex: 1 }]} numberOfLines={1}>
+                {l.title || (l.body ?? "").split("\n")[0] || "그날의 편지"}
+              </Text>
+            </Pressable>
+          ))}
+        </Card>
+      )}
       {ordered.map((id) => (
         <React.Fragment key={id}>{blocks[id]}</React.Fragment>
       ))}

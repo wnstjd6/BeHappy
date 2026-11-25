@@ -4,6 +4,11 @@ import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import { Provider, useRoom } from "../src/data";
 import { SpaceIconProvider } from "../src/space-icon";
+import { LogBox } from "react-native";
+
+// RN's native animation module reports the last value of animations that were
+// torn down (switching members remounts every tab); harmless dev-only notice.
+LogBox.ignoreLogs(["Sending `onAnimatedValueUpdate` with no listeners"]);
 
 function Navigation() {
   const { data } = useRoom();

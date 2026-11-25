@@ -14,20 +14,27 @@ const clean = (value, limit, required = true) => {
     fail(400, "입력한 내용의 길이를 확인해 주세요.");
   return text;
 };
-// Strokes are [[x, y, ms], ...] per stroke; x and y in canvas widths.
+// A stroke is { c: colour, w: size 1-3, p: [[x, y, ms], ...] } with x and y
+// in canvas widths. A bare point list is an early stroke: ink, medium.
 const MAX_POINTS = 20000;
+const INKS = ["ink", "green", "heart"];
+const asStroke = (s) => (Array.isArray(s) ? { c: "ink", w: 2, p: s } : s);
 function cleanStrokes(value) {
   if (value === undefined || value === null) return "";
   let points = 0;
+  const strokes = Array.isArray(value) ? value.map(asStroke) : null;
   const ok =
-    Array.isArray(value) &&
-    value.length <= 500 &&
-    value.every(
+    strokes &&
+    strokes.length <= 500 &&
+    strokes.every(
       (stroke) =>
-        Array.isArray(stroke) &&
-        stroke.length > 0 &&
-        (points += stroke.length) <= MAX_POINTS &&
-        stroke.every(
+        stroke &&
+        INKS.includes(stroke.c) &&
+        [1, 2, 3].includes(stroke.w) &&
+        Array.isArray(stroke.p) &&
+        stroke.p.length > 0 &&
+        (points += stroke.p.length) <= MAX_POINTS &&
+        stroke.p.every(
           (p) =>
             Array.isArray(p) &&
             p.length === 3 &&
@@ -41,15 +48,17 @@ function cleanStrokes(value) {
         ),
     );
   if (!ok) fail(400, "손글씨를 저장하지 못했어요. 다시 써 주세요.");
-  return value.length
+  return strokes.length
     ? JSON.stringify(
-        value.map((stroke) =>
-          stroke.map(([x, y, ms]) => [
+        strokes.map(({ c, w, p }) => ({
+          c,
+          w,
+          p: p.map(([x, y, ms]) => [
             Math.round(x * 1e4) / 1e4,
             Math.round(y * 1e4) / 1e4,
             Math.round(ms),
           ]),
-        ),
+        })),
       )
     : "";
 }
@@ -1368,7 +1377,9 @@ export function createService(
         today,
       );
       if (!letter) fail(404, "편지를 찾지 못했어요.");
-      return { strokes: letter.strokes ? JSON.parse(letter.strokes) : [] };
+      return {
+        strokes: letter.strokes ? JSON.parse(letter.strokes).map(asStroke) : [],
+      };
     }
     // Only the reader marks a letter read, and only once it can be read.
     if (

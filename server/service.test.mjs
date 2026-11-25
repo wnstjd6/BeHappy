@@ -1295,8 +1295,25 @@ test("a handwritten letter keeps its strokes apart from state and sealed until i
   assert.equal(now.hand, 1);
   assert.equal("strokes" in now, false, "state stays light");
   const read = (token, id) => r("GET", `/letters/${id}/strokes`, token);
-  assert.deepEqual(read(b, now.id).strokes, strokes);
-  assert.deepEqual(read(a, later.id).strokes, strokes, "the writer sees it");
+  // Bare point lists come back as ink, medium strokes.
+  const styled = strokes.map((p) => ({ c: "ink", w: 2, p }));
+  assert.deepEqual(read(b, now.id).strokes, styled);
+  assert.deepEqual(read(a, later.id).strokes, styled, "the writer sees it");
+  r("POST", "/letters", a, {
+    body: "",
+    strokes: [{ c: "heart", w: 3, p: strokes[0] }],
+    request: "pen",
+  });
+  assert.deepEqual(read(b, state(b).letters[0].id).strokes[0].c, "heart");
+  assert.throws(
+    () =>
+      r("POST", "/letters", a, {
+        body: "",
+        strokes: [{ c: "gold", w: 2, p: strokes[0] }],
+        request: "gold",
+      }),
+    (e) => e.status === 400,
+  );
   assert.throws(
     () => read(b, later.id),
     (e) => e.status === 404,
@@ -1357,23 +1374,31 @@ test("a reply hangs on a letter its writer can read", (t) => {
 });
 
 test("the eraser cuts only what it touches", () => {
-  const line = [0, 0.1, 0.2, 0.3, 0.4].map((x, i) => [x, 0.5, i * 10]);
+  const pen = (p) => ({ c: "green", w: 3, p });
+  const line = pen([0, 0.1, 0.2, 0.3, 0.4].map((x, i) => [x, 0.5, i * 10]));
   assert.deepEqual(rub([line], 0.9, 0.9, 0.05), [line], "far away: untouched");
   const [left, right] = rub([line], 0.2, 0.5, 0.05);
-  // Only the part within 0.05 of x=0.2 goes; both ends stay as they were.
-  assert.deepEqual([left[0], right.at(-1)], [line[0], line[4]]);
-  assert.ok(left.at(-1)[0] < 0.15 && left.at(-1)[0] > 0.12);
-  assert.ok(right[0][0] > 0.25 && right[0][0] < 0.28);
+  // Only the part within 0.05 of x=0.2 goes; both ends and the pen stay.
+  assert.deepEqual([left.p[0], right.p.at(-1)], [line.p[0], line.p[4]]);
+  assert.deepEqual([left.c, left.w, right.c], ["green", 3, "green"]);
+  assert.ok(left.p.at(-1)[0] < 0.15 && left.p.at(-1)[0] > 0.12);
+  assert.ok(right.p[0][0] > 0.25 && right.p[0][0] < 0.28);
   // A long segment that only passes through the eraser splits into two lines
   // that end at the eraser's edge.
-  const long = [
-    [0, 0.5, 0],
-    [1, 0.5, 10],
-  ];
-  const [a, b] = rub([long], 0.5, 0.5, 0.05);
-  assert.ok(a.length > 1 && b.length > 1);
-  assert.ok(a.at(-1)[0] > 0.43 && a.at(-1)[0] <= 0.451);
-  assert.ok(b[0][0] >= 0.549 && b[0][0] < 0.57);
+  const [a, b] = rub(
+    [
+      pen([
+        [0, 0.5, 0],
+        [1, 0.5, 10],
+      ]),
+    ],
+    0.5,
+    0.5,
+    0.05,
+  );
+  assert.ok(a.p.length > 1 && b.p.length > 1);
+  assert.ok(a.p.at(-1)[0] > 0.43 && a.p.at(-1)[0] <= 0.451);
+  assert.ok(b.p[0][0] >= 0.549 && b.p[0][0] < 0.57);
 });
 
 test("region search returns neighbourhoods with their centre", async () => {

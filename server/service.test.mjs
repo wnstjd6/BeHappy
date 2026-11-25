@@ -7,6 +7,7 @@ import { createService, upcoming } from "./service.mjs";
 import { recommendMeals } from "../src/meals.ts";
 import { searchRecords } from "../src/search.ts";
 import { yearAgo } from "../src/memories.ts";
+import { rub } from "../src/strokes.ts";
 import { nearbyCourse, searchPlaces, searchRegions } from "./nearby.mjs";
 const create = {
   name: "한결",
@@ -1173,6 +1174,7 @@ test("meeting halfway gives only the midpoint once both share, and forgets after
     ["37.55", "127.10"],
   );
   assert.deepEqual(state(a).meet.mid, mid);
+  assert.equal(state(b).meet.partnerAsked, false, "answered once I share");
   assert.equal("lat" in state(a).meet, false, "no raw partner position");
   move("2026-11-20T16:01:00Z");
   assert.deepEqual(state(a).meet, { mid: null, partnerAsked: false });
@@ -1352,6 +1354,26 @@ test("a reply hangs on a letter its writer can read", (t) => {
     () => reply({ replyTo: "nope" }, "missing"),
     (e) => e.status === 404,
   );
+});
+
+test("the eraser cuts only what it touches", () => {
+  const line = [0, 0.1, 0.2, 0.3, 0.4].map((x, i) => [x, 0.5, i * 10]);
+  assert.deepEqual(rub([line], 0.9, 0.9, 0.05), [line], "far away: untouched");
+  const [left, right] = rub([line], 0.2, 0.5, 0.05);
+  // Only the part within 0.05 of x=0.2 goes; both ends stay as they were.
+  assert.deepEqual([left[0], right.at(-1)], [line[0], line[4]]);
+  assert.ok(left.at(-1)[0] < 0.15 && left.at(-1)[0] > 0.12);
+  assert.ok(right[0][0] > 0.25 && right[0][0] < 0.28);
+  // A long segment that only passes through the eraser splits into two lines
+  // that end at the eraser's edge.
+  const long = [
+    [0, 0.5, 0],
+    [1, 0.5, 10],
+  ];
+  const [a, b] = rub([long], 0.5, 0.5, 0.05);
+  assert.ok(a.length > 1 && b.length > 1);
+  assert.ok(a.at(-1)[0] > 0.43 && a.at(-1)[0] <= 0.451);
+  assert.ok(b[0][0] >= 0.549 && b[0][0] < 0.57);
 });
 
 test("region search returns neighbourhoods with their centre", async () => {

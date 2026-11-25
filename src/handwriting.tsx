@@ -4,12 +4,15 @@ import {
   Modal,
   PanResponder,
   Pressable,
+  StyleSheet,
   Text,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Path } from "react-native-svg";
-import { H, color, styles } from "./ui";
+import Svg, { Circle, Path } from "react-native-svg";
+import { SymbolView } from "expo-symbols";
+import { rub } from "./strokes";
+import { H, color, radius, styles } from "./ui";
 
 // One stroke is [[x, y, ms], ...]; x and y are in canvas widths so any screen
 // size redraws the same shape, ms counts from the letter's first touch.
@@ -27,6 +30,27 @@ const path = (s: Stroke, w: number) =>
     ? `M${s[0][0] * w} ${s[0][1] * w}l0.1 0`
     : "M" + s.map(([x, y]) => `${x * w} ${y * w}`).join("L");
 
+// Eraser radius in canvas widths (about 12pt on a phone).
+const ERASER = 0.035;
+const tools = [
+  ["pen", "펜", { ios: "pencil", android: "edit" }],
+  ["eraser", "지우개", { ios: "eraser", android: "ink_eraser" }],
+] as const;
+const pad = StyleSheet.create({
+  tool: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.paper,
+  },
+  on: { backgroundColor: color.green, borderColor: color.green },
+});
+
 export function HandCanvas({
   strokes,
   onChange,
@@ -35,24 +59,51 @@ export function HandCanvas({
   onChange: (s: Stroke[]) => void;
 }) {
   const [size, setSize] = useState({ width: 0, height: 0 }),
-    [live, setLive] = useState<Stroke | null>(null);
+    [live, setLive] = useState<Stroke | null>(null),
+    [tool, setTool] = useState<"pen" | "eraser">("pen"),
+    // Where the eraser is, in points, to draw its circle under the finger.
+    [rubAt, setRubAt] = useState<{ x: number; y: number } | null>(null);
   const width = size.width;
   // Refs so the responder, made once, always sees the latest values.
   const at = useRef({
-    width,
+    size,
     strokes,
     onChange,
     t0: 0,
     live: null as Stroke | null,
+    tool,
   });
-  at.current.width = width;
+  at.current.tool = tool;
+  at.current.size = size;
   at.current.strokes = strokes;
   at.current.onChange = onChange;
+  // A finger that slides past the edge keeps drawing along it, never outside.
   const point = (x: number, y: number): number[] => {
-    const w = at.current.width || 1;
-    return [x / w, y / w, Date.now() - at.current.t0];
+    const { width: w, height: h } = at.current.size;
+    const clamp = (v: number, max: number) => Math.min(Math.max(v, 0), max);
+    return [
+      clamp(x, w) / (w || 1),
+      clamp(y, h) / (w || 1),
+      Date.now() - at.current.t0,
+    ];
+  };
+  // The eraser cuts away only what it passes over.
+  const erase = (x: number, y: number) => {
+    const [px, py] = point(x, y);
+    const { width: w, height: h } = at.current.size;
+    setRubAt({
+      x: Math.min(Math.max(x, 0), w),
+      y: Math.min(Math.max(y, 0), h),
+    });
+    const prev = at.current.strokes,
+      next = rub(prev, px, py, ERASER);
+    if (next.length === prev.length && next.every((s, i) => s === prev[i]))
+      return;
+    at.current.strokes = next;
+    at.current.onChange(next);
   };
   const finish = () => {
+    setRubAt(null);
     if (at.current.live)
       at.current.onChange([...at.current.strokes, at.current.live]);
     at.current.live = null;
@@ -65,6 +116,8 @@ export function HandCanvas({
       // Keep the sheet from scrolling away while writing.
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
+        if (at.current.tool === "eraser")
+          return erase(e.nativeEvent.locationX, e.nativeEvent.locationY);
         const prev = at.current.strokes.at(-1)?.at(-1)?.[2];
         // Continue the clock after the last stroke, with a short pause.
         at.current.t0 = Date.now() - (prev === undefined ? 0 : prev + 400);
@@ -74,6 +127,8 @@ export function HandCanvas({
         setLive(at.current.live);
       },
       onPanResponderMove: (e) => {
+        if (at.current.tool === "eraser")
+          return erase(e.nativeEvent.locationX, e.nativeEvent.locationY);
         if (!at.current.live) return;
         at.current.live = [
           ...at.current.live,
@@ -101,20 +156,58 @@ export function HandCanvas({
             {[...strokes, ...(live ? [live] : [])].map((s, i) => (
               <Path key={i} d={path(s, width)} {...ink} />
             ))}
+            {rubAt && (
+              <Circle
+                cx={rubAt.x}
+                cy={rubAt.y}
+                r={ERASER * width}
+                fill={color.paper}
+                fillOpacity={0.6}
+                stroke={color.muted}
+                strokeWidth={1.5}
+                strokeDasharray="4 3"
+              />
+            )}
           </Svg>
         )}
-        {!strokes.length && !live && (
-          <Text
-            pointerEvents="none"
-            style={[styles.hint, { position: "absolute", top: 8, left: 0 }]}
-          >
-            여기에 손가락으로 써 주세요.
-          </Text>
-        )}
+        <Text
+          pointerEvents="none"
+          style={[
+            styles.bold,
+            { position: "absolute", top: 8, left: 0, color: color.green },
+          ]}
+        >
+          {tool === "eraser"
+            ? "지우개로 지우는 중. 지울 곳을 문질러 주세요."
+            : "펜으로 쓰는 중. 손가락으로 써 주세요."}
+        </Text>
       </View>
-      <View style={[styles.row, { justifyContent: "flex-end", gap: 18 }]}>
+      <View style={[styles.row, { gap: 18 }]}>
+        {tools.map(([key, label, icon]) => {
+          const on = tool === key;
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}
+              accessibilityLabel={label}
+              onPress={() => setTool(key)}
+              style={[pad.tool, on && pad.on]}
+            >
+              <SymbolView
+                name={icon}
+                size={18}
+                tintColor={on ? color.paper : color.ink}
+              />
+              <Text style={[styles.bold, on && { color: color.paper }]}>
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+        <View style={{ flex: 1 }} />
         <Link
-          title="한 획 지우기"
+          title="되돌리기"
           disabled={!strokes.length}
           onPress={() => onChange(strokes.slice(0, -1))}
         />
@@ -177,19 +270,22 @@ function timeline(strokes: Stroke[]) {
 export function HandReplay({
   strokes,
   still = false,
+  fit,
 }: {
   strokes: Stroke[];
   // Show the finished letter at once (a preview while composing).
   still?: boolean;
+  // Shrink the whole writing into this height (a small sheet).
+  fit?: number;
 }) {
   const [width, setWidth] = useState(0),
     [now, setNow] = useState(0),
     [run, setRun] = useState(0);
   const { timed, end } = timeline(strokes);
-  const height = Math.max(
-    160,
-    (Math.max(0, ...strokes.flat().map((p) => p[1])) + 0.06) * width,
-  );
+  const tall = Math.max(0, ...strokes.flat().map((p) => p[1])) + 0.06;
+  // Canvas widths become points: the full width, or smaller to fit `fit`.
+  const scale = fit ? Math.min(width, fit / tall) : width;
+  const height = fit ?? Math.max(160, tall * width);
   useEffect(() => {
     let frame = 0,
       alive = true;
@@ -222,7 +318,7 @@ export function HandReplay({
             {timed.map((s, i) => {
               const seen = s.filter((p) => p[2] <= now);
               return seen.length ? (
-                <Path key={i} d={path(seen, width)} {...ink} />
+                <Path key={i} d={path(seen, scale)} {...ink} />
               ) : null;
             })}
           </Svg>

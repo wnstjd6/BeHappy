@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { color, hand, radius } from "./ui";
+import { HandReplay, type Stroke } from "./handwriting";
 
 export const FIRST_LINE = "오늘 네가 해 준 말 중에, 아직 생각나는 게 있어.";
 
@@ -121,13 +122,18 @@ export function SendAway({
   to,
   title,
   body,
+  strokes,
   onDone,
 }: {
   to: string;
   title?: string;
   body: string;
+  // A handwritten letter shows its own writing on the sheet going in.
+  strokes?: Stroke[];
   onDone: () => void;
 }) {
+  // Height left on the sheet for a handwritten letter's preview.
+  const [room, setRoom] = useState(0);
   // One timeline drives every part, so the steps can never fall out of order.
   const t = useRef(new Animated.Value(0)).current;
   const wing = useRef(new Animated.Value(0)).current;
@@ -273,9 +279,18 @@ export function SendAway({
               {title}
             </Text>
           )}
-          <Text style={send.body} numberOfLines={title ? 4 : 5}>
-            {body}
-          </Text>
+          {strokes?.length ? (
+            <View
+              style={{ flex: 1, overflow: "hidden" }}
+              onLayout={(e) => setRoom(e.nativeEvent.layout.height)}
+            >
+              {room > 0 && <HandReplay strokes={strokes} still fit={room} />}
+            </View>
+          ) : (
+            <Text style={send.body} numberOfLines={title ? 4 : 5}>
+              {body}
+            </Text>
+          )}
         </Animated.View>
         {/* Front pocket, cut in a V where the closed lid lies. */}
         <View style={send.pocket} />

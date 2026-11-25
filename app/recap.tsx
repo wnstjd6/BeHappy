@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { SymbolView } from "expo-symbols";
-import { useRoom } from "../src/data";
+import { localDay, useRoom } from "../src/data";
 import { Card, H, Hint, Pic, Screen, color, radius, styles } from "../src/ui";
 
 function shift(period: string, n: number) {
@@ -28,7 +28,9 @@ export default function Recap() {
     if (d.area && !firstVisit.has(d.area)) firstVisit.set(d.area, d.day);
   const newAreas = [...firstVisit].filter(([, day]) => inside(day));
   const photos = data.photos.filter((p) => inside(p.day));
-  const letters = data.letters.filter((l) => inside(l.createdAt.slice(0, 10)));
+  const letters = data.letters.filter((l) =>
+    inside(localDay(l.createdAt, data.zone)),
+  );
   const answered = data.questions.filter((q) => q.unlocked && inside(q.day));
   const words = data.expressions.filter((e) => inside(e.day));
   const counts = new Map<string, number>();

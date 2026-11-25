@@ -63,6 +63,9 @@ export type Letter = {
   // 1 when written by hand; the strokes load separately when it is opened.
   hand: number;
 };
+// The couple's calendar day of a stored UTC timestamp (YYYY-MM-DD).
+export const localDay = (iso: string, zone: string) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date(iso));
 // A letter to me that I can read but have not opened yet.
 export const unread = (l: Letter, me: string) =>
   l.author !== me && l.body !== null && !l.readAt;

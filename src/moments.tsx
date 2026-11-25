@@ -20,6 +20,7 @@ import {
   anniversary,
   asDate,
   keyForWrite,
+  localDay,
   memberName,
   request as api,
   useRoom,
@@ -307,7 +308,7 @@ export function Compose({
     [request] = useState(keyForWrite);
   const dated =
     scheduled ||
-    (!!editing && editing.opensOn > editing.createdAt.slice(0, 10));
+    (!!editing && editing.opensOn > localDay(editing.createdAt, data!.zone));
   const [body, setBody] = useState(editing?.body ?? ""),
     [title, setTitle] = useState(editing?.title ?? ""),
     [day, setDay] = useState(

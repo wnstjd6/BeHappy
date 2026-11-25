@@ -354,23 +354,34 @@ export function HandCanvas({
           )}
         </View>
       </View>
+      {/* Equal side slots keep the page count centred whatever the buttons say. */}
       <View style={styles.row}>
-        <Link
-          title="이전 장"
-          disabled={page === 0}
-          onPress={() => setPage(page - 1)}
-        />
+        <View style={{ flex: 1, alignItems: "flex-start" }}>
+          <Link
+            title="이전 장"
+            disabled={page === 0}
+            onPress={() => setPage(page - 1)}
+          />
+        </View>
         <Text style={styles.hint}>
           {page + 1} / {pages}장
         </Text>
-        <Link
-          title={page + 1 < pages ? "다음 장" : "새 장 만들기"}
-          disabled={page + 1 >= MAX_PAGES}
-          onPress={() => {
-            setMade(Math.max(made, page + 2));
-            setPage(page + 1);
-          }}
-        />
+        <View style={{ flex: 1, alignItems: "flex-end" }}>
+          <Link
+            title={
+              page + 1 < pages
+                ? "다음 장"
+                : page + 1 >= MAX_PAGES
+                  ? "마지막 장"
+                  : "새 장 만들기"
+            }
+            disabled={page + 1 >= MAX_PAGES}
+            onPress={() => {
+              setMade(Math.max(made, page + 2));
+              setPage(page + 1);
+            }}
+          />
+        </View>
       </View>
       <View style={[styles.row, { gap: 18 }]}>
         {tools.map(([key, label, icon]) => {

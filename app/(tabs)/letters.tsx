@@ -1,5 +1,7 @@
+import { useDraftExists } from "../../src/letter-drafts";
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Text } from "../../src/typography";
 import { SymbolView } from "expo-symbols";
 import {
   asDate,
@@ -37,6 +39,8 @@ export default function Letters() {
     [selected, setSelected] = useState<Letter | null>(null),
     [filter, setFilter] = useState<(typeof filters)[number]>("전체"),
     [query, setQuery] = useState("");
+  const nightDraft = useDraftExists(data?.me, "night");
+  const specialDraft = useDraftExists(data?.me, "scheduled");
   if (!data) return null;
   const partner = data.members.find((m) => m.id !== data.me)?.name ?? "너";
   // Every word must appear in the title, the opened text or the writer's name.
@@ -69,13 +73,15 @@ export default function Letters() {
       <Title>우리 편지함</Title>
       <Envelope
         note={"To. " + partner}
-        label="밤 편지지 꺼내기"
+        label={nightDraft ? "쓰던 밤 편지 이어 쓰기" : "밤 편지 쓰기"}
+        action={nightDraft ? "이어 쓰기" : "밤 편지 쓰기"}
         onPress={() => setMode("night")}
       />
-      <Button title="밤 편지 쓰기" onPress={() => setMode("night")} />
       <Button
         secondary
-        title="기념일에 열 편지 쓰기"
+        title={
+          specialDraft ? "쓰던 기념일 편지 이어 쓰기" : "기념일에 열 편지 쓰기"
+        }
         onPress={() => setMode("special")}
       />
       <H>주고받은 편지</H>

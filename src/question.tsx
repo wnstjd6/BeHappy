@@ -1,16 +1,19 @@
 import React, { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Text } from "./typography";
 import { router } from "expo-router";
-import { memberName, useRoom, type Question } from "./data";
+import { SymbolView } from "expo-symbols";
+import { asDate, memberName, useRoom, type Question } from "./data";
 import {
   Button,
-  Card,
   Entry,
   H,
   Hint,
   P,
   Sheet,
   color,
+  hand,
+  radius,
   styles,
   useSubmit,
 } from "./ui";
@@ -29,23 +32,46 @@ export function QuestionCard({
     { busy, run } = useSubmit();
   const own = question.answers.find((x) => x.author === data!.me);
   const current = data!.today === question.day;
+  const previous = data!.questions.find((item) => item.day < question.day);
+  const date = asDate(question.day).toLocaleDateString("ko-KR", {
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+  });
+  const action =
+    inline && own
+      ? "내 답 고치기"
+      : question.unlocked
+        ? "서로의 답 읽기"
+        : own
+          ? "내 답 보기"
+          : "내 답 남기기";
+  function openAnswer() {
+    setDraft(own?.body ?? "");
+    setOpen(true);
+  }
   return (
-    <Card>
-      <Hint>
-        {current ? "오늘의 질문" : "그날의 질문"} · {question.day}
-      </Hint>
-      <H>{question.prompt}</H>
-      <Hint>
-        {question.unlocked
-          ? "서로의 답변이 열렸어요."
-          : own
-            ? "내 답을 남겼어요. 두 사람 모두 답하면 함께 열려요."
-            : "두 사람이 각각 답을 남기면 서로의 답을 볼 수 있어요."}
-      </Hint>
-      {current && data!.streak > 0 && (
-        <Text style={styles.bold}>
-          함께 답한 지 {data!.streak}일째 이어지고 있어요
+    <View style={styles.card}>
+      <View style={note.header}>
+        <SymbolView
+          name={{ ios: "text.bubble", android: "chat_bubble_outline" }}
+          size={17}
+          tintColor={color.green}
+        />
+        <Text style={note.label}>
+          {current ? "오늘의 질문" : "그날의 질문"}
         </Text>
+        <Text style={note.date}>{date}</Text>
+      </View>
+      <H>{question.prompt}</H>
+      {(!question.unlocked || inline) && (
+        <Hint>
+          {question.unlocked
+            ? "서로의 답변이 열렸어요."
+            : own
+              ? "내 답을 남겼어요. 상대가 답하면 함께 열려요."
+              : "둘 다 답하면 서로의 답을 볼 수 있어요."}
+        </Hint>
       )}
       {inline &&
         question.answers.map((a) => (
@@ -54,38 +80,58 @@ export function QuestionCard({
             <P>{a.body}</P>
           </View>
         ))}
-      {!(inline && own && !current) && (
-        <Button
-          secondary
-          title={
-            inline && own
-              ? "내 답 고치기"
-              : question.unlocked
-                ? "서로의 답 읽기"
-                : own
-                  ? "내 답 보기"
-                  : "내 답 남기기"
-          }
-          onPress={() => {
-            setDraft(own?.body || "");
-            setOpen(true);
-          }}
-        />
-      )}
-      {!inline && data!.questions.length > 1 && (
+      {inline ? (
+        (!own || current) && (
+          <Button secondary title={action} onPress={openAnswer} />
+        )
+      ) : (
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.push("/questions")}
-          style={{
-            minHeight: 44,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
+          accessibilityLabel={action}
+          onPress={openAnswer}
+          style={({ pressed }) => [note.action, pressed && { opacity: 0.76 }]}
         >
-          <Text style={[styles.bold, { color: color.green }]}>
-            지난 질문 넘겨 보기
-          </Text>
+          <SymbolView
+            name={
+              question.unlocked
+                ? { ios: "text.bubble", android: "chat_bubble_outline" }
+                : { ios: "pencil", android: "edit" }
+            }
+            size={16}
+            tintColor={color.green}
+          />
+          <Text style={note.actionText}>{action}</Text>
         </Pressable>
+      )}
+      {((current && data!.streak > 0) || (!inline && previous)) && (
+        <View style={note.footer}>
+          {current && data!.streak > 0 && (
+            <Text style={styles.hint}>
+              함께 답한 날 · {data!.streak > 1 ? "연속 " : ""}
+              {data!.streak}일
+            </Text>
+          )}
+          {!inline && previous && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="지난 질문 보기"
+              style={note.history}
+              onPress={() =>
+                router.push({
+                  pathname: "/questions",
+                  params: { day: previous.day },
+                })
+              }
+            >
+              <Text style={note.link}>지난 질문</Text>
+              <SymbolView
+                name={{ ios: "chevron.right", android: "chevron_right" }}
+                size={12}
+                tintColor={color.muted}
+              />
+            </Pressable>
+          )}
+        </View>
       )}
       {open && (
         <Sheet
@@ -94,7 +140,7 @@ export function QuestionCard({
             if (!busy) setOpen(false);
           }}
         >
-          <Hint>{question.day}</Hint>
+          <Hint>{date}</Hint>
           <H>{question.prompt}</H>
           {question.answers.map((a) => (
             <View key={a.author} style={{ gap: 6 }}>
@@ -133,6 +179,56 @@ export function QuestionCard({
           )}
         </Sheet>
       )}
-    </Card>
+    </View>
   );
 }
+
+const note = StyleSheet.create({
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    columnGap: 7,
+    rowGap: 2,
+  },
+  label: { fontSize: 14, fontWeight: "600", color: color.green },
+  date: {
+    marginLeft: "auto",
+    fontFamily: hand,
+    fontSize: 20,
+    color: color.muted,
+  },
+  action: {
+    minHeight: 46,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 7,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.mint,
+    borderRadius: radius.control,
+  },
+  actionText: {
+    ...styles.bold,
+    color: color.green,
+    flexShrink: 1,
+    textAlign: "center",
+  },
+  footer: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: 8,
+    marginVertical: -5,
+  },
+  history: {
+    minHeight: 44,
+    minWidth: 44,
+    marginLeft: "auto",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
+  link: { fontSize: 14, color: color.muted, fontWeight: "500" },
+});

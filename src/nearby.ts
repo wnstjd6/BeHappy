@@ -1,5 +1,6 @@
 import * as Location from "expo-location";
 import areas from "./areas.json";
+import { request } from "./data";
 
 const centers: Record<string, number[]> = areas;
 
@@ -29,4 +30,21 @@ export function nearestArea({ lat, lng }: Spot) {
       d: (a - lat) ** 2 + ((b - lng) * squeeze) ** 2,
     }))
     .sort((x, y) => x.d - y.d)[0].name;
+}
+
+export type Region = Spot & { name: string; address: string };
+
+export async function lookupRegions(
+  query: string,
+  token: string,
+): Promise<Region[]> {
+  const text = query.trim();
+  const params = new URLSearchParams({ query: text });
+  const regions = (await request("/regions?" + params, token)) as Region[];
+  if (regions.length) return regions;
+  // Kakao address search does not index station names and neighbourhood nicknames.
+  const [place] = (await request("/places?" + params, token)) as Region[];
+  return place
+    ? [{ name: text, address: place.address, lat: place.lat, lng: place.lng }]
+    : [];
 }

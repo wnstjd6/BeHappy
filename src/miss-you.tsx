@@ -1,14 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import {
   AccessibilityInfo,
   Animated,
   Easing,
   Pressable,
   StyleSheet,
-  View,
 } from "react-native";
 import { SymbolView } from "expo-symbols";
-import { useRoom } from "./data";
+import { ApiError, useRoom } from "./data";
 import { color, useSubmit } from "./ui";
 
 const calm = () => AccessibilityInfo.isReduceMotionEnabled();
@@ -60,16 +59,17 @@ export function FloatHeart({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function MissYouButton({ onSent }: { onSent?: () => void }) {
+export function MissYouButton({
+  sent,
+  onSent,
+}: {
+  sent: boolean;
+  onSent: (animate: boolean) => void;
+}) {
   const { write } = useRoom();
   const { busy, run } = useSubmit();
-  const [sent, setSent] = useState(false);
   const pop = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    if (!sent) return;
-    const id = setTimeout(() => setSent(false), 1800);
-    return () => clearTimeout(id);
-  }, [sent]);
+  const nextSendAt = useRef(0);
   async function press() {
     const still = await calm();
     if (!still) {
@@ -80,20 +80,28 @@ export function MissYouButton({ onSent }: { onSent?: () => void }) {
         useNativeDriver: true,
       }).start();
     }
+    const startedAt = performance.now();
+    if (startedAt < nextSendAt.current) return;
     await run(async () => {
-      await write("/nudge", {});
-      setSent(true);
-      if (!still) onSent?.();
+      try {
+        const result = await write("/nudge", {});
+        nextSendAt.current = startedAt + (result.retryAfterMs ?? 2000);
+        if (result.sent !== false) onSent(!still);
+      } catch (error) {
+        // Older servers reported a rapid repeat as HTTP 429.
+        if (!(error instanceof ApiError && error.status === 429)) throw error;
+        nextSendAt.current = startedAt + 2000;
+      }
     });
   }
   return (
     <Animated.View style={{ transform: [{ scale: pop }] }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={sent ? "보고 싶어 보냈어요" : "보고 싶어 보내기"}
-        disabled={busy}
+        accessibilityLabel="보고 싶어 보내기"
+        accessibilityState={{ busy }}
         onPress={() => void press()}
-        style={heart.button}
+        style={({ pressed }) => [heart.button, pressed && heart.pressed]}
       >
         <SymbolView
           name={{ ios: sent ? "heart.fill" : "heart", android: "favorite" }}
@@ -106,6 +114,7 @@ export function MissYouButton({ onSent }: { onSent?: () => void }) {
 }
 
 const heart = StyleSheet.create({
+  pressed: { opacity: 0.7 },
   float: { position: "absolute", top: 6, alignSelf: "center" },
   button: {
     width: 56,

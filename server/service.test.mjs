@@ -4,7 +4,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createService, upcoming } from "./service.mjs";
-import { recommendMeals } from "../src/meals.ts";
+import {
+  drawMealOptions,
+  makeLadder,
+  recommendMeals,
+  traceLadder,
+  wheelLanding,
+} from "../src/meals.ts";
 import { searchRecords } from "../src/search.ts";
 import { yearAgo } from "../src/memories.ts";
 import { rub } from "../src/strokes.ts";
@@ -101,6 +107,93 @@ test("meal keywords handle aliases, narrower ingredients, unrecognized input and
         ["인도식", "브런치"].includes(m.cuisine) && !m.tags.includes("매운"),
     ),
   );
+});
+test("the meal wheel draws distinct eligible dishes and refreshes as many as possible", () => {
+  const names = recommendMeals(["해산물", "매운 음식"], ["한식"]).meals.map(
+    (m) => m.name,
+  );
+  const first = drawMealOptions(names, 4);
+  const next = drawMealOptions(names, 4, first);
+  assert.equal(new Set([...first, ...next]).size, 8);
+  assert.ok([...first, ...next].every((n) => names.includes(n)));
+  const small = names.slice(0, 5);
+  const refresh = drawMealOptions(small, 4, small.slice(0, 4));
+  assert.equal(new Set(refresh).size, 4);
+  assert.ok(refresh.includes(small[4]));
+  assert.deepEqual(drawMealOptions([], 4), []);
+  assert.deepEqual(drawMealOptions(["냉모밀"], 2), ["냉모밀"]);
+});
+test("the pointer stays in the winning wedge at both edges and in the middle, including after a re-spin", () => {
+  for (let count = 2; count <= 8; count++) {
+    const width = 360 / count;
+    for (let index = 0; index < count; index++) {
+      let start = 0;
+      for (const position of [0, 0.2, 0.5, 0.88, 1]) {
+        const { end, rest } = wheelLanding(start, index, count, position);
+        assert.ok(end >= start + 1080 - 1e-8);
+        assert.ok(Math.abs((end % 360) - rest) < 1e-8);
+        const underPointer = (360 - rest + width / 2) % 360;
+        assert.equal(Math.floor(underPointer / width), index);
+        if (position === 0 || position === 1) {
+          const fromEdge = Math.min(
+            underPointer % width,
+            width - (underPointer % width),
+          );
+          assert.ok(fromEdge > 0 && fromEdge < width * 0.03);
+        }
+        start = rest;
+      }
+    }
+  }
+});
+test("shuffling a two-choice ladder changes visible crossings and supports both destinations", (t) => {
+  const names = ["냉모밀", "김밥"];
+  const random = t.mock.method(Math, "random", () => 0);
+  const first = makeLadder(names);
+  const again = makeLadder(names, first.rungs);
+  const crossings = (board) =>
+    board.rungs.filter((lane) => lane !== null).length;
+  assert.equal(crossings(first), 2);
+  assert.equal(crossings(again), 3);
+  assert.equal(traceLadder(first.rungs, 0).at(-1).lane, 0);
+  assert.equal(traceLadder(again.rungs, 0).at(-1).lane, 1);
+
+  random.mock.mockImplementation(() => 0.99);
+  random.mock.mockImplementationOnce(() => 0);
+  const sameCount = makeLadder(names);
+  assert.equal(crossings(sameCount), crossings(first));
+  assert.notDeepEqual(sameCount.rungs, first.rungs);
+  const five = makeLadder(names, sameCount.rungs);
+  assert.equal(crossings(five), 5);
+  assert.equal(crossings(makeLadder(names, five.rungs)), 4);
+});
+test("every ladder start follows drawn rungs to a distinct menu for two to eight candidates", () => {
+  for (let count = 2; count <= 8; count++) {
+    const names = Array.from({ length: count }, (_, i) => "직접 입력 " + i);
+    const { rungs, exits } = makeLadder(names);
+    assert.equal(
+      new Set(rungs.filter((lane) => lane !== null)).size,
+      count - 1,
+    );
+    const results = names.map((_, start) => {
+      const path = traceLadder(rungs, start);
+      assert.deepEqual(path[0], { lane: start, row: 0 });
+      for (let i = 1; i < path.length; i++) {
+        const from = path[i - 1],
+          to = path[i];
+        if (to.row === from.row) {
+          assert.equal(Math.abs(to.lane - from.lane), 1);
+          assert.equal(Math.min(to.lane, from.lane), rungs[to.row - 1]);
+        } else {
+          assert.equal(to.row, from.row + 1);
+          assert.equal(to.lane, from.lane);
+        }
+      }
+      assert.equal(path.at(-1).row, rungs.length + 1);
+      return exits[path.at(-1).lane];
+    });
+    assert.deepEqual(new Set(results), new Set(names));
+  }
 });
 test("two device pairing, common title and single-use invite", (t) => {
   const { a, b, invite, state, r } = fixture(t);
@@ -586,7 +679,7 @@ test("streak counts consecutive days both partners answered, keeping yesterday's
   move("2026-11-23T03:00:00Z");
   assert.equal(state(a).streak, 0);
 });
-test("miss-you nudge pushes the partner, shows only the partner's latest one and waits 30 seconds between sends", (t) => {
+test("hearts renew every two seconds and notify once until the sender pauses for thirty seconds", (t) => {
   const sent = [];
   let now = new Date("2026-11-20T03:00:00Z");
   const service = createService(
@@ -602,20 +695,35 @@ test("miss-you nudge pushes the partner, shows only the partner's latest one and
     name: "이든",
   }).token;
   r("PUT", "/push-token", a, { token: "ExpoPushToken[a]" });
-  r("POST", "/nudge", b, {});
-  assert.throws(
-    () => r("POST", "/nudge", b, {}),
-    (e) => e.status === 429,
-  );
+  r("PUT", "/push-token", b, { token: "ExpoPushToken[b]" });
+  const nudge = (token) => r("POST", "/nudge", token, {});
+  const latest = (token) => r("GET", "/state", token).nudge;
+  assert.deepEqual(nudge(b), { ok: true, sent: true, retryAfterMs: 2000 });
+  assert.equal(nudge(b).sent, false);
   assert.deepEqual(
-    sent.map((m) => m.title),
-    ["이든님이 보고 싶대요"],
+    sent.map((m) => [m.to, m.title]),
+    [["ExpoPushToken[a]", "이든님이 보고 싶대요"]],
   );
-  assert.equal(r("GET", "/state", a).nudge, "2026-11-20T03:00:00.000Z");
-  assert.equal(r("GET", "/state", b).nudge, null);
-  now = new Date("2026-11-20T03:00:31Z");
-  r("POST", "/nudge", b, {});
-  assert.equal(r("GET", "/state", a).nudge, "2026-11-20T03:00:31.000Z");
+  assert.equal(latest(b), null);
+  assert.equal(nudge(a).sent, true);
+  assert.equal(latest(b), now.toISOString());
+  assert.equal(sent[1].to, "ExpoPushToken[b]");
+
+  now = new Date("2026-11-20T03:00:01.999Z");
+  assert.deepEqual(nudge(b), { ok: true, sent: false, retryAfterMs: 1 });
+  assert.equal(latest(a), "2026-11-20T03:00:00.000Z");
+  now = new Date("2026-11-20T03:00:02.000Z");
+  assert.equal(nudge(b).sent, true);
+  assert.equal(latest(a), now.toISOString());
+  now = new Date("2026-11-20T03:00:31.999Z");
+  assert.equal(nudge(b).sent, true);
+  assert.equal(latest(a), now.toISOString());
+  assert.equal(sent.length, 2);
+  now = new Date("2026-11-20T03:01:01.999Z");
+  assert.equal(nudge(b).sent, true);
+  assert.equal(latest(a), now.toISOString());
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].to, "ExpoPushToken[a]");
 });
 test("quiz keeps the partner's picks hidden until both answer an item, then compares guesses", (t) => {
   const { a, b, r, state } = fixture(t);
@@ -1504,4 +1612,24 @@ test("a letter's photo stays hidden with its body until the letter opens", (t) =
   );
   r("PUT", "/letters/" + night.id, a, { body: "오늘 고마워", photo: null });
   assert.equal(state(b).letters.find((l) => l.id === night.id).photo, null);
+});
+
+test("retrying a recovered scheduled draft after its opening date keeps the original letter", (t) => {
+  const { a, b, r, state, move } = fixture(t);
+  const letter = {
+    request: "persisted-draft-request",
+    body: "오늘도 고마워요.",
+    title: "토요일에 열어 주세요",
+    opensOn: "2026-11-21",
+  };
+  assert.deepEqual(r("POST", "/letters", a, letter), { ok: true });
+  assert.equal(state(b).letters[0].body, null);
+  move("2026-11-22T05:00:00Z");
+  assert.deepEqual(r("POST", "/letters", a, letter), { ok: true });
+  assert.equal(state(b).letters.length, 1);
+  assert.equal(state(b).letters[0].body, letter.body);
+  assert.throws(
+    () => r("POST", "/letters", b, letter),
+    (e) => e.status === 400,
+  );
 });

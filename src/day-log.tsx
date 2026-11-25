@@ -5,9 +5,10 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
+  useWindowDimensions,
   View,
 } from "react-native";
+import { Text } from "./typography";
 import { photoSource, useRoom, type Photo, type Question } from "./data";
 import {
   Button,
@@ -23,11 +24,14 @@ import {
 // A small initial badge: green for me, coral for my partner, everywhere.
 export function Who({ id }: { id: string }) {
   const { data } = useRoom();
+  const { fontScale } = useWindowDimensions();
+  const diameter = Math.max(26, Math.ceil(17 * fontScale + 6));
   const name = data!.members.find((m) => m.id === id)?.name ?? "?";
   return (
     <View
       style={[
         log.badge,
+        { width: diameter, height: diameter, borderRadius: diameter / 2 },
         { backgroundColor: id === data!.me ? color.green : color.heart },
       ]}
     >
@@ -249,9 +253,6 @@ const log = StyleSheet.create({
   who: { fontFamily: hand, fontSize: 18, color: color.ink },
   person: { gap: 10 },
   badge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
   },

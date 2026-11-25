@@ -1,20 +1,20 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Image,
-  KeyboardAvoidingView,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
   ScrollView,
   Share,
   StyleSheet,
-  Text,
-  TextInput,
   View,
+  useWindowDimensions,
   type TextInputProps,
   type ViewStyle,
 } from "react-native";
+import { Text, TextInput } from "./typography";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
 import { memberName, photoSource, useRoom, type Photo } from "./data";
@@ -62,6 +62,38 @@ export function Hint({ children }: { children: React.ReactNode }) {
 export function Card({ children }: { children: React.ReactNode }) {
   return <View style={styles.card}>{children}</View>;
 }
+export function Disclosure({
+  label,
+  expanded,
+  onPress,
+}: {
+  label: string;
+  expanded: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ expanded }}
+      onPress={onPress}
+      style={[styles.row, { minHeight: 44, paddingVertical: 6 }]}
+    >
+      <Text style={[styles.bold, { flex: 1, color: color.green }]}>
+        {label}
+      </Text>
+      <SymbolView
+        name={
+          expanded
+            ? { ios: "chevron.up", android: "expand_less" }
+            : { ios: "chevron.down", android: "expand_more" }
+        }
+        size={15}
+        tintColor={color.green}
+      />
+    </Pressable>
+  );
+}
 export function Button({
   title,
   onPress,
@@ -108,19 +140,27 @@ export function Stars({
 }) {
   return (
     <View
-      accessibilityRole={onChange ? "adjustable" : "text"}
+      accessible={!onChange}
+      accessibilityRole={onChange ? undefined : "text"}
       accessibilityLabel={"별점 " + value + "점"}
       style={{ flexDirection: "row" }}
     >
       {[1, 2, 3, 4, 5].map((n) => {
+        const half = value >= n - 0.5 && value < n;
         const star = (
           <SymbolView
             name={{
-              ios: n <= value ? "star.fill" : "star",
-              android: n <= value ? "star" : "star_outline",
+              ios:
+                n <= value
+                  ? "star.fill"
+                  : half
+                    ? "star.leadinghalf.filled"
+                    : "star",
+              android:
+                n <= value ? "star" : half ? "star_half" : "star_outline",
             }}
             size={size}
-            tintColor={n <= value ? color.green : color.line}
+            tintColor={n <= value || half ? color.green : color.line}
           />
         );
         return onChange ? (
@@ -152,6 +192,7 @@ export function Entry({
   label,
   ...props
 }: TextInputProps & { label?: string }) {
+  const { fontScale } = useWindowDimensions();
   if (label)
     return (
       <View style={{ gap: 6 }}>
@@ -179,7 +220,11 @@ export function Entry({
         {...props}
         placeholder={undefined}
         accessibilityHint={props.accessibilityHint ?? props.placeholder}
-        style={[styles.input, { height: 48, paddingVertical: 0 }, props.style]}
+        style={[
+          styles.input,
+          { minHeight: Math.max(48, 24 * fontScale + 20), paddingVertical: 6 },
+          props.style,
+        ]}
       />
       {!props.value && !!props.placeholder && (
         <View pointerEvents="none" style={styles.placeholder}>
@@ -223,6 +268,20 @@ export function Sheet({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const [keyboardOpen, setKeyboardOpen] = useState(() => Keyboard.isVisible());
+  useEffect(() => {
+    const shown = Keyboard.addListener("keyboardDidShow", () =>
+      setKeyboardOpen(true),
+    );
+    const hidden = Keyboard.addListener("keyboardDidHide", () =>
+      setKeyboardOpen(false),
+    );
+    setKeyboardOpen(Keyboard.isVisible());
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
   return (
     <Modal
       visible
@@ -231,30 +290,59 @@ export function Sheet({
       onRequestClose={onClose}
     >
       <SafeAreaView style={{ flex: 1, backgroundColor: color.canvas }}>
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
-          <View style={styles.sheetHeader}>
-            <H>{title}</H>
+        <View style={styles.sheetHeader}>
+          <H>{title}</H>
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            {keyboardOpen && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="키보드 내리기"
+                onPress={() => Keyboard.dismiss()}
+                style={{
+                  minWidth: 44,
+                  minHeight: 44,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <SymbolView
+                  name={{
+                    ios: "keyboard.chevron.compact.down",
+                    android: "keyboard_hide",
+                  }}
+                  size={20}
+                  tintColor={color.green}
+                />
+              </Pressable>
+            )}
             <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8}>
               <Text style={{ color: color.green, fontSize: 17, padding: 10 }}>
                 닫기
               </Text>
             </Pressable>
           </View>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.sheetBody}
-          >
-            {children}
-          </ScrollView>
-        </KeyboardAvoidingView>
+        </View>
+        <ScrollView
+          automaticallyAdjustKeyboardInsets
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.sheetBody}
+        >
+          {children}
+        </ScrollView>
       </SafeAreaView>
     </Modal>
   );
 }
-export function Pic({ photo, style }: { photo: Photo; style?: ViewStyle }) {
+export function Pic({
+  photo,
+  style,
+  resizeMode = "cover",
+}: {
+  photo: Photo;
+  style?: ViewStyle;
+  resizeMode?: "cover" | "contain";
+}) {
   const { token } = useRoom();
   return (
     <View
@@ -271,7 +359,7 @@ export function Pic({ photo, style }: { photo: Photo; style?: ViewStyle }) {
       <Image
         source={photoSource(photo.id, token)}
         accessibilityLabel={photo.caption || "공유한 사진"}
-        resizeMode="cover"
+        resizeMode={resizeMode}
         style={StyleSheet.absoluteFill}
       />
     </View>
@@ -380,6 +468,7 @@ export const styles = StyleSheet.create({
     alignSelf: "center",
   },
   title: {
+    flexShrink: 1,
     fontSize: 34,
     lineHeight: 44,
     color: color.ink,
@@ -391,6 +480,7 @@ export const styles = StyleSheet.create({
     letterSpacing: -1.2,
   },
   heading: {
+    flexShrink: 1,
     fontSize: 21,
     lineHeight: 29,
     color: color.ink,

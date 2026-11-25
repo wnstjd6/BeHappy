@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Alert, View } from "react-native";
+import { Text } from "../src/typography";
 import { useRoom } from "../src/data";
 import { EditSince } from "../src/edit-since";
 import { AddMark } from "../src/add-mark";

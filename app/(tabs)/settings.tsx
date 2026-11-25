@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Alert, Linking, Text, View } from "react-native";
+import { Alert, Linking, View } from "react-native";
+import { Text } from "../../src/typography";
 import { router } from "expo-router";
 // Read from the bundle, not the native build, so a version bump shows without rebuilding.
 import { version } from "../../package.json";
@@ -120,7 +121,10 @@ export default function Settings() {
       </Card>
       <Card>
         <H>기록</H>
-        <Hint>편지, 질문과 답, 데이트, 사전, 기념일을 파일로 보관해요.</Hint>
+        <Hint>
+          편지와 답변, 맛집, 데이트 코스 등 둘의 기록을 JSON으로 내보내요.
+          사진은 날짜와 설명을 담아요.
+        </Hint>
         <Button
           secondary
           title="우리 기록 내보내기"

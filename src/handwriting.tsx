@@ -1,6 +1,7 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
+  Alert,
   Modal,
   PanResponder,
   Pressable,
@@ -415,10 +416,24 @@ export function HandCanvas({
         <Link
           title="모두 지우기"
           disabled={!strokes.length}
-          onPress={() => onChange([])}
+          onPress={() =>
+            Alert.alert(
+              "모두 지울까요?",
+              "이 편지에 쓴 손글씨가 모두 사라져요.",
+              [
+                { text: "취소", style: "cancel" },
+                {
+                  text: "모두 지우기",
+                  style: "destructive",
+                  onPress: () => onChange([]),
+                },
+              ],
+            )
+          }
         />
       </View>
-      {tool === "pen" && (
+      {/* Always shown so the buttons never move; picking a pen ends erasing. */}
+      {
         <View style={[styles.row, { justifyContent: "flex-start", gap: 4 }]}>
           {(Object.keys(inks) as Stroke["c"][]).map((c) => (
             <Pressable
@@ -428,7 +443,10 @@ export function HandCanvas({
                 { ink: "먹색", green: "초록", heart: "분홍" }[c]
               }
               accessibilityState={{ checked: pen.c === c }}
-              onPress={() => setPen({ ...pen, c })}
+              onPress={() => {
+                setPen({ ...pen, c });
+                setTool("pen");
+              }}
               style={pad.swatch}
             >
               <View
@@ -447,7 +465,10 @@ export function HandCanvas({
               accessibilityRole="radio"
               accessibilityLabel={["가는 펜", "보통 펜", "굵은 펜"][w - 1]}
               accessibilityState={{ checked: pen.w === w }}
-              onPress={() => setPen({ ...pen, w })}
+              onPress={() => {
+                setPen({ ...pen, w });
+                setTool("pen");
+              }}
               style={[pad.swatch, pen.w === w && pad.sizeOn]}
             >
               <View
@@ -461,7 +482,7 @@ export function HandCanvas({
             </Pressable>
           ))}
         </View>
-      )}
+      }
     </View>
   );
 }

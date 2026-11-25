@@ -89,17 +89,16 @@ const Pattern = memo(function Pattern({
   height: number;
 }) {
   if (paper === "plain") return null;
+  // Whole cells only, centred, so both sides keep the same margin.
   const step = RULE * scale,
-    left = 0.05 * scale,
-    right = scale - left;
+    across = Math.floor((scale * 0.92) / step),
+    left = (scale - across * step) / 2,
+    right = left + across * step;
   const rows = Array.from(
     { length: Math.floor(height / step) },
     (_, i) => (i + 1) * step,
   );
-  const cols = Array.from(
-    { length: Math.floor((right - left) / step) + 1 },
-    (_, i) => left + i * step,
-  );
+  const cols = Array.from({ length: across + 1 }, (_, i) => left + i * step);
   const line = {
     stroke: color.flap,
     strokeWidth: 1.2,
@@ -136,8 +135,8 @@ const Pattern = memo(function Pattern({
         <Line
           x1={left + step * 0.6}
           x2={left + step * 0.6}
-          y1={0}
-          y2={height}
+          y1={rows[0]}
+          y2={rows.at(-1) ?? 0}
           stroke={color.heart}
           strokeOpacity={0.35}
           strokeWidth={1.2}

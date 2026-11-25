@@ -346,7 +346,8 @@ export function Compose({
         <SendAway
           to={to}
           title={title}
-          body={byHand ? "손글씨로 쓴 편지" : body}
+          body={body}
+          strokes={byHand ? strokes : undefined}
           onDone={close}
         />
       </Sheet>

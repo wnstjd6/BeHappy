@@ -10,6 +10,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { H, color, styles } from "./ui";
+import { Choices } from "./letter-lock";
 
 // One stroke is [[x, y, ms], ...]; x and y are in canvas widths so any screen
 // size redraws the same shape, ms counts from the letter's first touch.
@@ -35,7 +36,8 @@ export function HandCanvas({
   onChange: (s: Stroke[]) => void;
 }) {
   const [size, setSize] = useState({ width: 0, height: 0 }),
-    [live, setLive] = useState<Stroke | null>(null);
+    [live, setLive] = useState<Stroke | null>(null),
+    [tool, setTool] = useState<"pen" | "eraser">("pen");
   const width = size.width;
   // Refs so the responder, made once, always sees the latest values.
   const at = useRef({
@@ -44,7 +46,9 @@ export function HandCanvas({
     onChange,
     t0: 0,
     live: null as Stroke | null,
+    tool,
   });
+  at.current.tool = tool;
   at.current.size = size;
   at.current.strokes = strokes;
   at.current.onChange = onChange;
@@ -57,6 +61,17 @@ export function HandCanvas({
       clamp(y, h) / (w || 1),
       Date.now() - at.current.t0,
     ];
+  };
+  // The eraser takes away every stroke it passes over.
+  const erase = (x: number, y: number) => {
+    const [px, py] = point(x, y);
+    const keep = at.current.strokes.filter(
+      (s) =>
+        !s.some(([sx, sy]) => (sx - px) ** 2 + (sy - py) ** 2 < 0.035 ** 2),
+    );
+    if (keep.length === at.current.strokes.length) return;
+    at.current.strokes = keep;
+    at.current.onChange(keep);
   };
   const finish = () => {
     if (at.current.live)
@@ -71,6 +86,8 @@ export function HandCanvas({
       // Keep the sheet from scrolling away while writing.
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
+        if (at.current.tool === "eraser")
+          return erase(e.nativeEvent.locationX, e.nativeEvent.locationY);
         const prev = at.current.strokes.at(-1)?.at(-1)?.[2];
         // Continue the clock after the last stroke, with a short pause.
         at.current.t0 = Date.now() - (prev === undefined ? 0 : prev + 400);
@@ -80,6 +97,8 @@ export function HandCanvas({
         setLive(at.current.live);
       },
       onPanResponderMove: (e) => {
+        if (at.current.tool === "eraser")
+          return erase(e.nativeEvent.locationX, e.nativeEvent.locationY);
         if (!at.current.live) return;
         at.current.live = [
           ...at.current.live,
@@ -118,9 +137,18 @@ export function HandCanvas({
           </Text>
         )}
       </View>
-      <View style={[styles.row, { justifyContent: "flex-end", gap: 18 }]}>
+      <View style={[styles.row, { gap: 18 }]}>
+        <Choices
+          value={tool}
+          options={[
+            ["pen", "펜"],
+            ["eraser", "지우개"],
+          ]}
+          onChange={setTool}
+        />
+        <View style={{ flex: 1 }} />
         <Link
-          title="한 획 지우기"
+          title="되돌리기"
           disabled={!strokes.length}
           onPress={() => onChange(strokes.slice(0, -1))}
         />
@@ -183,19 +211,22 @@ function timeline(strokes: Stroke[]) {
 export function HandReplay({
   strokes,
   still = false,
+  fit,
 }: {
   strokes: Stroke[];
   // Show the finished letter at once (a preview while composing).
   still?: boolean;
+  // Shrink the whole writing into this height (a small sheet).
+  fit?: number;
 }) {
   const [width, setWidth] = useState(0),
     [now, setNow] = useState(0),
     [run, setRun] = useState(0);
   const { timed, end } = timeline(strokes);
-  const height = Math.max(
-    160,
-    (Math.max(0, ...strokes.flat().map((p) => p[1])) + 0.06) * width,
-  );
+  const tall = Math.max(0, ...strokes.flat().map((p) => p[1])) + 0.06;
+  // Canvas widths become points: the full width, or smaller to fit `fit`.
+  const scale = fit ? Math.min(width, fit / tall) : width;
+  const height = fit ?? Math.max(160, tall * width);
   useEffect(() => {
     let frame = 0,
       alive = true;
@@ -228,7 +259,7 @@ export function HandReplay({
             {timed.map((s, i) => {
               const seen = s.filter((p) => p[2] <= now);
               return seen.length ? (
-                <Path key={i} d={path(seen, width)} {...ink} />
+                <Path key={i} d={path(seen, scale)} {...ink} />
               ) : null;
             })}
           </Svg>

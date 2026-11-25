@@ -1244,6 +1244,47 @@ test("a received letter stays unread until its reader opens it", (t) => {
   assert.equal(state(b).letters[1].readAt, first, "first read is kept");
 });
 
+test("a handwritten letter keeps its strokes apart from state and sealed until it opens", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const strokes = [
+    [
+      [0.1, 0.1, 0],
+      [0.2, 0.15, 40],
+    ],
+    [[0.5, 0.5, 900]],
+  ];
+  r("POST", "/letters", a, { body: "", strokes, request: "h" });
+  r("POST", "/letters", a, {
+    body: "",
+    strokes,
+    opensOn: "2026-12-25",
+    request: "later",
+  });
+  const [later, now] = state(b).letters;
+  assert.equal(now.hand, 1);
+  assert.equal("strokes" in now, false, "state stays light");
+  const read = (token, id) => r("GET", `/letters/${id}/strokes`, token);
+  assert.deepEqual(read(b, now.id).strokes, strokes);
+  assert.deepEqual(read(a, later.id).strokes, strokes, "the writer sees it");
+  assert.throws(
+    () => read(b, later.id),
+    (e) => e.status === 404,
+  );
+  assert.throws(
+    () => r("POST", "/letters", a, { body: "", request: "empty" }),
+    (e) => e.status === 400,
+  );
+  assert.throws(
+    () =>
+      r("POST", "/letters", a, {
+        body: "",
+        strokes: [[["x", 0, 0]]],
+        request: "bad",
+      }),
+    (e) => e.status === 400,
+  );
+});
+
 test("region search returns neighbourhoods with their centre", async () => {
   const fake = async () => ({
     ok: true,

@@ -77,6 +77,8 @@ export const papers = [
   ["grid", "모눈"],
   ["dots", "점"],
 ] as const;
+// Soft pea-green rules inset from the edges, like a sheet of stationery;
+// lined paper also gets a faint coral margin.
 const Pattern = memo(function Pattern({
   paper,
   scale,
@@ -87,37 +89,60 @@ const Pattern = memo(function Pattern({
   height: number;
 }) {
   if (paper === "plain") return null;
-  const step = RULE * scale;
+  const step = RULE * scale,
+    left = 0.05 * scale,
+    right = scale - left;
   const rows = Array.from(
     { length: Math.floor(height / step) },
     (_, i) => (i + 1) * step,
   );
   const cols = Array.from(
-    { length: Math.floor(scale / step) },
-    (_, i) => (i + 1) * step,
+    { length: Math.floor((right - left) / step) + 1 },
+    (_, i) => left + i * step,
   );
-  const line = { stroke: color.line, strokeWidth: 1 };
+  const line = {
+    stroke: color.flap,
+    strokeWidth: 1.2,
+    strokeLinecap: "round",
+  } as const;
+  if (paper === "dots")
+    return (
+      <>
+        {rows.flatMap((y) =>
+          cols.map((x) => (
+            <Circle key={`${x},${y}`} cx={x} cy={y} r={2} fill={color.flap} />
+          )),
+        )}
+      </>
+    );
   return (
     <>
-      {paper === "dots"
-        ? rows.flatMap((y) =>
-            cols.map((x) => (
-              <Circle
-                key={`${x},${y}`}
-                cx={x}
-                cy={y}
-                r={1.6}
-                fill={color.line}
-              />
-            )),
-          )
-        : rows.map((y) => (
-            <Line key={"r" + y} x1={0} x2={scale} y1={y} y2={y} {...line} />
-          ))}
+      {rows.map((y) => (
+        <Line key={"r" + y} x1={left} x2={right} y1={y} y2={y} {...line} />
+      ))}
       {paper === "grid" &&
         cols.map((x) => (
-          <Line key={"c" + x} x1={x} x2={x} y1={0} y2={height} {...line} />
+          <Line
+            key={"c" + x}
+            x1={x}
+            x2={x}
+            y1={step}
+            y2={rows.at(-1) ?? step}
+            {...line}
+            strokeOpacity={0.7}
+          />
         ))}
+      {paper === "lined" && (
+        <Line
+          x1={left + step * 0.6}
+          x2={left + step * 0.6}
+          y1={0}
+          y2={height}
+          stroke={color.heart}
+          strokeOpacity={0.35}
+          strokeWidth={1.2}
+        />
+      )}
     </>
   );
 });
@@ -313,7 +338,7 @@ export function HandCanvas({
           {page + 1} / {pages}장
         </Text>
         <Link
-          title={page + 1 < pages ? "다음 장" : "새 장 넘기기"}
+          title={page + 1 < pages ? "다음 장" : "새 장 만들기"}
           disabled={page + 1 >= MAX_PAGES}
           onPress={() => setPage(page + 1)}
         />

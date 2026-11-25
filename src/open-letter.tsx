@@ -22,7 +22,7 @@ import {
 } from "./ui";
 import { Compose } from "./moments";
 import { lockNote } from "./letter-lock";
-import { HandReplay, type Stroke } from "./handwriting";
+import { HandReplay, HandView, type Stroke } from "./handwriting";
 import { locate } from "./nearby";
 
 // Reading stays calm: the same cream sheet, no motion.
@@ -37,6 +37,7 @@ export function OpenLetter({
     { busy, run } = useSubmit(),
     [editing, setEditing] = useState(false),
     [replying, setReplying] = useState(false),
+    [big, setBig] = useState(false),
     // Following a reply thread switches the letter shown in this sheet.
     [id, setId] = useState(letter.id);
   const current = data!.letters.find((l) => l.id === id) ?? letter;
@@ -84,6 +85,13 @@ export function OpenLetter({
   });
   return (
     <Sheet title="우리의 편지" onClose={close}>
+      {big && strokes && (
+        <HandView
+          strokes={strokes}
+          paper={current.paper}
+          close={() => setBig(false)}
+        />
+      )}
       {parent && (
         <ThreadLink letter={parent} answered onPress={() => setId(parent.id)} />
       )}
@@ -104,7 +112,11 @@ export function OpenLetter({
         </View>
         {!!current.title && <Text style={styles.bold}>{current.title}</Text>}
         {strokes?.length ? (
-          <HandReplay strokes={strokes} />
+          <HandReplay
+            strokes={strokes}
+            paper={current.paper}
+            onEnlarge={() => setBig(true)}
+          />
         ) : (
           <Text selectable style={read.body}>
             {current.body ?? lockNote(current) ?? day + "에 봉투가 열려요."}

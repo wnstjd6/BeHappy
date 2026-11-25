@@ -1,6 +1,16 @@
+// The paper under the writing.
+export type Paper = "plain" | "lined" | "grid" | "dots";
+
+// One stroke: colour, size 1-3, and points [x, y, ms] in canvas widths.
+export type Stroke = {
+  c: "ink" | "green" | "heart";
+  w: 1 | 2 | 3;
+  p: number[][];
+};
+
 // Erasing cuts strokes instead of dropping them: the part under the eraser
-// goes and the rest stays. Points are [x, y, ms].
-export function rub(strokes: number[][][], x: number, y: number, r: number) {
+// goes and the rest stays, each piece keeping its pen.
+export function rub(strokes: Stroke[], x: number, y: number, r: number) {
   const near = (p: number[]) => (p[0] - x) ** 2 + (p[1] - y) ** 2 < r * r;
   // Closest distance from the eraser centre to segment a-b is under r.
   const crosses = (a: number[], b: number[]) => {
@@ -12,10 +22,11 @@ export function rub(strokes: number[][][], x: number, y: number, r: number) {
       : 0;
     return (a[0] + t * dx - x) ** 2 + (a[1] + t * dy - y) ** 2 < r * r;
   };
-  const out: number[][][] = [];
-  for (const s of strokes) {
+  const out: Stroke[] = [];
+  for (const stroke of strokes) {
+    const s = stroke.p;
     if (!s.some((p, i) => near(p) || (i > 0 && crosses(s[i - 1], p)))) {
-      out.push(s);
+      out.push(stroke);
       continue;
     }
     // Only a touched stroke gets extra points, so the cut lands at the eraser's edge.
@@ -28,12 +39,13 @@ export function rub(strokes: number[][][], x: number, y: number, r: number) {
       );
     });
     let piece: number[][] = [];
+    const keep = () => piece.length && out.push({ ...stroke, p: piece });
     for (const p of dense)
       if (near(p)) {
-        if (piece.length) out.push(piece);
+        keep();
         piece = [];
       } else piece.push(p);
-    if (piece.length) out.push(piece);
+    keep();
   }
   return out;
 }

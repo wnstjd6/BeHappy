@@ -64,6 +64,8 @@ export type Letter = {
   hand: number;
   // The letter this one answers, if it is a reply.
   replyTo: string | null;
+  // The paper a handwritten letter was written on.
+  paper: "plain" | "lined" | "grid" | "dots";
 };
 // The couple's calendar day of a stored UTC timestamp (YYYY-MM-DD).
 export const localDay = (iso: string, zone: string) =>

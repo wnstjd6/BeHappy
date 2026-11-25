@@ -14,7 +14,7 @@ import { SymbolView } from "expo-symbols";
 import { FIRST_LINE, SendAway } from "./envelope";
 import { AttachPhoto } from "./attach-photo";
 import { Choices, LockPicker, lockNote, type Lock } from "./letter-lock";
-import { HandPad, HandReplay, type Stroke } from "./handwriting";
+import { HandPad, HandReplay, type Paper, type Stroke } from "./handwriting";
 import * as Picker from "expo-image-picker";
 import {
   anniversary,
@@ -324,7 +324,8 @@ export function Compose({
       editing?.hand ? "hand" : "type",
     ),
     [strokes, setStrokes] = useState<Stroke[]>([]),
-    [pad, setPad] = useState(false);
+    [pad, setPad] = useState(false),
+    [paper, setPaper] = useState<Paper>(editing?.paper ?? "plain");
   // A handwritten letter being rewritten starts from its own strokes.
   useEffect(() => {
     if (editing?.hand)
@@ -348,6 +349,7 @@ export function Compose({
           title={title}
           body={body}
           strokes={byHand ? strokes : undefined}
+          paper={paper}
           onDone={close}
         />
       </Sheet>
@@ -419,6 +421,8 @@ export function Compose({
         <HandPad
           strokes={strokes}
           onChange={setStrokes}
+          paper={paper}
+          onPaper={setPaper}
           close={() => setPad(false)}
         />
       )}
@@ -456,7 +460,7 @@ export function Compose({
           >
             {strokes.length ? (
               <>
-                <HandReplay strokes={strokes} still />
+                <HandReplay strokes={strokes} paper={paper} still />
                 <Text style={[styles.hint, { textAlign: "right" }]}>
                   눌러서 이어 쓰기
                 </Text>
@@ -505,6 +509,7 @@ export function Compose({
                 {
                   body: byHand ? "" : body,
                   strokes: byHand ? strokes : [],
+                  paper,
                   title,
                   opensOn: dated ? day : undefined,
                   photo: attached,
@@ -518,6 +523,7 @@ export function Compose({
               request,
               body: byHand ? "" : body,
               strokes: byHand ? strokes : undefined,
+              paper,
               title,
               opensOn: scheduled ? day : undefined,
               photo: photo?.id ?? attached,

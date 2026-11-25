@@ -62,6 +62,8 @@ export type Letter = {
   readAt: string | null;
   // 1 when written by hand; the strokes load separately when it is opened.
   hand: number;
+  // The letter this one answers, if it is a reply.
+  replyTo: string | null;
 };
 // The couple's calendar day of a stored UTC timestamp (YYYY-MM-DD).
 export const localDay = (iso: string, zone: string) =>

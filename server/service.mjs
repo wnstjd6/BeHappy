@@ -268,6 +268,7 @@ export function createService(
   addColumn("letters", "lng", "REAL");
   addColumn("letters", "openedAt", "TEXT");
   addColumn("letters", "strokes", "TEXT NOT NULL DEFAULT ''");
+  addColumn("letters", "replyTo", "TEXT");
   // When the partner first read it; letters from before this column count as read.
   if (
     !db
@@ -691,7 +692,7 @@ export function createService(
         ),
         meet: meetState(),
         letters: all(
-          "SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,strokes<>'' AS hand,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+          "SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,replyTo,strokes<>'' AS hand,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
           me.id,
           today,
           me.id,
@@ -1232,6 +1233,19 @@ export function createService(
         (lock === "place" && !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180))
       )
         fail(400, "편지가 열릴 조건을 다시 골라 주세요.");
+      // A reply hangs on a letter in this room that I can already read.
+      const replyTo = clean(body.replyTo, 80, false) || null;
+      if (
+        replyTo &&
+        !get(
+          "SELECT id FROM letters WHERE id=? AND room=? AND (author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)))",
+          replyTo,
+          me.room,
+          me.id,
+          today,
+        )
+      )
+        fail(404, "답장할 편지를 찾지 못했어요.");
       // Sealed until a day or a condition: the title is all the reader sees.
       if ((day > today || lock) && !clean(body.title, 40, false))
         fail(400, "봉투에 적을 제목을 써 주세요.");
@@ -1242,7 +1256,7 @@ export function createService(
       )
         fail(404, "사진을 찾지 못했어요.");
       const saved = run(
-        "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title,lock,place,lat,lng,strokes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title,lock,place,lat,lng,strokes,replyTo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
         me.id,
@@ -1257,6 +1271,7 @@ export function createService(
         lat,
         lng,
         strokes,
+        replyTo,
       );
       if (saved.changes && lock)
         tell(
@@ -1271,7 +1286,7 @@ export function createService(
       else if (saved.changes)
         tell(
           day === today
-            ? `${me.name}님의 편지가 도착했어요`
+            ? `${me.name}님의 ${replyTo ? "답장" : "편지"}가 도착했어요`
             : `${me.name}님이 ${day}에 열릴 편지를 남겼어요`,
           day === today
             ? "잠들기 전에 열어 보세요."

@@ -193,6 +193,14 @@ function Row({
       <View style={{ flex: 1, gap: 2 }}>
         <View style={[styles.row, { justifyContent: "flex-start", gap: 6 }]}>
           {fresh && <View style={box.dot} />}
+          {!!l.replyTo && (
+            <SymbolView
+              name={{ ios: "arrowshape.turn.up.left", android: "reply" }}
+              size={13}
+              accessibilityLabel="답장"
+              tintColor={color.muted}
+            />
+          )}
           <Text style={[styles.bold, { flexShrink: 1 }]} numberOfLines={1}>
             {headline}
           </Text>

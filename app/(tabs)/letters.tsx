@@ -177,7 +177,10 @@ function Row({
   const from = memberName(data!, l.author);
   const fresh = unread(l, data!.me);
   const headline =
-    l.title || (sealed ? "봉인된 편지" : (l.body ?? "").split("\n")[0]);
+    l.title ||
+    (sealed
+      ? "봉인된 편지"
+      : (l.body ?? "").split("\n")[0] || (l.hand ? "손글씨 편지" : ""));
   return (
     <Pressable
       accessibilityRole="button"

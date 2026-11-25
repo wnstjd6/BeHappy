@@ -60,6 +60,8 @@ export type Letter = {
   openedAt: string | null;
   // When the partner first read it; null while unread or still sealed.
   readAt: string | null;
+  // 1 when written by hand; the strokes load separately when it is opened.
+  hand: number;
 };
 // A letter to me that I can read but have not opened yet.
 export const unread = (l: Letter, me: string) =>

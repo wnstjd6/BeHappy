@@ -25,6 +25,35 @@ const choices = [
   ["hard", "힘든 날에"],
 ] as const;
 
+// A row of single-choice chips.
+export function Choices<T extends string>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (v: T) => void;
+}) {
+  return (
+    <View style={[styles.row, { justifyContent: "flex-start", gap: 6 }]}>
+      {options.map(([key, label]) => (
+        <Pressable
+          key={key}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: value === key }}
+          onPress={() => onChange(key)}
+          style={[pick.chip, value === key && pick.on]}
+        >
+          <Text style={[styles.bold, value === key && { color: color.paper }]}>
+            {label}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 export function LockPicker({
   value,
   onChange,
@@ -39,26 +68,11 @@ export function LockPicker({
   return (
     <>
       <Text style={styles.bold}>언제 열어 볼까요</Text>
-      <View style={[styles.row, { justifyContent: "flex-start", gap: 6 }]}>
-        {choices.map(([lock, label]) => (
-          <Pressable
-            key={lock}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: value.lock === lock }}
-            onPress={() => onChange({ lock })}
-            style={[pick.chip, value.lock === lock && pick.on]}
-          >
-            <Text
-              style={[
-                styles.bold,
-                value.lock === lock && { color: color.paper },
-              ]}
-            >
-              {label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <Choices
+        value={value.lock}
+        options={choices}
+        onChange={(lock) => onChange({ lock })}
+      />
       {value.lock === "place" &&
         (value.place ? (
           <View style={styles.row}>

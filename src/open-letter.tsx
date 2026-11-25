@@ -4,6 +4,7 @@ import {
   asDate,
   memberName,
   photoSource,
+  request as api,
   unread,
   useRoom,
   type Letter,
@@ -21,6 +22,7 @@ import {
 } from "./ui";
 import { Compose } from "./moments";
 import { lockNote } from "./letter-lock";
+import { HandReplay, type Stroke } from "./handwriting";
 import { locate } from "./nearby";
 
 // Reading stays calm: the same cream sheet, no motion.
@@ -37,6 +39,14 @@ export function OpenLetter({
   const current = data!.letters.find((l) => l.id === letter.id) ?? letter;
   const mine = current.author === data!.me;
   const fresh = unread(current, data!.me);
+  const [strokes, setStrokes] = useState<Stroke[] | null>(null);
+  // Strokes load only for an opened handwritten letter (see /letters/:id/strokes).
+  useEffect(() => {
+    if (current.hand && current.body !== null)
+      void api(`/letters/${current.id}/strokes`, token)
+        .then((r) => setStrokes((r as { strokes: Stroke[] }).strokes))
+        .catch(() => undefined);
+  }, [current.id, current.hand, current.body !== null]);
   // Reading it here is what clears the badge and the new-letter envelope.
   useEffect(() => {
     if (fresh)
@@ -80,9 +90,13 @@ export function OpenLetter({
           <Text style={read.meta}>{day}</Text>
         </View>
         {!!current.title && <Text style={styles.bold}>{current.title}</Text>}
-        <Text selectable style={read.body}>
-          {current.body ?? lockNote(current) ?? day + "에 봉투가 열려요."}
-        </Text>
+        {strokes?.length ? (
+          <HandReplay strokes={strokes} />
+        ) : (
+          <Text selectable style={read.body}>
+            {current.body ?? lockNote(current) ?? day + "에 봉투가 열려요."}
+          </Text>
+        )}
       </View>
       {mine && lockNote(current) && (
         <Hint>{lockNote(current)}. 아직 열어 보지 않았어요.</Hint>

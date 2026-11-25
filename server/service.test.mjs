@@ -1330,6 +1330,30 @@ test("a letter that stays sealed needs a title; a letter read right away does no
   send({ lock: "hard", title: "힘든 날" }, "hard-ok");
 });
 
+test("a reply hangs on a letter its writer can read", (t) => {
+  const { a, b, r, state } = fixture(t);
+  r("POST", "/letters", a, { body: "잘 자", request: "first" });
+  r("POST", "/letters", a, {
+    body: "나중에",
+    title: "크리스마스",
+    opensOn: "2026-12-25",
+    request: "later",
+  });
+  const [later, first] = state(b).letters;
+  const reply = (extra, request) =>
+    r("POST", "/letters", b, { body: "너도", request, ...extra });
+  reply({ replyTo: first.id }, "re");
+  assert.equal(state(a).letters[0].replyTo, first.id);
+  assert.throws(
+    () => reply({ replyTo: later.id }, "sealed"),
+    (e) => e.status === 404,
+  );
+  assert.throws(
+    () => reply({ replyTo: "nope" }, "missing"),
+    (e) => e.status === 404,
+  );
+});
+
 test("region search returns neighbourhoods with their centre", async () => {
   const fake = async () => ({
     ok: true,

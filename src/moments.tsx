@@ -295,10 +295,13 @@ export function Compose({
   photo,
   scheduled = false,
   editing,
+  replyTo,
   close,
 }: {
   photo?: Photo;
   scheduled?: boolean;
+  // Answering this letter; the reply is linked to it.
+  replyTo?: Letter;
   // Rewriting one of my letters instead of writing a new one.
   editing?: Letter;
   close: () => void;
@@ -353,9 +356,11 @@ export function Compose({
       title={
         editing
           ? "편지 고치기"
-          : scheduled
-            ? "기념일 편지"
-            : "오늘 끝에, 너에게"
+          : replyTo
+            ? "답장 쓰기"
+            : scheduled
+              ? "기념일 편지"
+              : "오늘 끝에, 너에게"
       }
       onClose={() => {
         if (!busy) close();
@@ -366,6 +371,14 @@ export function Compose({
           <Pic photo={photo} style={{ width: "100%", aspectRatio: 2 }} />
           <Hint>{photo.caption || "이 사진의 뒷면에 편지를 남겨요."}</Hint>
         </>
+      )}
+      {replyTo && (
+        <Hint>
+          Re.{" "}
+          {replyTo.title ||
+            (replyTo.body ?? "").split("\n")[0] ||
+            "손글씨 편지"}
+        </Hint>
       )}
       <Entry
         label="봉투에 적을 제목"
@@ -507,6 +520,7 @@ export function Compose({
               title,
               opensOn: scheduled ? day : undefined,
               photo: photo?.id ?? attached,
+              replyTo: replyTo?.id,
               ...lock,
             });
             setSent(true);

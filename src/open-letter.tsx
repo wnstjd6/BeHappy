@@ -35,13 +35,21 @@ export function OpenLetter({
 }) {
   const { data, write, token } = useRoom(),
     { busy, run } = useSubmit(),
-    [editing, setEditing] = useState(false);
-  const current = data!.letters.find((l) => l.id === letter.id) ?? letter;
+    [editing, setEditing] = useState(false),
+    [replying, setReplying] = useState(false),
+    // Following a reply thread switches the letter shown in this sheet.
+    [id, setId] = useState(letter.id);
+  const current = data!.letters.find((l) => l.id === id) ?? letter;
+  const parent = data!.letters.find((l) => l.id === current.replyTo);
+  const replies = data!.letters
+    .filter((l) => l.replyTo === current.id)
+    .sort((x, y) => x.createdAt.localeCompare(y.createdAt));
   const mine = current.author === data!.me;
   const fresh = unread(current, data!.me);
   const [strokes, setStrokes] = useState<Stroke[] | null>(null);
   // Strokes load only for an opened handwritten letter (see /letters/:id/strokes).
   useEffect(() => {
+    setStrokes(null);
     if (current.hand && current.body !== null)
       void api(`/letters/${current.id}/strokes`, token)
         .then((r) => setStrokes((r as { strokes: Stroke[] }).strokes))
@@ -54,6 +62,8 @@ export function OpenLetter({
   }, [fresh, current.id]);
   if (editing && current.body !== null)
     return <Compose editing={current} close={() => setEditing(false)} />;
+  if (replying)
+    return <Compose replyTo={current} close={() => setReplying(false)} />;
   function remove() {
     Alert.alert("이 편지를 지울까요?", "두 사람 모두에게서 사라져요.", [
       { text: "취소", style: "cancel" },
@@ -74,6 +84,9 @@ export function OpenLetter({
   });
   return (
     <Sheet title="우리의 편지" onClose={close}>
+      {parent && (
+        <ThreadLink letter={parent} answered onPress={() => setId(parent.id)} />
+      )}
       {current.photo && (
         <Image
           source={photoSource(current.photo, token)}
@@ -98,6 +111,13 @@ export function OpenLetter({
           </Text>
         )}
       </View>
+      {!mine && current.body !== null && (
+        <Button title="답장 쓰기" onPress={() => setReplying(true)} />
+      )}
+      {replies.length > 0 && <Text style={styles.bold}>이 편지에 온 답장</Text>}
+      {replies.map((l) => (
+        <ThreadLink key={l.id} letter={l} onPress={() => setId(l.id)} />
+      ))}
       {mine && lockNote(current) && (
         <Hint>{lockNote(current)}. 아직 열어 보지 않았어요.</Hint>
       )}
@@ -145,7 +165,51 @@ export function OpenLetter({
   );
 }
 
+// One line for a letter in the same reply thread.
+function ThreadLink({
+  letter: l,
+  answered = false,
+  onPress,
+}: {
+  letter: Letter;
+  // Shown above a reply: the letter it answers.
+  answered?: boolean;
+  onPress: () => void;
+}) {
+  const { data } = useRoom();
+  const from = memberName(data!, l.author);
+  const line =
+    l.title ||
+    (l.body ?? "").split("\n")[0] ||
+    (l.hand ? "손글씨 편지" : "편지");
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${answered ? "답장한 편지" : "답장"}, ${from}의 ${line} 열기`}
+      onPress={onPress}
+      style={({ pressed }) => [read.thread, pressed && { opacity: 0.7 }]}
+    >
+      <Text style={styles.hint}>
+        {answered
+          ? `${l.author === data!.me ? "내" : from + "의"} 편지에 대한 답장이에요`
+          : `From. ${from}`}
+      </Text>
+      <Text style={styles.bold} numberOfLines={1}>
+        {line}
+      </Text>
+    </Pressable>
+  );
+}
+
 const read = StyleSheet.create({
+  thread: {
+    borderWidth: 1,
+    borderColor: color.line,
+    borderRadius: radius.card,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 2,
+  },
   photo: {
     width: "100%",
     aspectRatio: 1.4,

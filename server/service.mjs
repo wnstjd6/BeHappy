@@ -481,7 +481,8 @@ export function createService(
                 lng: (mine.lng + theirs.lng) / 2,
               }
             : null,
-        partnerAsked: !!theirs,
+        // Only a request still waiting on me; once I share, it is answered.
+        partnerAsked: !!theirs && !mine,
       };
     }
     function ensureQuestion() {

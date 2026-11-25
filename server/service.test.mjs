@@ -1173,6 +1173,7 @@ test("meeting halfway gives only the midpoint once both share, and forgets after
     ["37.55", "127.10"],
   );
   assert.deepEqual(state(a).meet.mid, mid);
+  assert.equal(state(b).meet.partnerAsked, false, "answered once I share");
   assert.equal("lat" in state(a).meet, false, "no raw partner position");
   move("2026-11-20T16:01:00Z");
   assert.deepEqual(state(a).meet, { mid: null, partnerAsked: false });

@@ -39,18 +39,24 @@ export function HandCanvas({
   const width = size.width;
   // Refs so the responder, made once, always sees the latest values.
   const at = useRef({
-    width,
+    size,
     strokes,
     onChange,
     t0: 0,
     live: null as Stroke | null,
   });
-  at.current.width = width;
+  at.current.size = size;
   at.current.strokes = strokes;
   at.current.onChange = onChange;
+  // A finger that slides past the edge keeps drawing along it, never outside.
   const point = (x: number, y: number): number[] => {
-    const w = at.current.width || 1;
-    return [x / w, y / w, Date.now() - at.current.t0];
+    const { width: w, height: h } = at.current.size;
+    const clamp = (v: number, max: number) => Math.min(Math.max(v, 0), max);
+    return [
+      clamp(x, w) / (w || 1),
+      clamp(y, h) / (w || 1),
+      Date.now() - at.current.t0,
+    ];
   };
   const finish = () => {
     if (at.current.live)

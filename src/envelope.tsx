@@ -170,17 +170,24 @@ export function SendAway({
   }, []);
   // 0–.1 lid opens, .1–.38 the letter slides in, .38–.48 lid closes,
   // .5–.72 the bird flies over, .78–1 it carries the envelope off.
+  // The native driver ignores `easing` in interpolate, so each segment is
+  // spread into eased sample points instead.
   const at = (
     input: number[],
     output: number[],
     easing = Easing.inOut(Easing.cubic),
-  ) =>
-    t.interpolate({
-      inputRange: input,
-      outputRange: output,
-      easing,
-      extrapolate: "clamp",
-    });
+  ) => {
+    const inputRange = [input[0]],
+      outputRange = [output[0]];
+    for (let i = 1; i < input.length; i++)
+      for (let k = 1; k <= 12; k++) {
+        inputRange.push(input[i - 1] + ((input[i] - input[i - 1]) * k) / 12);
+        outputRange.push(
+          output[i - 1] + (output[i] - output[i - 1]) * easing(k / 12),
+        );
+      }
+    return t.interpolate({ inputRange, outputRange, extrapolate: "clamp" });
+  };
   const lid = at([0, 0.09, 0.34, 0.43], [0, 1, 1, 0]);
   const slide = at([0.09, 0.34], [0, 1]);
   // The heart sticker comes down big, presses on, and settles a little crooked.
@@ -253,7 +260,7 @@ export function SendAway({
                 {
                   translateY: slide.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [-118, 22],
+                    outputRange: [-118, 8],
                   }),
                 },
               ],

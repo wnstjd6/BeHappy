@@ -369,7 +369,16 @@ export function Invite() {
   );
 }
 export const styles = StyleSheet.create({
-  page: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 44, gap: 18 },
+  // On an iPad the column stays phone-like instead of stretching edge to edge.
+  page: {
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 44,
+    gap: 18,
+    width: "100%",
+    maxWidth: 640,
+    alignSelf: "center",
+  },
   title: {
     fontSize: 34,
     lineHeight: 44,
@@ -453,7 +462,14 @@ export const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  sheetBody: { padding: 22, gap: 16, paddingBottom: 56 },
+  sheetBody: {
+    padding: 22,
+    gap: 16,
+    paddingBottom: 56,
+    width: "100%",
+    maxWidth: 640,
+    alignSelf: "center",
+  },
   gate: {
     flexGrow: 1,
     padding: 20,

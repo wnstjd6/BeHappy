@@ -1,3 +1,6 @@
+// The paper under the writing.
+export type Paper = "plain" | "lined" | "grid" | "dots";
+
 // One stroke: colour, size 1-3, and points [x, y, ms] in canvas widths.
 export type Stroke = {
   c: "ink" | "green" | "heart";

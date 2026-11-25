@@ -86,7 +86,11 @@ export function OpenLetter({
   return (
     <Sheet title="우리의 편지" onClose={close}>
       {big && strokes && (
-        <HandView strokes={strokes} close={() => setBig(false)} />
+        <HandView
+          strokes={strokes}
+          paper={current.paper}
+          close={() => setBig(false)}
+        />
       )}
       {parent && (
         <ThreadLink letter={parent} answered onPress={() => setId(parent.id)} />
@@ -108,7 +112,11 @@ export function OpenLetter({
         </View>
         {!!current.title && <Text style={styles.bold}>{current.title}</Text>}
         {strokes?.length ? (
-          <HandReplay strokes={strokes} onEnlarge={() => setBig(true)} />
+          <HandReplay
+            strokes={strokes}
+            paper={current.paper}
+            onEnlarge={() => setBig(true)}
+          />
         ) : (
           <Text selectable style={read.body}>
             {current.body ?? lockNote(current) ?? day + "에 봉투가 열려요."}

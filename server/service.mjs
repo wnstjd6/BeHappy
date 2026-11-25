@@ -16,7 +16,7 @@ const clean = (value, limit, required = true) => {
 };
 // A stroke is { c: colour, w: size 1-3, p: [[x, y, ms], ...] } with x and y
 // in canvas widths. A bare point list is an early stroke: ink, medium.
-const MAX_POINTS = 20000;
+const MAX_POINTS = 60000;
 const INKS = ["ink", "green", "heart"];
 const asStroke = (s) => (Array.isArray(s) ? { c: "ink", w: 2, p: s } : s);
 function cleanStrokes(value) {
@@ -42,7 +42,7 @@ function cleanStrokes(value) {
             p[0] >= -0.1 &&
             p[0] <= 1.1 &&
             p[1] >= -0.1 &&
-            p[1] <= 5 &&
+            p[1] <= 40 &&
             p[2] >= 0 &&
             p[2] <= 3600000,
         ),
@@ -62,6 +62,12 @@ function cleanStrokes(value) {
       )
     : "";
 }
+const PAPERS = ["plain", "lined", "grid", "dots"];
+const cleanPaper = (value) => {
+  if (value === undefined) return "plain";
+  if (!PAPERS.includes(value)) fail(400, "편지지를 다시 골라 주세요.");
+  return value;
+};
 const OPEN_RADIUS = 200;
 // Haversine; NaN (missing or bad coordinates) never counts as near.
 function metersBetween(a, b) {
@@ -278,6 +284,8 @@ export function createService(
   addColumn("letters", "openedAt", "TEXT");
   addColumn("letters", "strokes", "TEXT NOT NULL DEFAULT ''");
   addColumn("letters", "replyTo", "TEXT");
+  // The paper a handwritten letter was written on: plain, lined, grid or dots.
+  addColumn("letters", "paper", "TEXT NOT NULL DEFAULT 'plain'");
   // When the partner first read it; letters from before this column count as read.
   if (
     !db
@@ -702,7 +710,7 @@ export function createService(
         ),
         meet: meetState(),
         letters: all(
-          "SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,replyTo,strokes<>'' AS hand,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+          "SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,replyTo,paper,strokes<>'' AS hand,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
           me.id,
           today,
           me.id,
@@ -1266,7 +1274,7 @@ export function createService(
       )
         fail(404, "사진을 찾지 못했어요.");
       const saved = run(
-        "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title,lock,place,lat,lng,strokes,replyTo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title,lock,place,lat,lng,strokes,replyTo,paper) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
         me.id,
@@ -1282,6 +1290,7 @@ export function createService(
         lng,
         strokes,
         replyTo,
+        cleanPaper(body.paper),
       );
       if (saved.changes && lock)
         tell(
@@ -1408,7 +1417,7 @@ export function createService(
     // Only the writer can rewrite or take back a letter.
     if (parts[1] === "letters" && parts.length === 3 && method === "PUT") {
       const letter = get(
-        "SELECT opensOn,strokes FROM letters WHERE id=? AND room=? AND author=?",
+        "SELECT opensOn,strokes,paper FROM letters WHERE id=? AND room=? AND author=?",
         parts[2],
         me.room,
         me.id,
@@ -1429,12 +1438,13 @@ export function createService(
       const strokes =
         "strokes" in body ? cleanStrokes(body.strokes) : letter.strokes;
       run(
-        "UPDATE letters SET body=?,title=?,opensOn=?,photo=COALESCE(?,photo),strokes=? WHERE id=?",
+        "UPDATE letters SET body=?,title=?,opensOn=?,photo=COALESCE(?,photo),strokes=?,paper=? WHERE id=?",
         clean(body.body, 6000, !strokes),
         clean(body.title, 40, false),
         day,
         photo ?? null,
         strokes,
+        "paper" in body ? cleanPaper(body.paper) : letter.paper,
         parts[2],
       );
       if (photo === null)

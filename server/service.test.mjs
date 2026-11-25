@@ -1305,6 +1305,24 @@ test("a handwritten letter keeps its strokes apart from state and sealed until i
     request: "pen",
   });
   assert.deepEqual(read(b, state(b).letters[0].id).strokes[0].c, "heart");
+  assert.equal(state(b).letters[0].paper, "plain");
+  r("POST", "/letters", a, {
+    body: "",
+    strokes,
+    paper: "grid",
+    request: "grid",
+  });
+  assert.equal(state(b).letters[0].paper, "grid");
+  assert.throws(
+    () =>
+      r("POST", "/letters", a, {
+        body: "",
+        strokes,
+        paper: "gold",
+        request: "bad-paper",
+      }),
+    (e) => e.status === 400,
+  );
   assert.throws(
     () =>
       r("POST", "/letters", a, {

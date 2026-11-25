@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { color, hand, radius } from "./ui";
-import { HandReplay, type Stroke } from "./handwriting";
+import { HandReplay, type Paper, type Stroke } from "./handwriting";
 
 export const FIRST_LINE = "오늘 네가 해 준 말 중에, 아직 생각나는 게 있어.";
 
@@ -123,6 +123,7 @@ export function SendAway({
   title,
   body,
   strokes,
+  paper,
   onDone,
 }: {
   to: string;
@@ -130,6 +131,7 @@ export function SendAway({
   body: string;
   // A handwritten letter shows its own writing on the sheet going in.
   strokes?: Stroke[];
+  paper?: Paper;
   onDone: () => void;
 }) {
   // Height left on the sheet for a handwritten letter's preview.
@@ -284,7 +286,9 @@ export function SendAway({
               style={{ flex: 1, overflow: "hidden" }}
               onLayout={(e) => setRoom(e.nativeEvent.layout.height)}
             >
-              {room > 0 && <HandReplay strokes={strokes} still fit={room} />}
+              {room > 0 && (
+                <HandReplay strokes={strokes} paper={paper} still fit={room} />
+              )}
             </View>
           ) : (
             <Text style={send.body} numberOfLines={title ? 4 : 5}>

@@ -10,14 +10,15 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Circle, Line, Path } from "react-native-svg";
+import Svg, { Circle, G, Line, Path } from "react-native-svg";
 import { SymbolView } from "expo-symbols";
-import { rub, type Stroke } from "./strokes";
+import { rub, type Paper, type Stroke } from "./strokes";
+import { Choices } from "./letter-lock";
 import { H, color, radius, styles } from "./ui";
 
 // Points are in canvas widths so any screen size redraws the same shape;
 // ms counts from the letter's first touch. See src/strokes.ts.
-export type { Stroke };
+export type { Paper, Stroke };
 
 const inks = { ink: color.ink, green: color.green, heart: color.heart };
 // Pen sizes in points on a 360pt-wide canvas; they scale with the canvas.
@@ -46,27 +47,61 @@ function Ink({
     />
   );
 }
-// Faint ruled lines, in canvas widths like the writing, so they line up in replays.
-const RULE = 0.09;
-function Rules({ scale, height }: { scale: number; height: number }) {
-  const rows = Math.floor(height / (RULE * scale));
+// Paper patterns in canvas widths like the writing, so replays line up.
+// Wide enough to write between with a finger or a pencil.
+const RULE = 0.15;
+// A letter can run on for this many screens of paper.
+const MAX_PAGES = 8;
+export const papers = [
+  ["plain", "무지"],
+  ["lined", "줄"],
+  ["grid", "모눈"],
+  ["dots", "점"],
+] as const;
+function Pattern({
+  paper,
+  scale,
+  height,
+}: {
+  paper: Paper;
+  scale: number;
+  height: number;
+}) {
+  if (paper === "plain") return null;
+  const step = RULE * scale;
+  const rows = Array.from(
+    { length: Math.floor(height / step) },
+    (_, i) => (i + 1) * step,
+  );
+  const cols = Array.from(
+    { length: Math.floor(scale / step) },
+    (_, i) => (i + 1) * step,
+  );
+  const line = { stroke: color.line, strokeWidth: 1 };
   return (
     <>
-      {Array.from({ length: rows }, (_, i) => (
-        <Line
-          key={i}
-          x1={0}
-          x2={scale}
-          y1={(i + 1) * RULE * scale}
-          y2={(i + 1) * RULE * scale}
-          stroke={color.line}
-          strokeWidth={1}
-        />
-      ))}
+      {paper === "dots"
+        ? rows.flatMap((y) =>
+            cols.map((x) => (
+              <Circle
+                key={`${x},${y}`}
+                cx={x}
+                cy={y}
+                r={1.6}
+                fill={color.line}
+              />
+            )),
+          )
+        : rows.map((y) => (
+            <Line key={"r" + y} x1={0} x2={scale} y1={y} y2={y} {...line} />
+          ))}
+      {paper === "grid" &&
+        cols.map((x) => (
+          <Line key={"c" + x} x1={x} x2={x} y1={0} y2={height} {...line} />
+        ))}
     </>
   );
 }
-
 // Eraser radius in canvas widths (about 12pt on a phone).
 const ERASER = 0.035;
 const tools = [
@@ -107,17 +142,27 @@ const pad = StyleSheet.create({
 export function HandCanvas({
   strokes,
   onChange,
+  paper,
 }: {
   strokes: Stroke[];
   onChange: (s: Stroke[]) => void;
+  paper: Paper;
 }) {
   const [size, setSize] = useState({ width: 0, height: 0 }),
     [live, setLive] = useState<Stroke | null>(null),
     [tool, setTool] = useState<"pen" | "eraser">("pen"),
     // Where the eraser is, in points, to draw its circle under the finger.
     [rubAt, setRubAt] = useState<{ x: number; y: number } | null>(null),
-    [pen, setPen] = useState<Pick<Stroke, "c" | "w">>({ c: "ink", w: 2 });
+    [pen, setPen] = useState<Pick<Stroke, "c" | "w">>({ c: "ink", w: 2 }),
+    // Which screen of the paper is showing; the paper runs on downwards.
+    [page, setPage] = useState(0);
   const width = size.width;
+  // Pages already written on, plus the one showing.
+  const used = Math.max(0, ...strokes.flatMap((s) => s.p.map((q) => q[1])));
+  const pages = Math.max(
+    page + 1,
+    size.height ? Math.floor((used * width) / size.height) + 1 : 1,
+  );
   // Refs so the responder, made once, always sees the latest values.
   const at = useRef({
     size,
@@ -127,7 +172,9 @@ export function HandCanvas({
     live: null as Stroke | null,
     tool,
     pen,
+    page,
   });
+  at.current.page = page;
   at.current.tool = tool;
   at.current.pen = pen;
   at.current.size = size;
@@ -139,7 +186,7 @@ export function HandCanvas({
     const clamp = (v: number, max: number) => Math.min(Math.max(v, 0), max);
     return [
       clamp(x, w) / (w || 1),
-      clamp(y, h) / (w || 1),
+      (clamp(y, h) + at.current.page * h) / (w || 1),
       Date.now() - at.current.t0,
     ];
   };
@@ -213,10 +260,16 @@ export function HandCanvas({
       >
         {width > 0 && (
           <Svg width={width} height={size.height} pointerEvents="none">
-            <Rules scale={width} height={size.height} />
-            {[...strokes, ...(live ? [live] : [])].map((s, i) => (
-              <Ink key={i} stroke={s} scale={width} />
-            ))}
+            <G y={-page * size.height}>
+              <Pattern
+                paper={paper}
+                scale={width}
+                height={(page + 1) * size.height}
+              />
+              {[...strokes, ...(live ? [live] : [])].map((s, i) => (
+                <Ink key={i} stroke={s} scale={width} />
+              ))}
+            </G>
             {rubAt && (
               <Circle
                 cx={rubAt.x}
@@ -231,17 +284,21 @@ export function HandCanvas({
             )}
           </Svg>
         )}
-        <Text
-          pointerEvents="none"
-          style={[
-            styles.bold,
-            { position: "absolute", top: 8, left: 0, color: color.green },
-          ]}
-        >
-          {tool === "eraser"
-            ? "지우개로 지우는 중. 지울 곳을 문질러 주세요."
-            : "펜으로 쓰는 중. 손가락으로 써 주세요."}
+      </View>
+      <View style={styles.row}>
+        <Link
+          title="이전 장"
+          disabled={page === 0}
+          onPress={() => setPage(page - 1)}
+        />
+        <Text style={styles.hint}>
+          {page + 1} / {pages}장
         </Text>
+        <Link
+          title={page + 1 < pages ? "다음 장" : "새 장 넘기기"}
+          disabled={page + 1 >= MAX_PAGES}
+          onPress={() => setPage(page + 1)}
+        />
       </View>
       <View style={[styles.row, { gap: 18 }]}>
         {tools.map(([key, label, icon]) => {
@@ -377,8 +434,10 @@ export function HandReplay({
   still = false,
   fit,
   onEnlarge,
+  paper = "plain",
 }: {
   strokes: Stroke[];
+  paper?: Paper;
   // Show the finished letter at once (a preview while composing).
   still?: boolean;
   // Shrink the whole writing into this height (a small sheet).
@@ -431,7 +490,7 @@ export function HandReplay({
       >
         {width > 0 && (
           <Svg width={width} height={height} pointerEvents="none">
-            <Rules scale={scale} height={height} />
+            <Pattern paper={paper} scale={scale} height={height} />
             {timed.map((p, i) => {
               const seen = p.filter((q) => q[2] <= now);
               return seen.length ? (
@@ -467,10 +526,14 @@ export function HandReplay({
 export function HandPad({
   strokes,
   onChange,
+  paper,
+  onPaper,
   close,
 }: {
   strokes: Stroke[];
   onChange: (s: Stroke[]) => void;
+  paper: Paper;
+  onPaper: (p: Paper) => void;
   close: () => void;
 }) {
   // A full-screen modal sits under the status bar, so pad by the real insets.
@@ -507,7 +570,8 @@ export function HandPad({
             </Text>
           </Pressable>
         </View>
-        <HandCanvas strokes={strokes} onChange={onChange} />
+        <Choices value={paper} options={papers} onChange={onPaper} />
+        <HandCanvas strokes={strokes} onChange={onChange} paper={paper} />
       </View>
     </Modal>
   );
@@ -516,9 +580,11 @@ export function HandPad({
 // A received handwritten letter on the whole screen, replayed at full width.
 export function HandView({
   strokes,
+  paper,
   close,
 }: {
   strokes: Stroke[];
+  paper: Paper;
   close: () => void;
 }) {
   const inset = useSafeAreaInsets();
@@ -546,7 +612,7 @@ export function HandView({
           </Pressable>
         </View>
         <ScrollView contentContainerStyle={{ padding: 20 }}>
-          <HandReplay strokes={strokes} />
+          <HandReplay strokes={strokes} paper={paper} />
         </ScrollView>
       </View>
     </Modal>

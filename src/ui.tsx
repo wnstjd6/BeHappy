@@ -147,19 +147,51 @@ export function Stars({
     </View>
   );
 }
-export function Entry(props: TextInputProps) {
+// With a label, the label sits tight on its field so the pair reads as one.
+export function Entry({
+  label,
+  ...props
+}: TextInputProps & { label?: string }) {
+  if (label)
+    return (
+      <View style={{ gap: 6 }}>
+        <Text style={styles.bold}>{label}</Text>
+        <Entry {...props} />
+      </View>
+    );
+  if (props.multiline)
+    return (
+      <TextInput
+        placeholderTextColor={placeholder}
+        {...props}
+        style={[
+          styles.input,
+          { minHeight: 110, textAlignVertical: "top" },
+          props.style,
+        ]}
+      />
+    );
+  // iOS lays a native placeholder out below centre on first mount, so a
+  // single-line field draws its own; typed text centres fine at a fixed height.
   return (
-    <TextInput
-      placeholderTextColor="#69756C"
-      {...props}
-      style={[
-        styles.input,
-        props.multiline && { minHeight: 110, textAlignVertical: "top" },
-        props.style,
-      ]}
-    />
+    <View>
+      <TextInput
+        {...props}
+        placeholder={undefined}
+        accessibilityHint={props.accessibilityHint ?? props.placeholder}
+        style={[styles.input, { height: 48, paddingVertical: 0 }, props.style]}
+      />
+      {!props.value && !!props.placeholder && (
+        <View pointerEvents="none" style={styles.placeholder}>
+          <Text numberOfLines={1} style={{ fontSize: 16, color: placeholder }}>
+            {props.placeholder}
+          </Text>
+        </View>
+      )}
+    </View>
   );
 }
+const placeholder = "#69756C";
 export function Screen({
   children,
   scrollRef,
@@ -391,6 +423,15 @@ export const styles = StyleSheet.create({
     color: color.ink,
     fontSize: 16,
     padding: 12,
+  },
+  placeholder: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    justifyContent: "center",
+    paddingHorizontal: 13,
   },
   row: {
     flexDirection: "row",

@@ -5,13 +5,16 @@ import AppKit
 let pointSize: CGFloat = 20
 let names = [
   "house", "house.fill", "map", "map.fill", "calendar",
-  "envelope", "envelope.fill", "gearshape", "gearshape.fill",
+  "envelope", "envelope.open.fill", "gearshape", "gearshape.fill",
 ]
+// The open envelope's raised flap is taller; shrink it to the other icons' height.
+let sizes: [String: CGFloat] = ["envelope.open.fill": 18]
 let out = URL(fileURLWithPath: "assets/tabs", isDirectory: true)
 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
 for name in names {
-  let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
+  let config = NSImage.SymbolConfiguration(
+    pointSize: sizes[name] ?? pointSize, weight: .regular)
   guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
     .withSymbolConfiguration(config)
   else { fatalError("missing symbol \(name)") }

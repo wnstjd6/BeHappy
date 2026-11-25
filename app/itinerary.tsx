@@ -221,16 +221,16 @@ export default function ItineraryScreen() {
           )}
         </Card>
       )}
-      <Text style={styles.bold}>코스 이름</Text>
       <Entry
+        label="코스 이름"
         accessibilityLabel="코스 이름"
         placeholder="예시 · 잠실에서 하루"
         maxLength={40}
         value={title}
         onChangeText={setTitle}
       />
-      <Text style={styles.bold}>날짜</Text>
       <Entry
+        label="날짜"
         accessibilityLabel="데이트 날짜"
         placeholder="2026-11-28"
         keyboardType="numbers-and-punctuation"
@@ -238,7 +238,8 @@ export default function ItineraryScreen() {
         value={day}
         onChangeText={setDay}
       />
-      <Text style={styles.bold}>지역</Text>
+      {/* Tight on its chips, like the labelled fields above. */}
+      <Text style={[styles.bold, { marginBottom: -10 }]}>지역</Text>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -306,45 +307,6 @@ export default function ItineraryScreen() {
             setPicked(null);
           }}
         />
-      )}
-      {stops.map((stop, i) => (
-        <Card key={i}>
-          <View style={styles.row}>
-            <H>{i + 1}번째</H>
-            {stops.length > 1 && (
-              <Button
-                secondary
-                title="빼기"
-                onPress={() => setStops(stops.filter((_, n) => n !== i))}
-              />
-            )}
-          </View>
-          <Entry
-            accessibilityLabel={i + 1 + "번째 시간"}
-            placeholder="14:30"
-            keyboardType="numbers-and-punctuation"
-            maxLength={5}
-            value={stop.time}
-            onChangeText={(v) => change(i, "time", v)}
-          />
-          <Entry
-            accessibilityLabel={i + 1 + "번째 장소"}
-            placeholder="어디서 무엇을 할까요?"
-            maxLength={80}
-            value={stop.place}
-            onChangeText={(v) => change(i, "place", v)}
-          />
-          <Entry
-            accessibilityLabel={i + 1 + "번째 메모"}
-            placeholder="메모 (예약, 준비물)"
-            maxLength={120}
-            value={stop.note}
-            onChangeText={(v) => change(i, "note", v)}
-          />
-        </Card>
-      ))}
-      {stops.length < 10 && (
-        <Button secondary title="장소 하나 더" onPress={() => add()} />
       )}
       {stops.length < 10 && (
         <Card>
@@ -414,6 +376,45 @@ export default function ItineraryScreen() {
             </View>
           ))}
         </Card>
+      )}
+      {stops.map((stop, i) => (
+        <Card key={i}>
+          <View style={styles.row}>
+            <H>{i + 1}번째</H>
+            {stops.length > 1 && (
+              <Button
+                secondary
+                title="빼기"
+                onPress={() => setStops(stops.filter((_, n) => n !== i))}
+              />
+            )}
+          </View>
+          <Entry
+            accessibilityLabel={i + 1 + "번째 시간"}
+            placeholder="14:30"
+            keyboardType="numbers-and-punctuation"
+            maxLength={5}
+            value={stop.time}
+            onChangeText={(v) => change(i, "time", v)}
+          />
+          <Entry
+            accessibilityLabel={i + 1 + "번째 장소"}
+            placeholder="어디서 무엇을 할까요?"
+            maxLength={80}
+            value={stop.place}
+            onChangeText={(v) => change(i, "place", v)}
+          />
+          <Entry
+            accessibilityLabel={i + 1 + "번째 메모"}
+            placeholder="메모 (예약, 준비물)"
+            maxLength={120}
+            value={stop.note}
+            onChangeText={(v) => change(i, "note", v)}
+          />
+        </Card>
+      ))}
+      {stops.length < 10 && (
+        <Button secondary title="장소 하나 더" onPress={() => add()} />
       )}
       {!!area && ideas.length > 0 && stops.length < 10 && (
         <Card>

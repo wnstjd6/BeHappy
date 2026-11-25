@@ -153,6 +153,11 @@ class CoupleController {
     return this.store.handle(req, "/push-token");
   }
 
+  @Put("meet")
+  meet(@Req() req: Request) {
+    return this.store.handle(req, "/meet");
+  }
+
   @Put("me/name")
   renameMe(@Req() req: Request) {
     return this.store.handle(req, "/me/name");
@@ -309,6 +314,22 @@ class CoupleController {
   @HttpCode(200)
   letter(@Req() req: Request) {
     return this.store.handle(req, "/letters");
+  }
+
+  @Get("letters/:id/strokes")
+  strokes(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, `/letters/${id}/strokes`);
+  }
+
+  // open (a condition letter) or read (mark it read); the service checks which.
+  @Post("letters/:id/:action")
+  @HttpCode(200)
+  letterAction(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Param("action") action: string,
+  ) {
+    return this.store.handle(req, `/letters/${id}/${action}`);
   }
 
   @Put("posts/:id")

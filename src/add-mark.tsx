@@ -19,16 +19,16 @@ export function AddMark({
   const { busy, run } = useSubmit();
   return (
     <Sheet title="기념일 추가" onClose={() => !busy && close()}>
-      <Text style={styles.bold}>이름</Text>
       <Entry
+        label="이름"
         accessibilityLabel="기념일 이름"
         placeholder={"예: " + (partner?.name ?? "미주") + " 생일"}
         maxLength={30}
         value={title}
         onChangeText={setTitle}
       />
-      <Text style={styles.bold}>날짜</Text>
       <Entry
+        label="날짜"
         accessibilityLabel="기념일 날짜"
         placeholder="2026-12-24"
         keyboardType="numbers-and-punctuation"

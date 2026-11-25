@@ -1,7 +1,13 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SymbolView } from "expo-symbols";
-import { asDate, memberName, useRoom, type Letter } from "../../src/data";
+import {
+  asDate,
+  memberName,
+  unread,
+  useRoom,
+  type Letter,
+} from "../../src/data";
 import {
   Button,
   Entry,
@@ -18,6 +24,7 @@ import { Compose } from "../../src/moments";
 import { OpenLetter } from "../../src/open-letter";
 import { Envelope } from "../../src/envelope";
 import { Who } from "../../src/day-log";
+import { lockNote } from "../../src/letter-lock";
 import { Image } from "react-native";
 
 const day = (key: string) =>
@@ -48,10 +55,11 @@ export default function Letters() {
           .includes(w),
       ),
   );
-  const waiting = shown.filter((l) => l.opensOn > data.today);
+  const waits = (l: Letter) => l.opensOn > data.today || !!lockNote(l);
+  const waiting = shown.filter(waits);
   // Opened letters, newest first, grouped by month so a long history stays easy to scan.
   const months = new Map<string, Letter[]>();
-  for (const l of shown.filter((l) => l.opensOn <= data.today))
+  for (const l of shown.filter((l) => !waits(l)))
     months.set(l.opensOn.slice(0, 7), [
       ...(months.get(l.opensOn.slice(0, 7)) ?? []),
       l,
@@ -118,7 +126,12 @@ export default function Letters() {
               key={l.id}
               letter={l}
               sealed
-              onPress={l.author === data.me ? () => setSelected(l) : undefined}
+              // A condition letter is opened from its own sheet by the partner.
+              onPress={
+                l.author === data.me || lockNote(l)
+                  ? () => setSelected(l)
+                  : undefined
+              }
             />
           ))}
         </View>
@@ -162,23 +175,40 @@ function Row({
 }) {
   const { data } = useRoom();
   const from = memberName(data!, l.author);
+  const fresh = unread(l, data!.me);
   const headline =
-    l.title || (sealed ? "봉인된 편지" : (l.body ?? "").split("\n")[0]);
+    l.title ||
+    (sealed
+      ? "봉인된 편지"
+      : (l.body ?? "").split("\n")[0] || (l.hand ? "손글씨 편지" : ""));
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${from}의 편지 ${headline}, ${day(l.opensOn)}${sealed ? "에 열려요" : ""}`}
+      accessibilityLabel={`${fresh ? "읽지 않은 " : ""}${from}의 편지 ${headline}, ${sealed ? (lockNote(l) ?? day(l.opensOn) + "에 열려요") : day(l.opensOn)}`}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [box.row, pressed && { opacity: 0.7 }]}
     >
       <Who id={l.author} />
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={styles.bold} numberOfLines={1}>
-          {headline}
-        </Text>
+        <View style={[styles.row, { justifyContent: "flex-start", gap: 6 }]}>
+          {fresh && <View style={box.dot} />}
+          <Text style={[styles.bold, { flexShrink: 1 }]} numberOfLines={1}>
+            {headline}
+          </Text>
+          {!!l.photo && (
+            <SymbolView
+              name={{ ios: "photo", android: "image" }}
+              size={14}
+              accessibilityLabel="사진 있음"
+              tintColor={color.muted}
+            />
+          )}
+        </View>
         <Text style={styles.hint}>
-          {sealed ? `${day(l.opensOn)}에 열려요` : `From. ${from}`}
+          {sealed
+            ? (lockNote(l) ?? `${day(l.opensOn)}에 열려요`)
+            : `From. ${from}`}
         </Text>
       </View>
       {sealed ? (
@@ -197,6 +227,7 @@ function Row({
 }
 
 const box = StyleSheet.create({
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.heart },
   empty: { alignItems: "center", gap: 8, paddingVertical: 8 },
   waiting: { width: 240, height: 204 },
   tab: {

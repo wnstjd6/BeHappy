@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createService, upcoming } from "./service.mjs";
 import { recommendMeals } from "../src/meals.ts";
 import { searchRecords } from "../src/search.ts";
+import { yearAgo } from "../src/memories.ts";
 import { nearbyCourse, searchPlaces, searchRegions } from "./nearby.mjs";
 const create = {
   name: "한결",
@@ -145,6 +146,7 @@ test("uploads belong to shared local day, preserve earlier photos, support retri
 test("recipient cannot read an anniversary letter before the couple’s local opening date", (t) => {
   const { r, a, b, state, move } = fixture(t);
   r("POST", "/letters", a, {
+    title: "봉투",
     body: "잘 자요.",
     opensOn: "2026-11-21",
     request: "l1",
@@ -534,6 +536,7 @@ test("morning tick reminds both partners once a day and opens scheduled letters"
     request: "m",
   });
   r("POST", "/letters", b, {
+    title: "봉투",
     body: "100일 축하해",
     opensOn: "2026-06-08",
     request: "l",
@@ -1154,6 +1157,179 @@ test("a letter can carry a title, and only its writer can rewrite or delete it",
   assert.deepEqual(state(b).letters, []);
 });
 
+test("meeting halfway gives only the midpoint once both share, and forgets after an hour", (t) => {
+  const { a, b, r, state, move } = fixture(t);
+  const meet = (token, at) => r("PUT", "/meet", token, at);
+  assert.throws(
+    () => meet(a, { lat: 91, lng: 0 }),
+    (e) => e.status === 400,
+  );
+  assert.deepEqual(meet(a, { lat: 37.5, lng: 127.0 }), { mid: null });
+  assert.equal(state(b).meet.partnerAsked, true);
+  assert.equal(state(a).meet.mid, null);
+  const { mid } = meet(b, { lat: 37.6, lng: 127.2 });
+  assert.deepEqual(
+    [mid.lat.toFixed(2), mid.lng.toFixed(2)],
+    ["37.55", "127.10"],
+  );
+  assert.deepEqual(state(a).meet.mid, mid);
+  assert.equal("lat" in state(a).meet, false, "no raw partner position");
+  move("2026-11-20T16:01:00Z");
+  assert.deepEqual(state(a).meet, { mid: null, partnerAsked: false });
+});
+
+test("a letter can wait for a place or a hard day, and only the partner can open it there", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const cafe = { lat: 37.5563, lng: 126.9236 };
+  r("POST", "/letters", a, {
+    body: "여기서 처음 만났지",
+    title: "그 카페",
+    lock: "place",
+    place: "연남 카페",
+    ...cafe,
+    request: "p",
+  });
+  r("POST", "/letters", a, {
+    title: "봉투",
+    body: "힘내",
+    lock: "hard",
+    request: "h",
+  });
+  const [hard, place] = state(b).letters;
+  assert.deepEqual(
+    [place.lock, place.place, place.body, hard.lock, hard.body],
+    ["place", "연남 카페", null, "hard", null],
+    "condition shows, body stays sealed",
+  );
+  assert.equal(state(a).letters[1].body, "여기서 처음 만났지");
+  const open = (token, id, at) => r("POST", `/letters/${id}/open`, token, at);
+  assert.throws(
+    () => open(a, place.id, cafe),
+    (e) => e.status === 404,
+  );
+  // About 1km away is too far; ~100m is close enough.
+  assert.throws(
+    () => open(b, place.id, { lat: 37.5653, lng: 126.9236 }),
+    (e) => e.status === 403,
+  );
+  assert.equal(state(b).letters[1].body, null);
+  open(b, place.id, { lat: 37.5572, lng: 126.9236 });
+  open(b, hard.id, {});
+  const [h2, p2] = state(b).letters;
+  assert.deepEqual([p2.body, h2.body], ["여기서 처음 만났지", "힘내"]);
+  assert.ok(p2.openedAt);
+  assert.throws(
+    () =>
+      r("POST", "/letters", a, { body: "x", lock: "place", request: "bad" }),
+    (e) => e.status === 400,
+  );
+});
+
+test("a received letter stays unread until its reader opens it", (t) => {
+  const { a, b, r, state } = fixture(t);
+  r("POST", "/letters", a, { body: "잘 자", request: "u" });
+  r("POST", "/letters", a, {
+    title: "봉투",
+    body: "나중에",
+    opensOn: "2026-12-25",
+    request: "later",
+  });
+  const [later, now] = state(b).letters;
+  assert.equal(now.readAt, null);
+  const read = (token, id) => r("POST", `/letters/${id}/read`, token, {});
+  assert.throws(
+    () => read(a, now.id),
+    (e) => e.status === 404,
+  );
+  assert.throws(
+    () => read(b, later.id),
+    (e) => e.status === 404,
+    "sealed",
+  );
+  read(b, now.id);
+  const first = state(b).letters[1].readAt;
+  assert.ok(first);
+  read(b, now.id);
+  assert.equal(state(b).letters[1].readAt, first, "first read is kept");
+});
+
+test("year-ago picks the closest past year with a photo or an opened letter that day", () => {
+  const base = { today: "2026-11-25", photos: [], letters: [] };
+  assert.equal(yearAgo(base), null);
+  const data = {
+    ...base,
+    photos: [{ day: "2024-11-25" }, { day: "2025-11-24" }],
+    letters: [
+      { opensOn: "2025-11-25", body: null },
+      { opensOn: "2024-11-25", body: "그날" },
+    ],
+  };
+  const found = yearAgo(data);
+  assert.deepEqual(
+    [found.back, found.day, found.photos.length, found.letters.length],
+    [2, "2024-11-25", 1, 1],
+    "a sealed letter a year ago does not count",
+  );
+});
+
+test("a handwritten letter keeps its strokes apart from state and sealed until it opens", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const strokes = [
+    [
+      [0.1, 0.1, 0],
+      [0.2, 0.15, 40],
+    ],
+    [[0.5, 0.5, 900]],
+  ];
+  r("POST", "/letters", a, { body: "", strokes, request: "h" });
+  r("POST", "/letters", a, {
+    title: "봉투",
+    body: "",
+    strokes,
+    opensOn: "2026-12-25",
+    request: "later",
+  });
+  const [later, now] = state(b).letters;
+  assert.equal(now.hand, 1);
+  assert.equal("strokes" in now, false, "state stays light");
+  const read = (token, id) => r("GET", `/letters/${id}/strokes`, token);
+  assert.deepEqual(read(b, now.id).strokes, strokes);
+  assert.deepEqual(read(a, later.id).strokes, strokes, "the writer sees it");
+  assert.throws(
+    () => read(b, later.id),
+    (e) => e.status === 404,
+  );
+  assert.throws(
+    () => r("POST", "/letters", a, { body: "", request: "empty" }),
+    (e) => e.status === 400,
+  );
+  assert.throws(
+    () =>
+      r("POST", "/letters", a, {
+        body: "",
+        strokes: [[["x", 0, 0]]],
+        request: "bad",
+      }),
+    (e) => e.status === 400,
+  );
+});
+
+test("a letter that stays sealed needs a title; a letter read right away does not", (t) => {
+  const { a, r } = fixture(t);
+  const send = (extra, request) =>
+    r("POST", "/letters", a, { body: "안녕", request, ...extra });
+  send({}, "now");
+  for (const [extra, request] of [
+    [{ opensOn: "2026-12-25" }, "dated"],
+    [{ lock: "hard" }, "hard"],
+  ])
+    assert.throws(
+      () => send(extra, request),
+      (e) => e.status === 400,
+    );
+  send({ lock: "hard", title: "힘든 날" }, "hard-ok");
+});
+
 test("region search returns neighbourhoods with their centre", async () => {
   const fake = async () => ({
     ok: true,
@@ -1201,4 +1377,42 @@ test("only the sharer can rewrite or delete a daily record, photos and all", (t)
   r("DELETE", "/posts/p", a);
   r("DELETE", "/posts/" + single.id, a);
   assert.deepEqual(state(b).photos, []);
+});
+
+test("a letter's photo stays hidden with its body until the letter opens", (t) => {
+  const { a, b, r, state } = fixture(t);
+  const photo = r("POST", "/photos", a, {
+    ...shot,
+    kind: "letter",
+    request: "lp",
+  }).id;
+  r("POST", "/letters", a, {
+    body: "열어 봐",
+    title: "선물",
+    photo,
+    opensOn: "2026-12-25",
+    request: "l",
+  });
+  r("POST", "/letters", a, {
+    body: "오늘 고마워",
+    title: "밤 인사",
+    photo,
+    request: "n",
+  });
+  const [night, sealed] = [...state(b).letters].sort((x, y) =>
+    x.opensOn.localeCompare(y.opensOn),
+  );
+  assert.deepEqual([night.title, night.photo], ["밤 인사", photo]);
+  assert.deepEqual(
+    [sealed.title, sealed.photo, sealed.body],
+    ["선물", null, null],
+  );
+  assert.equal(state(a).letters.find((l) => l.id === sealed.id).photo, photo);
+  assert.deepEqual(
+    state(a).photos,
+    [],
+    "letter photos stay out of the daily feed",
+  );
+  r("PUT", "/letters/" + night.id, a, { body: "오늘 고마워", photo: null });
+  assert.equal(state(b).letters.find((l) => l.id === night.id).photo, null);
 });

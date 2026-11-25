@@ -1,8 +1,17 @@
-import React, { useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
-import { asDate, memberName, useRoom, type Letter } from "./data";
+import React, { useEffect, useState } from "react";
+import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  asDate,
+  memberName,
+  photoSource,
+  request as api,
+  unread,
+  useRoom,
+  type Letter,
+} from "./data";
 import {
   Button,
+  Hint,
   Pic,
   Sheet,
   color,
@@ -12,6 +21,9 @@ import {
   useSubmit,
 } from "./ui";
 import { Compose } from "./moments";
+import { lockNote } from "./letter-lock";
+import { HandReplay, type Stroke } from "./handwriting";
+import { locate } from "./nearby";
 
 // Reading stays calm: the same cream sheet, no motion.
 export function OpenLetter({
@@ -21,11 +33,25 @@ export function OpenLetter({
   letter: Letter;
   close: () => void;
 }) {
-  const { data, write } = useRoom(),
+  const { data, write, token } = useRoom(),
     { busy, run } = useSubmit(),
     [editing, setEditing] = useState(false);
   const current = data!.letters.find((l) => l.id === letter.id) ?? letter;
   const mine = current.author === data!.me;
+  const fresh = unread(current, data!.me);
+  const [strokes, setStrokes] = useState<Stroke[] | null>(null);
+  // Strokes load only for an opened handwritten letter (see /letters/:id/strokes).
+  useEffect(() => {
+    if (current.hand && current.body !== null)
+      void api(`/letters/${current.id}/strokes`, token)
+        .then((r) => setStrokes((r as { strokes: Stroke[] }).strokes))
+        .catch(() => undefined);
+  }, [current.id, current.hand, current.body !== null]);
+  // Reading it here is what clears the badge and the new-letter envelope.
+  useEffect(() => {
+    if (fresh)
+      void write(`/letters/${current.id}/read`, {}).catch(() => undefined);
+  }, [fresh, current.id]);
   if (editing && current.body !== null)
     return <Compose editing={current} close={() => setEditing(false)} />;
   function remove() {
@@ -42,14 +68,20 @@ export function OpenLetter({
       },
     ]);
   }
-  const p = data!.photos.find((v) => v.id === current.photo);
   const day = asDate(current.opensOn).toLocaleDateString("ko-KR", {
     month: "long",
     day: "numeric",
   });
   return (
     <Sheet title="우리의 편지" onClose={close}>
-      {p && <Pic photo={p} style={{ aspectRatio: 1.6 }} />}
+      {current.photo && (
+        <Image
+          source={photoSource(current.photo, token)}
+          accessibilityLabel="편지에 담긴 사진"
+          resizeMode="cover"
+          style={read.photo}
+        />
+      )}
       <View style={read.paper}>
         <View style={styles.row}>
           <Text style={read.meta}>
@@ -58,10 +90,33 @@ export function OpenLetter({
           <Text style={read.meta}>{day}</Text>
         </View>
         {!!current.title && <Text style={styles.bold}>{current.title}</Text>}
-        <Text selectable style={read.body}>
-          {current.body ?? day + "에 봉투가 열려요."}
-        </Text>
+        {strokes?.length ? (
+          <HandReplay strokes={strokes} />
+        ) : (
+          <Text selectable style={read.body}>
+            {current.body ?? lockNote(current) ?? day + "에 봉투가 열려요."}
+          </Text>
+        )}
       </View>
+      {mine && lockNote(current) && (
+        <Hint>{lockNote(current)}. 아직 열어 보지 않았어요.</Hint>
+      )}
+      {!mine && current.body === null && current.lock && (
+        <Button
+          title={
+            current.lock === "place" ? "여기서 열어 보기" : "오늘 꺼내 볼게요"
+          }
+          disabled={busy}
+          onPress={() =>
+            void run(async () => {
+              const here = current.lock === "place" ? await locate() : {};
+              if (!here)
+                throw new Error("위치 권한을 허용해야 이 편지를 열 수 있어요.");
+              await write(`/letters/${current.id}/open`, here);
+            })
+          }
+        />
+      )}
       {mine && (
         <>
           <Button
@@ -91,6 +146,12 @@ export function OpenLetter({
 }
 
 const read = StyleSheet.create({
+  photo: {
+    width: "100%",
+    aspectRatio: 1.4,
+    borderRadius: radius.photo,
+    backgroundColor: color.faint,
+  },
   paper: {
     backgroundColor: color.cream,
     borderRadius: radius.card,

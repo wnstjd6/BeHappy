@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Alert,
   Image,
@@ -12,12 +12,17 @@ import {
 } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { FIRST_LINE, SendAway } from "./envelope";
+import { AttachPhoto } from "./attach-photo";
+import { Choices, LockPicker, lockNote, type Lock } from "./letter-lock";
+import { HandPad, HandReplay, type Stroke } from "./handwriting";
 import * as Picker from "expo-image-picker";
 import {
   anniversary,
   asDate,
   keyForWrite,
+  localDay,
   memberName,
+  request as api,
   useRoom,
   type Letter,
   type Photo,
@@ -298,24 +303,49 @@ export function Compose({
   editing?: Letter;
   close: () => void;
 }) {
-  const { data, write } = useRoom(),
+  const { data, write, token } = useRoom(),
     { busy, run } = useSubmit(),
     [request] = useState(keyForWrite);
   const dated =
     scheduled ||
-    (!!editing && editing.opensOn > editing.createdAt.slice(0, 10));
+    (!!editing && editing.opensOn > localDay(editing.createdAt, data!.zone));
   const [body, setBody] = useState(editing?.body ?? ""),
     [title, setTitle] = useState(editing?.title ?? ""),
     [day, setDay] = useState(
       editing?.opensOn ??
         (scheduled ? anniversary(data!.since, data!.today).date : data!.today),
     ),
-    [sent, setSent] = useState(false);
+    [sent, setSent] = useState(false),
+    [lock, setLock] = useState<Lock>({ lock: "" }),
+    [hand, setHand] = useState<"type" | "hand">(
+      editing?.hand ? "hand" : "type",
+    ),
+    [strokes, setStrokes] = useState<Stroke[]>([]),
+    [pad, setPad] = useState(false);
+  // A handwritten letter being rewritten starts from its own strokes.
+  useEffect(() => {
+    if (editing?.hand)
+      void api(`/letters/${editing.id}/strokes`, token)
+        .then((r) => setStrokes((r as { strokes: Stroke[] }).strokes))
+        .catch(() => undefined);
+  }, [editing?.id]);
+  const byHand = hand === "hand";
+  // Sealed until a day or a condition, the title is all the reader sees first.
+  const needsTitle = (dated || !!lock.lock) && !title.trim();
+  // A photo-back letter keeps its daily photo; others may tuck one in.
+  const [attached, setAttached] = useState<string | null>(
+    editing?.photo ?? null,
+  );
   const to = data!.members.find((m) => m.id !== data!.me)?.name ?? "너";
   if (sent)
     return (
       <Sheet title="오늘 끝에, 너에게" onClose={close}>
-        <SendAway to={to} body={body} onDone={close} />
+        <SendAway
+          to={to}
+          title={title}
+          body={byHand ? "손글씨로 쓴 편지" : body}
+          onDone={close}
+        />
       </Sheet>
     );
   return (
@@ -337,18 +367,21 @@ export function Compose({
           <Hint>{photo.caption || "이 사진의 뒷면에 편지를 남겨요."}</Hint>
         </>
       )}
+      <Entry
+        label="봉투에 적을 제목"
+        value={title}
+        onChangeText={setTitle}
+        accessibilityLabel="편지 제목"
+        placeholder={dated ? "예: 우리 첫 크리스마스" : "예: 오늘 고마웠던 것"}
+        maxLength={40}
+      />
+      {needsTitle && (
+        <Hint>열리기 전에는 제목만 보여요. 제목을 꼭 적어 주세요.</Hint>
+      )}
       {dated && (
         <>
-          <Text style={styles.bold}>봉투에 적을 제목</Text>
           <Entry
-            value={title}
-            onChangeText={setTitle}
-            accessibilityLabel="편지 제목"
-            placeholder="예: 우리 첫 크리스마스"
-            maxLength={40}
-          />
-          <Text style={styles.bold}>봉투를 열어볼 날</Text>
-          <Entry
+            label="봉투를 열어볼 날"
             value={day}
             onChangeText={setDay}
             accessibilityLabel="공개 날짜"
@@ -357,53 +390,111 @@ export function Compose({
           />
         </>
       )}
+      <Choices
+        value={hand}
+        options={[
+          ["type", "타자로"],
+          ["hand", "손글씨로"],
+        ]}
+        onChange={(next) => {
+          setHand(next);
+          if (next === "hand" && !strokes.length) setPad(true);
+        }}
+      />
+      {pad && (
+        <HandPad
+          strokes={strokes}
+          onChange={setStrokes}
+          close={() => setPad(false)}
+        />
+      )}
       <View style={letter.paper}>
-        <View style={styles.row}>
-          <View style={{ gap: 2 }}>
-            {/* A dated letter opens on its own day, so today's date would mislead. */}
-            {!dated && (
-              <Text style={letter.meta}>
-                {asDate(data!.today).toLocaleDateString("ko-KR", {
-                  month: "long",
-                  day: "numeric",
-                })}
-              </Text>
-            )}
-            <Text style={letter.meta}>To. {to}</Text>
-          </View>
+        {/* One line: who it's for, the day (a dated letter opens on its own day,
+            so today's date would mislead), and the heart seal. */}
+        <View style={letter.head}>
+          <Text style={[letter.meta, { flex: 1 }]} numberOfLines={1}>
+            To. {to}
+          </Text>
+          {!dated && (
+            <Text style={letter.meta}>
+              {asDate(data!.today).toLocaleDateString("ko-KR", {
+                month: "long",
+                day: "numeric",
+              })}
+            </Text>
+          )}
           <View style={letter.seal}>
             <SymbolView
               name={{ ios: "heart.fill", android: "favorite" }}
-              size={22}
+              size={20}
               tintColor={color.heart}
             />
           </View>
         </View>
-        <TextInput
-          multiline
-          scrollEnabled={false}
-          autoFocus={!photo && !scheduled && !editing}
-          accessibilityLabel="편지 본문"
-          placeholder={FIRST_LINE}
-          placeholderTextColor={color.muted}
-          value={body}
-          onChangeText={setBody}
-          maxLength={6000}
-          style={letter.body}
-        />
+        {byHand ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              strokes.length ? "손글씨 이어 쓰기" : "손글씨로 쓰기"
+            }
+            onPress={() => setPad(true)}
+            style={{ minHeight: 200, justifyContent: "center" }}
+          >
+            {strokes.length ? (
+              <>
+                <HandReplay strokes={strokes} still />
+                <Text style={[styles.hint, { textAlign: "right" }]}>
+                  눌러서 이어 쓰기
+                </Text>
+              </>
+            ) : (
+              <Text style={[styles.hint, { textAlign: "center" }]}>
+                눌러서 손글씨로 써 주세요.
+              </Text>
+            )}
+          </Pressable>
+        ) : (
+          <TextInput
+            multiline
+            scrollEnabled={false}
+            autoFocus={!photo && !scheduled && !editing}
+            accessibilityLabel="편지 본문"
+            placeholder={FIRST_LINE}
+            placeholderTextColor={color.muted}
+            value={body}
+            onChangeText={setBody}
+            maxLength={6000}
+            style={letter.body}
+          />
+        )}
       </View>
+      {!photo && (
+        <AttachPhoto kind="letter" value={attached} onChange={setAttached} />
+      )}
+      {!dated && !editing && <LockPicker value={lock} onChange={setLock} />}
       {dated && <Hint>받는 사람은 지정한 날짜부터 읽을 수 있어요.</Hint>}
       <Button
         title={
           editing ? "고친 편지 저장" : scheduled ? "봉투에 담기" : "편지 보내기"
         }
-        disabled={busy || !body.trim()}
+        disabled={
+          busy ||
+          (byHand ? !strokes.length : !body.trim()) ||
+          needsTitle ||
+          (lock.lock === "place" && !lock.place)
+        }
         onPress={() =>
           void run(async () => {
             if (editing) {
               await write(
                 "/letters/" + editing.id,
-                { body, title, opensOn: dated ? day : undefined },
+                {
+                  body: byHand ? "" : body,
+                  strokes: byHand ? strokes : [],
+                  title,
+                  opensOn: dated ? day : undefined,
+                  photo: attached,
+                },
                 "PUT",
               );
               close();
@@ -411,10 +502,12 @@ export function Compose({
             }
             await write("/letters", {
               request,
-              body,
+              body: byHand ? "" : body,
+              strokes: byHand ? strokes : undefined,
               title,
               opensOn: scheduled ? day : undefined,
-              photo: photo?.id,
+              photo: photo?.id ?? attached,
+              ...lock,
             });
             setSent(true);
           })
@@ -464,7 +557,7 @@ export function PhotoDetail({
         .map((l) => (
           <Card key={l.id}>
             <Hint>{memberName(data!, l.author)}의 편지</Hint>
-            <P>{l.body ?? l.opensOn + "에 열리는 봉투예요."}</P>
+            <P>{l.body ?? lockNote(l) ?? l.opensOn + "에 열리는 봉투예요."}</P>
           </Card>
         ))}
     </Sheet>
@@ -482,12 +575,13 @@ const letter = StyleSheet.create({
     paddingBottom: 24,
     gap: 14,
   },
-  meta: { fontFamily: hand, fontSize: 22, color: color.ink },
+  head: { flexDirection: "row", alignItems: "center", gap: 10 },
+  meta: { fontFamily: hand, fontSize: 22, lineHeight: 28, color: color.ink },
   // The same heart seal as on the envelope, so the sheet reads as its contents.
   seal: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: color.envelope,
     alignItems: "center",
     justifyContent: "center",

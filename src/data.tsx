@@ -54,7 +54,21 @@ export type Letter = {
   createdAt: string;
   // Shown on the envelope, even while the letter is sealed.
   title: string;
+  // "" opens by date; "place" near a spot; "hard" when the partner chooses.
+  lock: "" | "place" | "hard";
+  place: string;
+  openedAt: string | null;
+  // When the partner first read it; null while unread or still sealed.
+  readAt: string | null;
+  // 1 when written by hand; the strokes load separately when it is opened.
+  hand: number;
 };
+// The couple's calendar day of a stored UTC timestamp (YYYY-MM-DD).
+export const localDay = (iso: string, zone: string) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date(iso));
+// A letter to me that I can read but have not opened yet.
+export const unread = (l: Letter, me: string) =>
+  l.author !== me && l.body !== null && !l.readAt;
 export type DateLog = {
   id: string;
   author: string;
@@ -153,6 +167,8 @@ export type Space = {
   members: { id: string; name: string }[];
   photos: Photo[];
   letters: Letter[];
+  // Only the midpoint of both shared positions, never the partner's own.
+  meet: { mid: { lat: number; lng: number } | null; partnerAsked: boolean };
   dates: DateLog[];
   reviews: Review[];
 };

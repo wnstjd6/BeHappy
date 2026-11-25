@@ -21,7 +21,10 @@ export function Envelope({
   height = 120,
   onPress,
   label,
+  fresh = false,
 }: {
+  // A letter waiting to be read: the seal beats softly.
+  fresh?: boolean;
   note?: string;
   stamp?: string;
   title?: string;
@@ -30,6 +33,34 @@ export function Envelope({
   label: string;
 }) {
   const [width, setWidth] = useState(0);
+  const beat = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!fresh) return;
+    let loop: Animated.CompositeAnimation | undefined;
+    void AccessibilityInfo.isReduceMotionEnabled().then((still) => {
+      if (still) return;
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(beat, {
+            toValue: 1.18,
+            duration: 220,
+            useNativeDriver: true,
+          }),
+          Animated.timing(beat, {
+            toValue: 1,
+            duration: 220,
+            useNativeDriver: true,
+          }),
+          Animated.delay(1400),
+        ]),
+      );
+      loop.start();
+    });
+    return () => {
+      loop?.stop();
+      beat.setValue(1);
+    };
+  }, [fresh, beat]);
   // A triangle lid from the top edge to just past the middle, the seal at its tip.
   const lid = Math.round(height * 0.56);
   return (
@@ -56,13 +87,15 @@ export function Envelope({
           ]}
         />
       )}
-      <View style={[env.seal, { top: lid - 19 }]}>
+      <Animated.View
+        style={[env.seal, { top: lid - 19, transform: [{ scale: beat }] }]}
+      >
         <SymbolView
           name={{ ios: "heart.fill", android: "favorite" }}
           size={20}
           tintColor={color.heart}
         />
-      </View>
+      </Animated.View>
       {!!title && (
         <Text style={env.title} numberOfLines={1}>
           {title}
@@ -86,10 +119,12 @@ const W = 270,
 
 export function SendAway({
   to,
+  title,
   body,
   onDone,
 }: {
   to: string;
+  title?: string;
   body: string;
   onDone: () => void;
 }) {
@@ -135,17 +170,24 @@ export function SendAway({
   }, []);
   // 0–.1 lid opens, .1–.38 the letter slides in, .38–.48 lid closes,
   // .5–.72 the bird flies over, .78–1 it carries the envelope off.
+  // The native driver ignores `easing` in interpolate, so each segment is
+  // spread into eased sample points instead.
   const at = (
     input: number[],
     output: number[],
     easing = Easing.inOut(Easing.cubic),
-  ) =>
-    t.interpolate({
-      inputRange: input,
-      outputRange: output,
-      easing,
-      extrapolate: "clamp",
-    });
+  ) => {
+    const inputRange = [input[0]],
+      outputRange = [output[0]];
+    for (let i = 1; i < input.length; i++)
+      for (let k = 1; k <= 12; k++) {
+        inputRange.push(input[i - 1] + ((input[i] - input[i - 1]) * k) / 12);
+        outputRange.push(
+          output[i - 1] + (output[i] - output[i - 1]) * easing(k / 12),
+        );
+      }
+    return t.interpolate({ inputRange, outputRange, extrapolate: "clamp" });
+  };
   const lid = at([0, 0.09, 0.34, 0.43], [0, 1, 1, 0]);
   const slide = at([0.09, 0.34], [0, 1]);
   // The heart sticker comes down big, presses on, and settles a little crooked.
@@ -218,7 +260,7 @@ export function SendAway({
                 {
                   translateY: slide.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [-118, 22],
+                    outputRange: [-118, 8],
                   }),
                 },
               ],
@@ -226,11 +268,19 @@ export function SendAway({
           ]}
         >
           <Text style={send.to}>To. {to}</Text>
-          <Text style={send.body} numberOfLines={5}>
+          {!!title && (
+            <Text style={send.title} numberOfLines={1}>
+              {title}
+            </Text>
+          )}
+          <Text style={send.body} numberOfLines={title ? 4 : 5}>
             {body}
           </Text>
         </Animated.View>
+        {/* Front pocket, cut in a V where the closed lid lies. */}
         <View style={send.pocket} />
+        <View style={send.pocketLeft} />
+        <View style={send.pocketRight} />
         {/* Closed lid: folds down over the pocket, then the heart seal goes on. */}
         <Animated.View
           style={[
@@ -435,14 +485,33 @@ const send = StyleSheet.create({
     borderTopColor: color.flap,
     transformOrigin: "top",
   },
+  pocketLeft: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    borderTopWidth: LID,
+    borderTopColor: "transparent",
+    borderLeftWidth: W / 2,
+    borderLeftColor: color.envelope,
+  },
+  pocketRight: {
+    position: "absolute",
+    top: 0,
+    left: W / 2,
+    borderTopWidth: LID,
+    borderTopColor: "transparent",
+    borderRightWidth: W / 2,
+    borderRightColor: color.envelope,
+  },
   pocket: {
     position: "absolute",
     left: 0,
     right: 0,
     bottom: 0,
-    height: H * 0.66,
+    height: H - LID,
     backgroundColor: color.envelope,
-    borderRadius: radius.card,
+    borderBottomLeftRadius: radius.card,
+    borderBottomRightRadius: radius.card,
   },
   sheet: {
     position: "absolute",
@@ -458,7 +527,8 @@ const send = StyleSheet.create({
     gap: 4,
   },
   to: { fontFamily: hand, fontSize: 18, color: color.ink },
-  body: { fontSize: 12, lineHeight: 18, color: color.ink },
+  title: { fontSize: 14, fontWeight: "700", color: color.ink },
+  body: { fontSize: 13, lineHeight: 19, color: color.ink },
   // A die-cut sticker: the heart on a cream edge.
   seal: {
     position: "absolute",

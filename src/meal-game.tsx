@@ -40,9 +40,12 @@ function SwitchPair({
 }
 
 export function MealGame({ names }: { names: string[] }) {
-  const [count, setCount] = useState(4);
+  const [chosen, setCount] = useState(4);
   const [manual, setManual] = useState(false);
   const [ladder, setLadder] = useState(false);
+  // More than five lanes make the ladder too dense to follow on a phone.
+  const max = ladder ? 5 : maxChoices;
+  const count = Math.min(chosen, max);
   const [values, setValues] = useState<string[]>(() =>
     Array(maxChoices).fill(""),
   );
@@ -61,7 +64,7 @@ export function MealGame({ names }: { names: string[] }) {
             accessibilityState={{ disabled: count <= minChoices }}
             disabled={count <= minChoices}
             style={s.step}
-            onPress={() => setCount((n) => Math.max(minChoices, n - 1))}
+            onPress={() => setCount(Math.max(minChoices, count - 1))}
           >
             <Text style={[styles.heading, count <= minChoices && s.dim]}>
               −
@@ -73,14 +76,12 @@ export function MealGame({ names }: { names: string[] }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="후보 한 개 늘리기"
-            accessibilityState={{ disabled: count >= maxChoices }}
-            disabled={count >= maxChoices}
+            accessibilityState={{ disabled: count >= max }}
+            disabled={count >= max}
             style={s.step}
-            onPress={() => setCount((n) => Math.min(maxChoices, n + 1))}
+            onPress={() => setCount(Math.min(max, count + 1))}
           >
-            <Text style={[styles.heading, count >= maxChoices && s.dim]}>
-              ＋
-            </Text>
+            <Text style={[styles.heading, count >= max && s.dim]}>＋</Text>
           </Pressable>
         </View>
       </View>
@@ -133,7 +134,7 @@ export function MealGame({ names }: { names: string[] }) {
         </>
       ) : (
         <SuggestedRound
-          key={JSON.stringify([count, names])}
+          key={JSON.stringify(names)}
           names={names}
           count={count}
           ladder={ladder}
@@ -155,7 +156,9 @@ function SuggestedRound({
   ladder: boolean;
   select: (value: boolean) => void;
 }) {
-  const [options, setOptions] = useState(() => drawMealOptions(names, count));
+  // One ordered pool; changing the count adds or drops from its end only.
+  const [pool, setPool] = useState(() => drawMealOptions(names, maxChoices));
+  const options = pool.slice(0, count);
   return (
     <>
       {options.length > 0 && (
@@ -171,7 +174,7 @@ function SuggestedRound({
         <Pressable
           accessibilityRole="button"
           style={s.replace}
-          onPress={() => setOptions(drawMealOptions(names, count, options))}
+          onPress={() => setPool(drawMealOptions(names, maxChoices, options))}
         >
           <Text style={[styles.bold, { color: color.green }]}>후보 바꾸기</Text>
         </Pressable>

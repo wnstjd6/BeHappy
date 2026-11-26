@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 import Svg, {
   Circle,
@@ -12,14 +12,31 @@ import { makeLadder, traceLadder } from "./meals";
 import { Text } from "./typography";
 import { Button, color, Hint, radius, styles } from "./ui";
 
-// A rung bends like a small wave; travelling it either way follows one curve.
+// Most rungs are straight; now and then one waves or slopes up or down.
+// A slope moves its two ends within the rung's own row, so rungs never cross
+// and the order of rungs down each lane (what traceLadder uses) stays the same.
+type Shape = { tilt: number; wave: boolean };
+function pickShape(): Shape {
+  const r = Math.random();
+  if (r < 0.55) return { tilt: 0, wave: false };
+  if (r < 0.75) return { tilt: 0, wave: true };
+  return { tilt: r < 0.875 ? 0.35 : -0.35, wave: false };
+}
+// One rung segment from (x1, y1) to (x2, y2); either direction follows one curve.
 const WAVE = 6;
-function wave(from: number, to: number, y: number) {
-  const left = Math.min(from, to),
-    third = Math.abs(to - from) / 3;
-  const a = `${left + third} ${y - WAVE}`,
-    b = `${left + 2 * third} ${y + WAVE}`;
-  return from < to ? `C${a} ${b} ${to} ${y}` : `C${b} ${a} ${to} ${y}`;
+function segment(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  wavy: boolean,
+) {
+  if (!wavy) return `L${x2} ${y2}`;
+  const left = Math.min(x1, x2),
+    third = Math.abs(x2 - x1) / 3;
+  const a = `${left + third} ${y1 - WAVE}`,
+    b = `${left + 2 * third} ${y1 + WAVE}`;
+  return x1 < x2 ? `C${a} ${b} ${x2} ${y2}` : `C${b} ${a} ${x2} ${y2}`;
 }
 
 // A little bunny face that rides down the chosen path.
@@ -75,7 +92,15 @@ export function MealLadder({ options }: { options: string[] }) {
   }, [path, board]);
 
   const x = (lane: number) => 20 + (lane * 280) / (options.length - 1);
-  const y = (row: number) => 30 + (row * 144) / (board.rungs.length + 1);
+  const step = 144 / (board.rungs.length + 1);
+  const y = (row: number) => 30 + row * step;
+  const shapes = useMemo(() => board.rungs.map(pickShape), [board]);
+  // Height where a lane meets the rung of this row (a sloped rung's end).
+  const yAt = (lane: number, row: number) => {
+    const left = board.rungs[row - 1];
+    if (left == null || (lane !== left && lane !== left + 1)) return y(row);
+    return y(row) + (lane === left ? -1 : 1) * shapes[row - 1].tilt * step;
+  };
   const crossings = board.rungs.filter((lane) => lane !== null).length;
   const last = shown > 0 ? path[shown - 1] : undefined;
   return (
@@ -153,8 +178,14 @@ export function MealLadder({ options }: { options: string[] }) {
                 <Path
                   key={i}
                   d={
-                    `M${x(lane)} ${y(i + 1)}` +
-                    wave(x(lane), x(lane + 1), y(i + 1))
+                    `M${x(lane)} ${yAt(lane, i + 1)}` +
+                    segment(
+                      x(lane),
+                      yAt(lane, i + 1),
+                      x(lane + 1),
+                      yAt(lane + 1, i + 1),
+                      shapes[i].wave,
+                    )
                   }
                   stroke={color.muted}
                   strokeWidth={2}
@@ -168,10 +199,16 @@ export function MealLadder({ options }: { options: string[] }) {
                 .slice(0, shown)
                 .map((p, i, all) =>
                   i === 0
-                    ? `M${x(p.lane)} ${y(p.row)}`
+                    ? `M${x(p.lane)} ${yAt(p.lane, p.row)}`
                     : p.row === all[i - 1].row
-                      ? wave(x(all[i - 1].lane), x(p.lane), y(p.row))
-                      : `L${x(p.lane)} ${y(p.row)}`,
+                      ? segment(
+                          x(all[i - 1].lane),
+                          yAt(all[i - 1].lane, p.row),
+                          x(p.lane),
+                          yAt(p.lane, p.row),
+                          shapes[p.row - 1].wave,
+                        )
+                      : `L${x(p.lane)} ${yAt(p.lane, p.row)}`,
                 )
                 .join(" ")}
               stroke={color.green}
@@ -181,7 +218,7 @@ export function MealLadder({ options }: { options: string[] }) {
               fill="none"
             />
           )}
-          {last && <Bunny x={x(last.lane)} y={y(last.row)} />}
+          {last && <Bunny x={x(last.lane)} y={yAt(last.lane, last.row)} />}
         </Svg>
       </View>
       {winner && (

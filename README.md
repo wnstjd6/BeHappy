@@ -17,6 +17,8 @@ VS Code에서 이 폴더를 열고 **F5**를 누르면 **BeHappy · iPhone 18 Pr
 npm run simulator
 ```
 
+F5는 실행 중인 API와 현재 프로젝트의 빌드가 일치하는지도 확인합니다. 이 프로젝트의 로컬 SQLite를 사용하는 이전 API가 4318에 있으면 새 버전으로 교체한 뒤 시뮬레이터를 엽니다.
+
 백엔드 코드 변경 시 자동 재시작이 필요하면 아래 명령을 먼저 실행한 뒤 F5를 누르세요. 사진과 편지는 같은 SQLite 파일에 보관됩니다.
 
 ```sh
@@ -51,6 +53,62 @@ EXPO_PUBLIC_API_URL=http://192.168.0.10:4318 npx expo start --lan
 
 첫 기기에서 이름과 시작일을 정해 공간을 만들고, 홈의 초대 코드를 두 번째 기기에 입력합니다. 연결하면 초대 코드는 만료됩니다. 앱은 다시 열거나 화면에 돌아올 때와 약 5초 간격으로 서버의 변경 사항을 받습니다. 데이터를 보관하는 기본 경로는 서버 프로젝트의 `.data/twocut.sqlite`입니다.
 
+## 맥북 없이 두 사람이 쓰기
+
+NestJS는 Render 무료 웹 서비스에서 실행하고 기록은 Supabase PostgreSQL의 전용 스키마, 사진 원본은 비공개 `behappy-photos` 버킷에 보관합니다. 사용자 앱은 HTTPS NestJS API로 연결합니다. DB 비밀번호와 Storage 서버 키는 서버에서만 사용합니다.
+
+1. 무료 Supabase 프로젝트를 만들고, 서버 작업용 터미널에 `DATABASE_URL`(Session pooler URI), `SUPABASE_URL`, `SUPABASE_SECRET_KEY`를 설정합니다. `node server/manage-cloud.mjs init`이 전용 스키마와 비공개 버킷을 준비합니다. SQL 초기화에는 해당 스키마 생성 권한이 필요합니다.
+2. 기존 데이터를 옮길 때는 `node server/manage-cloud.mjs dry-run`으로 로컬 개수를 먼저 확인합니다. 원본 서버 쓰기를 중지하고 백업을 확보한 뒤 빈 대상에 `node server/manage-cloud.mjs import`를 실행합니다. 두 명령의 마지막 인자로 SQLite 파일 경로를 지정할 수 있습니다. 기존 회원 ID와 토큰 해시는 보존됩니다.
+3. Render에서 이 저장소의 `render.yaml`을 Blueprint로 열고 같은 세 서버 환경 변수를 입력합니다. 카카오 장소 검색을 사용하려면 기존 `KAKAO_REST_KEY`도 서버에 설정합니다. Health 경로는 `/health`입니다. 발급된 HTTPS 주소를 배포 앱의 `EXPO_PUBLIC_API_URL`로 지정하고 Release로 다시 빌드합니다. 처음에는 Render가 제공하는 HTTPS 주소를 사용할 수 있습니다. 15분간 접속이 없으면 무료 서버가 잠들고 다음 연결에서 깨어나는 데 약 1분이 걸릴 수 있습니다. [Render 무료 서비스 동작](https://render.com/docs/free)
+4. 새 공간은 첫 기기에서 Render가 생성한 `BEHAPPY_SETUP_CODE`를 입력해 만듭니다. 두 번째 기기는 기존 일회용 초대 코드를 사용합니다. 설정의 **내 복구 코드 발급**으로 각자 코드를 받아 보관합니다.
+5. 한국 시간 아침 예약 푸시는 Supabase에서 pg_cron과 pg_net을 켜고, Vault에 `behappy_api_url`과 Render의 `BEHAPPY_CRON_SECRET` 값인 `behappy_cron_secret`을 저장한 뒤 [예약 SQL](./server/reminders-cron.sql)을 실행합니다. 예약 실행이 잠든 API를 깨우고 발송 대기열을 확인합니다. Expo 프로젝트와 기기별 푸시 자격 증명은 아래 푸시 알림 절을 따릅니다. 설정의 **내 밤편지 시간**은 기기 자체에 요일별로 예약됩니다.
+
+같은 코스를 연 두 기기에서 저장·충돌·보는 중 표시를 검증하고, 네트워크를 끊었다 다시 연결해 최신 코스를 확인합니다. 배포는 한 개의 NestJS 인스턴스를 기준으로 합니다. 재시작 뒤 기존 사진과 편지를 열고, 기기를 잠근 뒤 상대가 남긴 사진 알림도 확인합니다.
+
+## Cloudflare Tunnel로 밖에서 연결
+
+Cloudflare에서 DNS를 관리하는 도메인이 있으면 고정 주소를 연결할 수 있습니다. 아래의 `api.example.com`은 보유한 도메인의 호스트명으로 바꾸세요. 처음 한 번 맥북에서 실행합니다. [Cloudflare 설정 안내](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/)
+
+```sh
+brew install cloudflared
+cloudflared tunnel login
+cloudflared tunnel create behappy
+cloudflared tunnel route dns behappy api.example.com
+```
+
+`~/.cloudflared/behappy.yml`에 다음을 저장합니다. UUID와 자격 증명 파일의 절대 경로는 `create`가 출력한 값으로 바꿉니다.
+
+```yaml
+tunnel: <UUID>
+credentials-file: /Users/jun/.cloudflared/<UUID>.json
+ingress:
+  - hostname: api.example.com
+    path: '(?i)^/dev(/|$)'
+    service: http_status:404
+  - hostname: api.example.com
+    service: http://127.0.0.1:4318
+  - service: http_status:404
+```
+
+4318에서 개발용 API를 실행 중이라면 해당 터미널에서 종료합니다. 아래 두 명령은 각각 별도 터미널에서 실행합니다. 밖에서 쓰는 동안 맥북을 켜 두고 잠자기 모드를 해제해 주세요.
+
+```sh
+NODE_ENV=production BEHAPPY_DEV=0 HOST=127.0.0.1 PORT=4318 npm run server
+npm run tunnel
+```
+
+휴대폰의 Wi-Fi를 끄고 Safari에서 `https://api.example.com/health`를 열면 `behappy-api`가 표시됩니다. 두 사람용 공간은 처음 한 번 로컬 연결에서 만듭니다. 공개 주소에서는 일회용 초대 코드로 참여할 수 있고, 사진·편지·코스 등 개인 데이터는 멤버의 Bearer 토큰이 필요합니다. 개발자 계정 전환은 공개 주소에서 차단됩니다. JSON 요청 한도는 12 MiB입니다.
+
+**배포용 앱 주소**는 프로젝트 루트의 `.env.production`에 지정한 뒤 Release 앱을 다시 빌드해 설치합니다. 시뮬레이터의 `npm run simulator`는 로컬 4318을 사용합니다. [Expo 환경 변수](https://docs.expo.dev/guides/environment-variables/)
+
+```dotenv
+EXPO_PUBLIC_API_URL=https://api.example.com
+```
+
+```sh
+npx expo run:ios --device --configuration Release
+```
+
 ## 사용 흐름
 
 오늘 탭의 **홈 꾸미기**에서 커플이 사용할 블록, 배치 순서, 표지 색을 고릅니다. 공간 생성 시에도 미리 고를 수 있고, 변경하면 상대의 홈에 함께 반영됩니다. 맛집 기록장에서는 데이트별 평가를 모아 보고, 버킷리스트에서는 두 사람이 하고 싶은 일을 추가하고 완료 표시할 수 있습니다.
@@ -69,7 +127,7 @@ EXPO_PUBLIC_API_URL=http://192.168.0.10:4318 npx expo start --lan
 
 상대가 사진을 올리거나 편지를 보내거나 오늘의 질문에 답하면 Expo 푸시로 알립니다. 알림을 누르면 해당 탭이 열립니다. 편지 알림에는 본문을 넣지 않습니다.
 
-푸시 토큰은 EAS 프로젝트 ID가 있어야 발급됩니다. 처음 한 번 `npx eas init`으로 `app.json`에 프로젝트 ID를 넣고, `npx eas credentials`로 iOS APNs 키(Apple 개발자 계정 필요)와 Android FCM 키를 등록합니다. 시뮬레이터에서는 푸시를 받을 수 없어 실제 기기에서 확인합니다.
+푸시 토큰은 EAS 프로젝트 ID가 있어야 발급됩니다. 처음 한 번 `npx eas init`으로 `app.json`에 프로젝트 ID를 넣고, `npx eas credentials`로 iOS APNs 키(Apple 개발자 계정 필요)와 Android FCM 키를 등록합니다. 배포 전에는 두 실기기에서 잠금 화면 수신과 알림을 눌렀을 때의 이동을 확인합니다.
 
 ## 개발용 계정 전환
 

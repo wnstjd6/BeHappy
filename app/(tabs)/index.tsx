@@ -1,3 +1,4 @@
+import { ComfortChoice } from "../../src/couple-extras";
 import { useDraftExists } from "../../src/letter-drafts";
 import React, { useEffect, useState } from "react";
 import {
@@ -76,7 +77,10 @@ export default function Today() {
     return () => clearTimeout(timer);
   }, [lastSend]);
   useEffect(() => {
-    if (opening === "letter") setSheet("letter");
+    if (opening === "letter") {
+      setSheet("letter");
+      router.setParams({ write: undefined });
+    }
   }, [opening]);
   const nightDraft = useDraftExists(data?.me, "night");
   if (!data) return null;
@@ -121,6 +125,7 @@ export default function Today() {
             incoming ? setOpenedLetter(incoming) : setSheet("letter")
           }
         />
+        <ComfortChoice />
         {incoming && (
           <Button
             secondary

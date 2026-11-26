@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { dateKey, useRoom } from "./data";
+import { API, dateKey, useRoom } from "./data";
 import { SpaceIcon } from "./space-icon";
 import {
   Button,
@@ -25,6 +25,9 @@ export function Gate({
   offline?: React.ReactNode;
 }) {
   const { ready, token, error, connect, refresh } = useRoom();
+  const [recover, setRecover] = useState(false),
+    [recovery, setRecovery] = useState(""),
+    [setupCode, setSetupCode] = useState("");
   const [join, setJoin] = useState(false),
     [name, setName] = useState(""),
     [title, setTitle] = useState(""),
@@ -71,72 +74,109 @@ export function Gate({
           </View>
           <SpaceIcon size={98} />
         </View>
-        <Card>
-          <H>{join ? "초대 코드로 연결" : "둘만의 공간 만들기"}</H>
-          {!join && (
-            <>
-              <Hint>둘이 부를 앱 이름</Hint>
-              <Entry
-                accessibilityLabel="둘이 부를 앱 이름"
-                placeholder="예시 · 행복하자"
-                maxLength={30}
-                value={title}
-                onChangeText={setTitle}
-              />
-            </>
-          )}
-          <Hint>내 이름</Hint>
-          <Entry
-            accessibilityLabel="이름"
-            placeholder="내 이름"
-            maxLength={24}
-            value={name}
-            onChangeText={setName}
-          />
-          <Hint>{join ? "상대가 보내준 초대 코드" : "처음 만난 날짜"}</Hint>
-          <Entry
-            accessibilityLabel={join ? "초대 코드" : "처음 만난 날짜"}
-            value={join ? code : since}
-            onChangeText={join ? setCode : setSince}
-            placeholder={join ? "12자리 초대 코드" : "YYYY-MM-DD"}
-            autoCapitalize="characters"
-            autoCorrect={false}
-          />
-          {!join && (
-            <Button
-              secondary
-              title="우리 홈 미리 꾸미기"
-              onPress={() => setEditingHome(true)}
+        {recover ? (
+          <Card>
+            <H>기존 공간으로 돌아가기</H>
+            <Entry
+              label="내 복구 코드"
+              secureTextEntry
+              value={recovery}
+              onChangeText={setRecovery}
+              autoCapitalize="characters"
+              autoCorrect={false}
             />
-          )}
-          <Button
-            disabled={busy || !name.trim()}
-            title={busy ? "연결하는 중…" : join ? "연결하기" : "시작하기"}
-            onPress={() =>
-              void run(async () => {
-                await connect(
-                  join ? "join" : "rooms",
-                  join
-                    ? { name, invite: code }
-                    : {
-                        name,
-                        since,
-                        home,
-                        title: title.trim() || "우리 오늘",
-                        zone:
-                          Intl.DateTimeFormat().resolvedOptions().timeZone ||
-                          "Asia/Seoul",
-                      },
-                );
-              })
-            }
-          />
-        </Card>
+            <Button
+              title="이 기기로 복구"
+              disabled={busy || !recovery.trim()}
+              onPress={() =>
+                void run(() => connect("recover", { code: recovery }))
+              }
+            />
+          </Card>
+        ) : (
+          <Card>
+            <H>{join ? "초대 코드로 연결" : "둘만의 공간 만들기"}</H>
+            {!join && (
+              <>
+                {API.startsWith("https://") && (
+                  <Entry
+                    label="공간 개설 코드"
+                    secureTextEntry
+                    value={setupCode}
+                    onChangeText={setSetupCode}
+                  />
+                )}
+                <Hint>둘이 부를 앱 이름</Hint>
+                <Entry
+                  accessibilityLabel="둘이 부를 앱 이름"
+                  placeholder="예시 · 행복하자"
+                  maxLength={30}
+                  value={title}
+                  onChangeText={setTitle}
+                />
+              </>
+            )}
+            <Hint>내 이름</Hint>
+            <Entry
+              accessibilityLabel="이름"
+              placeholder="내 이름"
+              maxLength={24}
+              value={name}
+              onChangeText={setName}
+            />
+            <Hint>{join ? "상대가 보내준 초대 코드" : "처음 만난 날짜"}</Hint>
+            <Entry
+              accessibilityLabel={join ? "초대 코드" : "처음 만난 날짜"}
+              value={join ? code : since}
+              onChangeText={join ? setCode : setSince}
+              placeholder={join ? "12자리 초대 코드" : "YYYY-MM-DD"}
+              autoCapitalize="characters"
+              autoCorrect={false}
+            />
+            {!join && (
+              <Button
+                secondary
+                title="우리 홈 미리 꾸미기"
+                onPress={() => setEditingHome(true)}
+              />
+            )}
+            <Button
+              disabled={busy || !name.trim()}
+              title={busy ? "연결하는 중…" : join ? "연결하기" : "시작하기"}
+              onPress={() =>
+                void run(async () => {
+                  await connect(
+                    join ? "join" : "rooms",
+                    join
+                      ? { name, invite: code }
+                      : {
+                          setupCode,
+                          name,
+                          since,
+                          home,
+                          title: title.trim() || "우리 오늘",
+                          zone:
+                            Intl.DateTimeFormat().resolvedOptions().timeZone ||
+                            "Asia/Seoul",
+                        },
+                  );
+                })
+              }
+            />
+          </Card>
+        )}
         <Button
           secondary
-          title={join ? "새 공간 만들기" : "초대 코드가 있어요"}
-          onPress={() => setJoin(!join)}
+          title={recover ? "처음 연결로 돌아가기" : "기존 공간 복구"}
+          onPress={() => setRecover(!recover)}
         />
+        {!recover && (
+          <Button
+            secondary
+            title={join ? "새 공간 만들기" : "초대 코드가 있어요"}
+            onPress={() => setJoin(!join)}
+          />
+        )}
         {editingHome && (
           <HomeEditor
             current={home}

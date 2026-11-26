@@ -124,7 +124,7 @@ export function WeekBlock({ data }: { data: Space }) {
                   <>
                     <Image
                       accessible={false}
-                      source={photoSource(photos.cover.id, token)}
+                      source={photoSource(photos.cover.id, token, true)}
                       resizeMode="cover"
                       style={record.thumbnail}
                     />

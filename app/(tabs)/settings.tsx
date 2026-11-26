@@ -4,8 +4,8 @@ import { Text } from "../../src/typography";
 import { router } from "expo-router";
 // Read from the bundle, not the native build, so a version bump shows without rebuilding.
 import { version } from "../../package.json";
-import * as Notifications from "expo-notifications";
-import { useRoom } from "../../src/data";
+import { NightReminder } from "../../src/night-reminder";
+import { request, useRoom } from "../../src/data";
 import { RenameMe, RenameSpace } from "../../src/rename-space";
 import { EditSince } from "../../src/edit-since";
 import { exportRecords } from "../../src/export";
@@ -45,16 +45,12 @@ function Row({
 }
 
 export default function Settings() {
-  const { data, write, switchToPartner } = useRoom();
+  const { data, token, pushStatus, registerPush, write, switchToPartner } =
+    useRoom();
   const [sheet, setSheet] = useState<"name" | "me" | "since" | "home" | null>(
     null,
   );
-  const [alerts, setAlerts] = useState<boolean | null>(null);
-  useEffect(() => {
-    Notifications.getPermissionsAsync()
-      .then((p) => setAlerts(p.granted))
-      .catch(() => setAlerts(null));
-  }, []);
+  const [recovery, setRecovery] = useState("");
   if (!data) return null;
   return (
     <Screen>
@@ -106,17 +102,38 @@ export default function Settings() {
       </Card>
       <Card>
         <H>알림</H>
-        <Text style={styles.text}>
-          {alerts === null
-            ? "알림 상태를 확인하지 못했어요."
-            : alerts
-              ? "사진, 편지, 질문, 기념일 알림을 받고 있어요."
-              : "알림이 꺼져 있어요. 휴대폰 설정에서 켤 수 있어요."}
-        </Text>
+        <NightReminder />
+        <Text style={styles.text}>{pushStatus}</Text>
+        <Button
+          secondary
+          title="원격 알림 다시 연결"
+          onPress={() => void registerPush()}
+        />
         <Button
           secondary
           title="휴대폰 알림 설정 열기"
           onPress={() => void Linking.openSettings()}
+        />
+      </Card>
+      <Card>
+        <H>기기 복구</H>
+        <Hint>
+          휴대폰을 바꾸기 전에 코드를 안전한 곳에 보관해 주세요. 새 코드를
+          만들면 이전 코드는 만료돼요.
+        </Hint>
+        {recovery ? (
+          <Text selectable style={styles.bold}>
+            {recovery}
+          </Text>
+        ) : null}
+        <Button
+          secondary
+          title="내 복구 코드 발급"
+          onPress={() =>
+            void request("/me/recovery", token, "POST", {})
+              .then((r) => setRecovery(r.code))
+              .catch((e) => Alert.alert("발급하지 못했어요", e.message))
+          }
         />
       </Card>
       <Card>
@@ -129,9 +146,9 @@ export default function Settings() {
           secondary
           title="우리 기록 내보내기"
           onPress={() =>
-            void exportRecords(data).catch((e: Error) =>
-              Alert.alert("내보내지 못했어요", e.message),
-            )
+            void request("/state", token)
+              .then(exportRecords)
+              .catch((e: Error) => Alert.alert("내보내지 못했어요", e.message))
           }
         />
       </Card>

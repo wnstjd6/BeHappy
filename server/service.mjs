@@ -1,7 +1,9 @@
 import { quizItems } from "./questions.mjs";
 import dailyQuestions from "./daily-questions.json" with { type: "json" };
 import homeCatalog from "./home-catalog.json" with { type: "json" };
-import { DatabaseSync } from "node:sqlite";
+import { pushQueue } from "./push-queue.mjs";
+import sharp from "sharp";
+import { sqliteStore } from "./store-sqlite.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 const NUDGE_INTERVAL_MS = 2_000;
@@ -195,7 +197,7 @@ export function upcoming(since, today, marks) {
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((e) => ({ ...e, days: between(e.date, today) }));
 }
-function itineraryFields(body, today) {
+function itineraryFields(body, today, editor, previous = []) {
   if (!validDay(body.day) || body.day < today)
     fail(400, "오늘이나 그 뒤의 날짜를 골라 주세요.");
   if (
@@ -204,11 +206,24 @@ function itineraryFields(body, today) {
     body.stops.length > 10
   )
     fail(400, "장소를 1곳에서 10곳까지 넣어 주세요.");
+  const seen = new Set();
   const stops = body.stops.map((stop) => {
     const time = typeof stop?.time === "string" ? stop.time : "";
     if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
       fail(400, "시간은 14:30처럼 적어 주세요.");
+    const suggestionId = stop?.suggestionId
+      ? clean(stop.suggestionId, 100)
+      : undefined;
+    if (suggestionId && seen.has(suggestionId))
+      fail(400, "같은 제안이 두 번 들어갔어요.");
+    if (suggestionId) seen.add(suggestionId);
+    const original =
+      suggestionId && previous.find((s) => s.suggestionId === suggestionId);
     return {
+      ...(suggestionId && {
+        suggestionId,
+        suggestedBy: original?.suggestedBy ?? editor,
+      }),
       time,
       place: clean(stop.place, 80),
       note: clean(stop.note, 120, false),
@@ -253,79 +268,72 @@ export function createService(
   clock = () => new Date(),
   notify = (_messages) => {},
   dev = false,
+  durablePush = false,
 ) {
-  const db = new DatabaseSync(path);
-  db.exec(`
-    PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, invite TEXT UNIQUE, since TEXT NOT NULL, zone TEXT NOT NULL, title TEXT NOT NULL DEFAULT '우리 오늘');
-    CREATE TABLE IF NOT EXISTS members (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, name TEXT NOT NULL, token TEXT UNIQUE NOT NULL);
-    CREATE TABLE IF NOT EXISTS photos (id TEXT PRIMARY KEY, room TEXT NOT NULL, author TEXT NOT NULL, day TEXT NOT NULL, createdAt TEXT NOT NULL, caption TEXT NOT NULL, place TEXT NOT NULL, saved INTEGER NOT NULL DEFAULT 0, bytes BLOB NOT NULL, mime TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author, request));
-    CREATE TABLE IF NOT EXISTS letters (id TEXT PRIMARY KEY, room TEXT NOT NULL, author TEXT NOT NULL, photo TEXT, body TEXT NOT NULL, opensOn TEXT NOT NULL, createdAt TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author, request));
-    CREATE TABLE IF NOT EXISTS dates (id TEXT PRIMARY KEY, room TEXT NOT NULL, author TEXT NOT NULL, day TEXT NOT NULL, first TEXT NOT NULL, second TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
-    CREATE TABLE IF NOT EXISTS reviews (dateId TEXT NOT NULL REFERENCES dates(id), author TEXT NOT NULL, again INTEGER NOT NULL, note TEXT NOT NULL, PRIMARY KEY(dateId,author));
-    CREATE TABLE IF NOT EXISTS daily (room TEXT NOT NULL, day TEXT NOT NULL, prompt TEXT NOT NULL, PRIMARY KEY(room,day));
-    CREATE TABLE IF NOT EXISTS answers (room TEXT NOT NULL, day TEXT NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(room,day,author));
-    CREATE TABLE IF NOT EXISTS meal_preferences (room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, day TEXT NOT NULL, avoid TEXT NOT NULL, PRIMARY KEY(room,author));
-    CREATE TABLE IF NOT EXISTS home_layouts (room TEXT PRIMARY KEY REFERENCES rooms, settings TEXT NOT NULL, revision INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS foods (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, name TEXT NOT NULL, note TEXT NOT NULL, stars INTEGER NOT NULL, day TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
-    CREATE TABLE IF NOT EXISTS wishes (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
-    CREATE TABLE IF NOT EXISTS expressions (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, term TEXT NOT NULL, meaning TEXT NOT NULL, origin TEXT NOT NULL, example TEXT NOT NULL, day TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
-    CREATE TABLE IF NOT EXISTS marks (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, yearly INTEGER NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
-    CREATE TABLE IF NOT EXISTS quiz (room TEXT NOT NULL REFERENCES rooms, item INTEGER NOT NULL, author TEXT NOT NULL REFERENCES members, self INTEGER NOT NULL, guess INTEGER NOT NULL, PRIMARY KEY(room,item,author));
-    CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, day TEXT NOT NULL, first TEXT NOT NULL, second TEXT NOT NULL, area TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
-    CREATE TABLE IF NOT EXISTS itinerary_logs (itinerary TEXT NOT NULL, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, at TEXT NOT NULL, note TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS itineraries (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, area TEXT NOT NULL, stops TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
-    CREATE TABLE IF NOT EXISTS meets (member TEXT PRIMARY KEY REFERENCES members, room TEXT NOT NULL REFERENCES rooms, lat REAL NOT NULL, lng REAL NOT NULL, at TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS nudges (room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, at TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS expressions_room ON expressions(room);
-    CREATE INDEX IF NOT EXISTS photo_room_day ON photos(room,day);
-  `);
-  function addColumn(table, column, definition) {
-    if (
-      !db
-        .prepare(`PRAGMA table_info(${table})`)
-        .all()
-        .some((c) => c.name === column)
-    )
-      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  const store = typeof path === "string" ? sqliteStore(path) : path;
+  const queue = durablePush ? pushQueue(store, notify) : null;
+  async function purgeRemovedPhotos() {
+    const pending = await store.transaction(({ all, files }) =>
+      files ? all("SELECT object_key FROM pending_photo_deletes LIMIT 20") : [],
+    );
+    for (const { object_key } of pending) {
+      await store.transaction(async ({ get, run, files }) => {
+        const stillUsed = await get(
+          "SELECT object_key FROM photos WHERE object_key=? UNION ALL SELECT object_key FROM photo_thumbnails WHERE object_key=? LIMIT 1",
+          object_key,
+          object_key,
+        );
+        if (!stillUsed) await files.remove(object_key);
+        await run(
+          "DELETE FROM pending_photo_deletes WHERE object_key=?",
+          object_key,
+        );
+      });
+    }
   }
-  addColumn("rooms", "title", "TEXT NOT NULL DEFAULT '우리 오늘'");
-  addColumn("rooms", "notified", "TEXT");
-  addColumn("members", "push", "TEXT");
-  addColumn("dates", "area", "TEXT NOT NULL DEFAULT ''");
-  addColumn("reviews", "stars", "INTEGER NOT NULL DEFAULT 0");
-  addColumn("reviews", "photo", "TEXT");
-  addColumn("foods", "photo", "TEXT");
-  // Food and review photos are attachments, not part of the daily feed.
-  addColumn("photos", "kind", "TEXT NOT NULL DEFAULT 'daily'");
-  // Photos shared together form one daily record; older rows stand alone.
-  addColumn("photos", "post", "TEXT NOT NULL DEFAULT ''");
-  addColumn("letters", "title", "TEXT NOT NULL DEFAULT ''");
-  // '' opens by date; 'place' near (lat,lng); 'hard' when the partner chooses.
-  addColumn("letters", "lock", "TEXT NOT NULL DEFAULT ''");
-  addColumn("letters", "place", "TEXT NOT NULL DEFAULT ''");
-  addColumn("letters", "lat", "REAL");
-  addColumn("letters", "lng", "REAL");
-  addColumn("letters", "openedAt", "TEXT");
-  addColumn("letters", "strokes", "TEXT NOT NULL DEFAULT ''");
-  addColumn("letters", "replyTo", "TEXT");
-  // The paper a handwritten letter was written on: plain, lined, grid or dots.
-  addColumn("letters", "paper", "TEXT NOT NULL DEFAULT 'plain'");
-  // When the partner first read it; letters from before this column count as read.
-  if (
-    !db
-      .prepare("PRAGMA table_info(letters)")
-      .all()
-      .some((c) => c.name === "readAt")
-  ) {
-    addColumn("letters", "readAt", "TEXT");
-    db.exec("UPDATE letters SET readAt=createdAt");
+  async function execute(method, args) {
+    const messages = [];
+    const result = await store.transaction(async (queries) => {
+      const value = await actions(queries, clock, messages, dev)[method](
+        ...args,
+      );
+      if (queue)
+        for (const msg of messages)
+          await queries.run(
+            "INSERT INTO push_outbox(id,payload) VALUES(?,?)",
+            randomUUID(),
+            JSON.stringify(msg),
+          );
+      return value;
+    });
+    if (queue && (messages.length || method === "tick")) {
+      const sending = queue
+        .flush()
+        .catch(() => console.error("푸시 전송을 다시 시도해요."));
+      if (method === "tick") await sending;
+    }
+    if (!queue && messages.length) {
+      try {
+        await notify(messages.map(({ message }) => message));
+      } catch {
+        /* A failed push never undoes a save. */
+      }
+    }
+    return result;
   }
-  const get = (sql, ...args) => db.prepare(sql).get(...args);
-  const all = (sql, ...args) => db.prepare(sql).all(...args);
-  const run = (sql, ...args) => db.prepare(sql).run(...args);
-  function readHome(roomId) {
-    const row = get(
+  return {
+    handle: (...args) => execute("handle", args),
+    tick: async () => {
+      await execute("tick", []);
+      await purgeRemovedPhotos();
+    },
+    close: () => store.close(),
+  };
+}
+
+function actions({ get, all, run, files }, clock, messages, dev) {
+  async function readHome(roomId) {
+    const row = await get(
       "SELECT settings,revision FROM home_layouts WHERE room=?",
       roomId,
     );
@@ -333,46 +341,32 @@ export function createService(
       ? { ...JSON.parse(row.settings), revision: row.revision }
       : { theme: "sprout", blocks: homeCatalog.defaultBlocks, revision: 0 };
   }
-  function transaction(fn) {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const value = fn();
-      db.exec("COMMIT");
-      return value;
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
-  }
   // Push failures must never fail the write that triggered them.
-  function pushTo(room, except, title, body, path) {
-    const to = all(
-      "SELECT push FROM members WHERE room=? AND id IS NOT ? AND push IS NOT NULL",
+  async function pushTo(room, except, title, body, path) {
+    const recipients = await all(
+      "SELECT id,push FROM members WHERE room=? AND id IS DISTINCT FROM ? AND push IS NOT NULL",
       room,
       except,
-    ).map((m) => m.push);
-    if (!to.length) return;
-    try {
-      notify(
-        to.map((t) => ({
-          to: t,
-          title,
-          body,
-          sound: "default",
-          data: { path },
-        })),
-      );
-    } catch {}
+    );
+    for (const { id, push } of recipients)
+      messages.push({
+        recipient: id,
+        message: { to: push, title, body, sound: "default", data: { path } },
+      });
   }
-  const marksOf = (room) =>
-    all(
+  const marksOf = async (room) =>
+    await all(
       "SELECT id,author,title,day,yearly FROM marks WHERE room=? ORDER BY day",
       room,
     );
   // Morning reminders: once per room-local day, from 9 a.m.
-  function tick() {
+  async function tick() {
     const now = clock();
-    for (const room of all("SELECT id,zone,since,notified FROM rooms")) {
+    await run(
+      "DELETE FROM meets WHERE at < ?",
+      new Date(+now - 3600000).toISOString(),
+    );
+    for (const room of await all("SELECT id,zone,since,notified FROM rooms")) {
       const today = calendarDay(now, room.zone);
       const hour = Number(
         new Intl.DateTimeFormat("en", {
@@ -382,19 +376,19 @@ export function createService(
         }).format(now),
       );
       if (room.notified === today || hour < 9) continue;
-      run("UPDATE rooms SET notified=? WHERE id=?", today, room.id);
+      await run("UPDATE rooms SET notified=? WHERE id=?", today, room.id);
       const tomorrow = shiftDay(today, 1);
       if (today.endsWith("-01"))
-        pushTo(
+        await pushTo(
           room.id,
           null,
           "지난달 돌아보기가 준비됐어요",
           "한 달 동안 함께 남긴 것들을 모아 봤어요.",
           "/recap",
         );
-      for (const e of upcoming(room.since, today, marksOf(room.id))) {
+      for (const e of upcoming(room.since, today, await marksOf(room.id))) {
         if (e.date === today)
-          pushTo(
+          await pushTo(
             room.id,
             null,
             `오늘은 ${e.title}${copula(e.title)}`,
@@ -402,7 +396,7 @@ export function createService(
             "/anniversaries",
           );
         else if (e.date === tomorrow)
-          pushTo(
+          await pushTo(
             room.id,
             null,
             `내일은 ${e.title}${copula(e.title)}`,
@@ -411,27 +405,27 @@ export function createService(
           );
       }
       if (
-        get(
+        await get(
           "SELECT 1 FROM plans WHERE room=? AND day=? AND status='accepted'",
           room.id,
           shiftDay(today, -1),
         )
       )
-        pushTo(
+        await pushTo(
           room.id,
           null,
           "어제 데이트는 어땠어요?",
           "다녀왔다면 '다녀왔어요'를 눌러 기록하고 별점을 남겨 주세요.",
           "/date",
         );
-      for (const letter of all(
+      for (const letter of await all(
         "SELECT l.author,l.createdAt,m.name FROM letters l JOIN members m ON m.id=l.author WHERE l.room=? AND l.opensOn=?",
         room.id,
         today,
       )) {
         const written = calendarDay(new Date(letter.createdAt), room.zone);
         if (written < today)
-          pushTo(
+          await pushTo(
             room.id,
             letter.author,
             "기다리던 편지가 열렸어요",
@@ -441,9 +435,9 @@ export function createService(
       }
     }
   }
-  function insertMember(room, name) {
+  async function insertMember(room, name) {
     const token = randomBytes(32).toString("base64url");
-    run(
+    await run(
       "INSERT INTO members(id,room,name,token) VALUES(?,?,?,?)",
       randomUUID(),
       room,
@@ -452,7 +446,7 @@ export function createService(
     );
     return { token };
   }
-  function handle(method, path, token, body = {}) {
+  async function handle(method, path, token, body = {}) {
     const now = clock(),
       stamp = now.toISOString();
     if (method === "POST" && path === "/rooms") {
@@ -466,49 +460,65 @@ export function createService(
       }
       if (!validDay(body.since) || body.since > day)
         fail(400, "처음 만난 날짜를 확인해 주세요.");
-      return transaction(() => {
-        const room = randomUUID();
-        run(
-          "INSERT INTO rooms(id,invite,since,zone,title) VALUES(?,?,?,?,?)",
+
+      const room = randomUUID();
+      await run(
+        "INSERT INTO rooms(id,invite,since,zone,title) VALUES(?,?,?,?,?)",
+        room,
+        randomBytes(6).toString("hex").toUpperCase(),
+        body.since,
+        zone,
+        clean(body.title || "우리 오늘", 30),
+      );
+      if (body.home !== undefined) {
+        await run(
+          "INSERT INTO home_layouts VALUES(?,?,1)",
           room,
-          randomBytes(6).toString("hex").toUpperCase(),
-          body.since,
-          zone,
-          clean(body.title || "우리 오늘", 30),
+          JSON.stringify(homeSettings(body.home)),
         );
-        if (body.home !== undefined) {
-          run(
-            "INSERT INTO home_layouts VALUES(?,?,1)",
-            room,
-            JSON.stringify(homeSettings(body.home)),
-          );
-        }
-        return insertMember(room, name);
-      });
+      }
+      return await insertMember(room, name);
+    }
+    if (method === "POST" && path === "/recover") {
+      const recovery = clean(body.code, 80).toUpperCase().replace(/[- ]/g, "");
+      const member = await get(
+        "SELECT id FROM members WHERE recovery=?",
+        digest(recovery),
+      );
+      if (!member) fail(400, "복구 코드를 다시 확인해 주세요.");
+      const token = randomBytes(32).toString("base64url");
+      await run(
+        "UPDATE members SET token=?,recovery=NULL,push=NULL WHERE id=?",
+        digest(token),
+        member.id,
+      );
+      return { token };
     }
     if (method === "POST" && path === "/join") {
       const name = clean(body.name, 24),
         invite = clean(body.invite, 24).toUpperCase();
-      return transaction(() => {
-        const room = get("SELECT id FROM rooms WHERE invite=?", invite);
-        if (!room) fail(404, "사용할 수 없는 초대 코드예요.");
-        run("UPDATE rooms SET invite=NULL WHERE id=?", room.id);
-        return insertMember(room.id, name);
-      });
+
+      const room = await get("SELECT id FROM rooms WHERE invite=?", invite);
+      if (!room) fail(404, "사용할 수 없는 초대 코드예요.");
+      await run("UPDATE rooms SET invite=NULL WHERE id=?", room.id);
+      return await insertMember(room.id, name);
     }
     const me =
       typeof token === "string" &&
       token &&
-      get("SELECT id,room,name FROM members WHERE token=?", digest(token));
+      (await get(
+        "SELECT id,room,name FROM members WHERE token=?",
+        digest(token),
+      ));
     if (!me) fail(401, "연결 정보를 다시 확인해 주세요.");
-    const room = get("SELECT * FROM rooms WHERE id=?", me.room),
+    const room = await get("SELECT * FROM rooms WHERE id=?", me.room),
       today = calendarDay(now, room.zone);
-    const tell = (title, body, path) =>
-      pushTo(me.room, me.id, title, body, path);
+    const tell = async (title, body, path) =>
+      await pushTo(me.room, me.id, title, body, path);
     // Shared positions last an hour; only the straight-line midpoint leaves the server.
     // shortcut: midpoint by distance, not travel time; upgrade with a routing API.
-    function meetState() {
-      const fresh = all(
+    async function meetState() {
+      const fresh = await all(
         "SELECT member,lat,lng FROM meets WHERE room=? AND at>=?",
         me.room,
         new Date(now.getTime() - 3600000).toISOString(),
@@ -527,11 +537,11 @@ export function createService(
         partnerAsked: !!theirs && !mine,
       };
     }
-    function ensureQuestion() {
+    async function ensureQuestion() {
       const ordinal = Math.floor(Date.parse(today + "T12:00:00Z") / 86400000);
       const offset = parseInt(digest(me.room).slice(0, 8), 16);
-      run(
-        "INSERT OR IGNORE INTO daily VALUES(?,?,?)",
+      await run(
+        "INSERT INTO daily VALUES(?,?,?) ON CONFLICT DO NOTHING",
         me.room,
         today,
         dailyQuestions[(ordinal + offset) % dailyQuestions.length],
@@ -542,19 +552,25 @@ export function createService(
       if (typeof day !== "string" || day > today)
         fail(400, "답을 남길 질문의 날짜를 확인해 주세요.");
       const answer = clean(body.answer, 1200);
-      const result = transaction(() => {
-        const fresh = !get(
+      const result = await (async () => {
+        const fresh = !(await get(
           "SELECT 1 FROM answers WHERE room=? AND day=? AND author=?",
           me.room,
           day,
           me.id,
-        );
-        if (day === today) ensureQuestion();
+        ));
+        if (day === today) await ensureQuestion();
         else {
-          if (!get("SELECT 1 FROM daily WHERE room=? AND day=?", me.room, day))
+          if (
+            !(await get(
+              "SELECT 1 FROM daily WHERE room=? AND day=?",
+              me.room,
+              day,
+            ))
+          )
             fail(404, "이날의 질문을 찾을 수 없어요.");
           if (
-            get(
+            await get(
               "SELECT 1 FROM answers WHERE room=? AND day=? AND author=?",
               me.room,
               day,
@@ -563,30 +579,35 @@ export function createService(
           )
             fail(409, "지난 날짜에 남긴 답은 기록으로 보관돼요.");
         }
-        run(
+        await run(
           "INSERT INTO answers VALUES(?,?,?,?) ON CONFLICT(room,day,author) DO UPDATE SET body=excluded.body",
           me.room,
           day,
           me.id,
           answer,
         );
-        const { n } = get(
+        const { n } = await get(
           "SELECT COUNT(*) AS n FROM answers WHERE room=? AND day=?",
           me.room,
           day,
         );
         return { fresh, count: n };
-      });
+      })();
       if (result.fresh) {
         if (result.count === 2)
-          tell(
+          await tell(
             "두 사람의 답이 열렸어요",
-            get("SELECT prompt FROM daily WHERE room=? AND day=?", me.room, day)
-              .prompt,
+            (
+              await get(
+                "SELECT prompt FROM daily WHERE room=? AND day=?",
+                me.room,
+                day,
+              )
+            ).prompt,
             "/",
           );
         else
-          tell(
+          await tell(
             `${me.name}님이 오늘의 질문에 답했어요`,
             "내 답을 남기면 서로의 답이 열려요.",
             "/",
@@ -601,7 +622,7 @@ export function createService(
         fail(400, "음식 이름을 확인해 주세요.");
       const avoid = clean(body.avoid, 120, false);
       if (avoid) {
-        run(
+        await run(
           "INSERT INTO meal_preferences(room,author,day,avoid) VALUES(?,?,?,?) ON CONFLICT(room,author) DO UPDATE SET day=excluded.day,avoid=excluded.avoid",
           me.room,
           me.id,
@@ -609,7 +630,7 @@ export function createService(
           avoid,
         );
       } else {
-        run(
+        await run(
           "DELETE FROM meal_preferences WHERE room=? AND author=?",
           me.room,
           me.id,
@@ -617,10 +638,189 @@ export function createService(
       }
       return { ok: true };
     }
-    if (method === "GET" && path === "/me") return { id: me.id };
-    if (method === "GET" && path === "/state") {
-      ensureQuestion();
-      const responses = all(
+    if (method === "POST" && path === "/me/recovery") {
+      const code = randomBytes(16).toString("hex").toUpperCase();
+      await run(
+        "UPDATE members SET recovery=? WHERE id=?",
+        digest(code),
+        me.id,
+      );
+      return { code: code.match(/.{4}/g).join("-") };
+    }
+    if (method === "PUT" && path === "/comfort") {
+      const choice = clean(body.choice, 40, false);
+      if (
+        !["", "그냥 들어줘", "같이 웃고 싶어", "힘나는 말 한마디"].includes(
+          choice,
+        ) ||
+        body.day !== today
+      )
+        fail(400, "오늘의 마음을 다시 골라 주세요.");
+      if (choice)
+        await run(
+          "INSERT INTO comforts(member,day,choice) VALUES(?,?,?) ON CONFLICT(member) DO UPDATE SET day=excluded.day,choice=excluded.choice",
+          me.id,
+          today,
+          choice,
+        );
+      else await run("DELETE FROM comforts WHERE member=?", me.id);
+      return { ok: true };
+    }
+    if (method === "PUT" && path === "/place-picks") {
+      await run(
+        "INSERT INTO place_picks(room,member,place) VALUES(?,?,?) ON CONFLICT(member) DO UPDATE SET place=excluded.place",
+        me.room,
+        me.id,
+        clean(body.place, 80),
+      );
+      return { ok: true };
+    }
+    if (method === "POST" && path === "/place-picks/course") {
+      const picks = await all(
+        "SELECT member,place FROM place_picks WHERE room=? ORDER BY member",
+        me.room,
+      );
+      if (picks.length !== 2)
+        fail(409, "두 사람의 장소가 모이면 코스를 만들 수 있어요.");
+      const id = randomUUID(),
+        stops = picks.map(({ member, place }) => ({
+          place,
+          time: "",
+          note: "",
+          suggestionId: randomUUID(),
+          suggestedBy: member,
+        }));
+      await run(
+        "INSERT INTO itineraries(id,room,author,title,day,area,stops,request) VALUES(?,?,?,?,?,?,?,?)",
+        id,
+        me.room,
+        me.id,
+        "둘이 고른 두 곳",
+        today,
+        "",
+        JSON.stringify(stops),
+        id,
+      );
+      await run(
+        "INSERT INTO itinerary_logs(itinerary,room,author,at,note) VALUES(?,?,?,?,?)",
+        id,
+        me.room,
+        me.id,
+        stamp,
+        "각자 고른 곳을 모았어요",
+      );
+      await run("DELETE FROM place_picks WHERE room=?", me.room);
+      return { id };
+    }
+    if (method === "GET" && path === "/itineraries/draft") {
+      await run(
+        "INSERT INTO shared_drafts(room,id) VALUES(?,?) ON CONFLICT DO NOTHING",
+        me.room,
+        randomUUID(),
+      );
+      return await get("SELECT id FROM shared_drafts WHERE room=?", me.room);
+    }
+    const streamAccess = /^\/itineraries\/([^/]+)\/viewer$/.exec(path);
+    if (method === "GET" && streamAccess) {
+      const course = await get(
+        "SELECT id FROM itineraries WHERE room=? AND id=? UNION ALL SELECT id FROM shared_drafts WHERE room=? AND id=? LIMIT 1",
+        me.room,
+        streamAccess[1],
+        me.room,
+        streamAccess[1],
+      );
+      if (!course) fail(404, "코스를 찾을 수 없어요.");
+      return { id: me.id, room: me.room, name: me.name };
+    }
+    const courseRead = /^\/itineraries\/([^/]+)$/.exec(path);
+    if (method === "GET" && courseRead) {
+      const i = await get(
+        "SELECT id,author,title,day,area,stops,revision FROM itineraries WHERE id=? AND room=?",
+        courseRead[1],
+        me.room,
+      );
+      return i
+        ? {
+            course: {
+              ...i,
+              stops: JSON.parse(i.stops),
+              log: await all(
+                "SELECT author,at,note FROM itinerary_logs WHERE itinerary=? AND room=? ORDER BY at DESC,rowid DESC LIMIT 5",
+                i.id,
+                me.room,
+              ),
+            },
+          }
+        : {
+            course: null,
+            draft: !!(await get(
+              "SELECT id FROM shared_drafts WHERE room=? AND id=?",
+              me.room,
+              courseRead[1],
+            )),
+          };
+    }
+    if (method === "GET" && path === "/letters/search") {
+      const words = clean(body.query, 200).toLowerCase().split(/\s+/);
+      const rows = await all(
+        "SELECT l.id,l.title,m.name,CASE WHEN l.author=? OR (l.opensOn<=? AND (l.lock='' OR l.openedAt IS NOT NULL)) THEN l.body ELSE '' END AS body FROM letters l JOIN members m ON m.id=l.author WHERE l.room=?",
+        me.id,
+        today,
+        me.room,
+      );
+      return {
+        ids: rows
+          .filter((r) =>
+            words.every((w) =>
+              [r.title, r.name, r.body].join(" ").toLowerCase().includes(w),
+            ),
+          )
+          .map((r) => r.id),
+      };
+    }
+    const bookmark = /^\/letters\/([^/]+)\/(bookmark|content)$/.exec(path);
+    if (bookmark) {
+      const entry = await get(
+        "SELECT author,body,CAST(strokes<>'' AS INTEGER) AS hand FROM letters WHERE id=? AND room=? AND (author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)))",
+        bookmark[1],
+        me.room,
+        me.id,
+        today,
+      );
+      if (!entry) fail(404, "편지를 열 수 없어요.");
+      if (method === "GET" && bookmark[2] === "content")
+        return { body: entry.body };
+      if (bookmark[2] === "bookmark" && entry.author !== me.id) {
+        // Empty quotes are reserved for a reference to the whole handwritten letter.
+        const whole = body.kind === "hand";
+        const quote = whole ? "" : clean(body.quote, 6000);
+        if (
+          method === "PUT" &&
+          (whole ? entry.hand : entry.body.includes(quote))
+        )
+          await run(
+            "INSERT INTO letter_bookmarks(member,letter,quote) VALUES(?,?,?) ON CONFLICT DO NOTHING",
+            me.id,
+            bookmark[1],
+            quote,
+          );
+        else if (method === "DELETE")
+          await run(
+            "DELETE FROM letter_bookmarks WHERE member=? AND letter=? AND quote=?",
+            me.id,
+            bookmark[1],
+            quote,
+          );
+        else fail(400, "편지에 있는 문장을 골라 주세요.");
+        return { ok: true };
+      }
+      fail(400, "받은 편지에서 문장을 골라 주세요.");
+    }
+    if (method === "GET" && path === "/me")
+      return { id: me.id, room: me.room, name: me.name };
+    if (method === "GET" && (path === "/state" || path === "/state/summary")) {
+      await ensureQuestion();
+      const responses = await all(
         "SELECT day,author,body FROM answers WHERE room=?",
         me.room,
       );
@@ -638,9 +838,11 @@ export function createService(
         day = shiftDay(day, -1)
       )
         streak++;
-      const questions = all(
-        "SELECT day,prompt FROM daily WHERE room=? ORDER BY day DESC",
-        me.room,
+      const questions = (
+        await all(
+          "SELECT day,prompt FROM daily WHERE room=? ORDER BY day DESC",
+          me.room,
+        )
       ).map((q) => {
         const answers = buckets.get(q.day) || [],
           unlocked = answers.length === 2;
@@ -653,11 +855,37 @@ export function createService(
             .map((a) => ({ author: a.author, body: a.body })),
         };
       });
-      const picks = all(
+      const picks = await all(
         "SELECT item,author,self,guess FROM quiz WHERE room=?",
         me.room,
       );
+      const itineraries = await all(
+        "SELECT id,author,title,day,area,stops,revision FROM itineraries WHERE room=? ORDER BY day,rowid",
+        me.room,
+      );
+      const logs = await all(
+        "SELECT itinerary,author,at,note FROM itinerary_logs WHERE room=? ORDER BY at DESC,rowid DESC",
+        me.room,
+      );
       return {
+        comforts: await all(
+          "SELECT c.member,c.choice FROM comforts c JOIN members m ON m.id=c.member WHERE m.room=? AND c.day=?",
+          me.room,
+          today,
+        ),
+        supportsHandBookmarks: true,
+        bookmarks: await all(
+          "SELECT b.letter,b.quote,CASE WHEN b.quote='' THEN 'hand' ELSE 'quote' END AS kind FROM letter_bookmarks b JOIN letters l ON l.id=b.letter WHERE b.member=? AND l.room=? AND l.opensOn<=? AND (l.lock='' OR l.openedAt IS NOT NULL) ORDER BY l.createdAt DESC",
+          me.id,
+          me.room,
+          today,
+        ),
+        picks: await all(
+          "SELECT member,CASE WHEN member=? OR (SELECT COUNT(*) FROM place_picks WHERE room=?)=2 THEN place ELSE NULL END AS place FROM place_picks WHERE room=? ORDER BY member",
+          me.id,
+          me.room,
+          me.room,
+        ),
         questions,
         streak,
         quiz: quizItems.map((q, item) => {
@@ -677,45 +905,43 @@ export function createService(
           };
         }),
         nudge:
-          get(
-            "SELECT at FROM nudges WHERE room=? AND author<>? ORDER BY at DESC LIMIT 1",
-            me.room,
-            me.id,
+          (
+            await get(
+              "SELECT at FROM nudges WHERE room=? AND author<>? ORDER BY at DESC LIMIT 1",
+              me.room,
+              me.id,
+            )
           )?.at ?? null,
-        mealPreferences: all(
+        mealPreferences: await all(
           "SELECT author,avoid FROM meal_preferences WHERE room=? AND day=? ORDER BY author",
           me.room,
           today,
         ),
-        home: readHome(me.room),
-        expressions: all(
+        home: await readHome(me.room),
+        expressions: await all(
           "SELECT id,author,term,meaning,origin,example,day,revision FROM expressions WHERE room=? ORDER BY rowid DESC",
           me.room,
         ),
-        plans: all(
+        plans: await all(
           "SELECT id,author,day,first,second,area,status FROM plans WHERE room=? AND (day=? OR status='accepted') ORDER BY day DESC,rowid DESC",
           me.room,
           today,
         ),
-        itineraries: all(
-          "SELECT id,author,title,day,area,stops,revision FROM itineraries WHERE room=? ORDER BY day,rowid",
-          me.room,
-        ).map((i) => ({
+        itineraries: itineraries.map((i) => ({
           ...i,
           stops: JSON.parse(i.stops),
-          // The last few saves, newest first.
-          log: all(
-            "SELECT author,at,note FROM itinerary_logs WHERE itinerary=? ORDER BY at DESC,rowid DESC LIMIT 5",
-            i.id,
-          ),
+          log: logs
+            .filter((entry) => entry.itinerary === i.id)
+            .slice(0, 5)
+            .map(({ author, at, note }) => ({ author, at, note })),
         })),
-        marks: marksOf(me.room),
-        upcoming: upcoming(room.since, today, marksOf(me.room)),
-        foods: all(
+        marks: await marksOf(me.room),
+        upcoming: upcoming(room.since, today, await marksOf(me.room)),
+        foods: await all(
           "SELECT id,author,name,note,stars,day,photo FROM foods WHERE room=? ORDER BY day DESC,rowid DESC",
           me.room,
         ),
-        wishes: all(
+        wishes: await all(
           "SELECT id,title,done FROM wishes WHERE room=? ORDER BY done,rowid DESC",
           me.room,
         ),
@@ -725,25 +951,25 @@ export function createService(
         zone: room.zone,
         since: room.since,
         invite: room.invite,
-        members: all(
+        members: await all(
           "SELECT id,name FROM members WHERE room=? ORDER BY rowid",
           me.room,
         ),
-        photos: all(
+        photos: await all(
           "SELECT id,author,day,createdAt,caption,place,saved,CASE post WHEN '' THEN id ELSE post END AS post FROM photos WHERE room=? AND kind='daily' ORDER BY createdAt DESC,rowid DESC",
           me.room,
         ),
-        dates: all(
+        dates: await all(
           "SELECT id,author,day,first,second,area FROM dates WHERE room=? ORDER BY day DESC,rowid DESC",
           me.room,
         ),
-        reviews: all(
+        reviews: await all(
           "SELECT r.* FROM reviews r JOIN dates d ON r.dateId=d.id WHERE d.room=?",
           me.room,
         ),
-        meet: meetState(),
-        letters: all(
-          "SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,replyTo,paper,strokes<>'' AS hand,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN body ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC",
+        meet: await meetState(),
+        letters: await all(
+          `SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,replyTo,paper,content_version AS version,CAST(strokes<>'' AS INTEGER) AS hand,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN ${path === "/state/summary" ? "substr(body,1,65)" : "body"} ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC`,
           me.id,
           today,
           me.id,
@@ -758,35 +984,47 @@ export function createService(
         fail(400, "알림 토큰을 확인해 주세요.");
       // A device signed into a new space stops getting the old space's alerts.
       if (push)
-        run("UPDATE members SET push=NULL WHERE push=? AND id<>?", push, me.id);
-      run("UPDATE members SET push=? WHERE id=?", push, me.id);
+        await run(
+          "UPDATE members SET push=NULL WHERE push=? AND id<>?",
+          push,
+          me.id,
+        );
+      await run("UPDATE members SET push=? WHERE id=?", push, me.id);
       return { ok: true };
     }
     // Development only: lets one simulator act as the partner too.
     if (method === "POST" && path === "/dev/partner-token") {
       if (!dev) fail(404, "찾을 수 없는 요청이에요.");
-      const other = get(
+      const other = await get(
         "SELECT id FROM members WHERE room=? AND id<>?",
         me.room,
         me.id,
       );
       if (!other) fail(404, "아직 상대가 들어오지 않았어요.");
       const next = randomBytes(32).toString("base64url");
-      run("UPDATE members SET token=? WHERE id=?", digest(next), other.id);
+      await run(
+        "UPDATE members SET token=? WHERE id=?",
+        digest(next),
+        other.id,
+      );
       return { token: next };
     }
     if (method === "PUT" && path === "/me/name") {
-      run("UPDATE members SET name=? WHERE id=?", clean(body.name, 24), me.id);
+      await run(
+        "UPDATE members SET name=? WHERE id=?",
+        clean(body.name, 24),
+        me.id,
+      );
       return { ok: true };
     }
     if (method === "PUT" && path === "/room/since") {
       if (!validDay(body.since) || body.since > today)
         fail(400, "처음 만난 날짜를 확인해 주세요.");
-      run("UPDATE rooms SET since=? WHERE id=?", body.since, me.room);
+      await run("UPDATE rooms SET since=? WHERE id=?", body.since, me.room);
       return { ok: true };
     }
     if (method === "PUT" && path === "/room/title") {
-      run(
+      await run(
         "UPDATE rooms SET title=? WHERE id=?",
         clean(body.title, 30),
         me.room,
@@ -795,33 +1033,32 @@ export function createService(
     }
     if (method === "PUT" && path === "/room/home") {
       const settings = homeSettings(body);
-      return transaction(() => {
-        const current = readHome(me.room);
-        if (
-          current.theme === settings.theme &&
-          JSON.stringify(current.blocks) === JSON.stringify(settings.blocks)
-        )
-          return { ok: true };
-        if (body.revision !== current.revision)
-          fail(
-            409,
-            "상대가 홈을 먼저 바꿨어요. 최신 홈을 불러온 뒤 다시 편집해 주세요.",
-          );
-        run(
-          "INSERT INTO home_layouts VALUES(?,?,?) ON CONFLICT(room) DO UPDATE SET settings=excluded.settings,revision=excluded.revision",
-          me.room,
-          JSON.stringify(settings),
-          current.revision + 1,
-        );
+
+      const current = await readHome(me.room);
+      if (
+        current.theme === settings.theme &&
+        JSON.stringify(current.blocks) === JSON.stringify(settings.blocks)
+      )
         return { ok: true };
-      });
+      if (body.revision !== current.revision)
+        fail(
+          409,
+          "상대가 홈을 먼저 바꿨어요. 최신 홈을 불러온 뒤 다시 편집해 주세요.",
+        );
+      await run(
+        "INSERT INTO home_layouts VALUES(?,?,?) ON CONFLICT(room) DO UPDATE SET settings=excluded.settings,revision=excluded.revision",
+        me.room,
+        JSON.stringify(settings),
+        current.revision + 1,
+      );
+      return { ok: true };
     }
     if (method === "PUT" && path === "/quiz") {
       const q = Number.isInteger(body.item) && quizItems[body.item];
       const pick = (v) => Number.isInteger(v) && v >= 0 && v < q.options.length;
       if (!q || !pick(body.self) || !pick(body.guess))
         fail(400, "고른 답을 확인해 주세요.");
-      const saved = run(
+      const saved = await run(
         "INSERT INTO quiz VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
         me.room,
         body.item,
@@ -831,13 +1068,15 @@ export function createService(
       );
       if (!saved.changes) fail(409, "이미 답한 문항이에요.");
       if (
-        get(
-          "SELECT COUNT(*) AS n FROM quiz WHERE room=? AND item=?",
-          me.room,
-          body.item,
+        (
+          await get(
+            "SELECT COUNT(*) AS n FROM quiz WHERE room=? AND item=?",
+            me.room,
+            body.item,
+          )
         ).n === 2
       )
-        tell(
+        await tell(
           `${me.name}님도 답했어요`,
           `‘${q.prompt}’ 서로 맞혔는지 확인해 보세요.`,
           "/quiz",
@@ -847,13 +1086,13 @@ export function createService(
     if (method === "POST" && path === "/plans") {
       const first = clean(body.first, 80),
         second = clean(body.second, 80, false);
-      const saved = transaction(() => {
-        run(
+      const saved = await (async () => {
+        await run(
           "UPDATE plans SET status='replaced' WHERE room=? AND author=? AND status='pending'",
           me.room,
           me.id,
         );
-        return run(
+        return await run(
           "INSERT INTO plans VALUES(?,?,?,?,?,?,?,'pending',?) ON CONFLICT(author,request) DO NOTHING",
           randomUUID(),
           me.room,
@@ -864,9 +1103,9 @@ export function createService(
           clean(body.area, 40, false),
           clean(body.request, 100),
         );
-      });
+      })();
       if (saved.changes)
-        tell(
+        await tell(
           `${me.name}님이 오늘 보자고 해요`,
           second ? `${first} → ${second}` : first,
           "/date",
@@ -876,7 +1115,7 @@ export function createService(
     // A date counts only after the two actually went.
     if (method === "PUT" && /^\/plans\/[^/]+\/done$/.test(path)) {
       if (typeof body.went !== "boolean") fail(400, "다녀왔는지 골라 주세요.");
-      const plan = get(
+      const plan = await get(
         "SELECT * FROM plans WHERE id=? AND room=?",
         path.split("/")[2],
         me.room,
@@ -884,27 +1123,26 @@ export function createService(
       if (!plan) fail(404, "약속을 찾지 못했어요.");
       if (plan.status !== "accepted") fail(409, "이미 정리한 약속이에요.");
       const dateId = randomUUID();
-      transaction(() => {
-        run(
-          "UPDATE plans SET status=? WHERE id=?",
-          body.went ? "done" : "missed",
-          plan.id,
-        );
-        if (body.went)
-          run(
-            "INSERT INTO dates(id,room,author,day,first,second,request,area) VALUES(?,?,?,?,?,?,?,?)",
-            dateId,
-            me.room,
-            plan.author,
-            plan.day,
-            plan.first,
-            plan.second,
-            plan.id,
-            plan.area,
-          );
-      });
+
+      await run(
+        "UPDATE plans SET status=? WHERE id=?",
+        body.went ? "done" : "missed",
+        plan.id,
+      );
       if (body.went)
-        tell(
+        await run(
+          "INSERT INTO dates(id,room,author,day,first,second,request,area) VALUES(?,?,?,?,?,?,?,?)",
+          dateId,
+          me.room,
+          plan.author,
+          plan.day,
+          plan.first,
+          plan.second,
+          plan.id,
+          plan.area,
+        );
+      if (body.went)
+        await tell(
           `${me.name}님이 데이트를 기록했어요`,
           "별점과 한 줄 평을 남겨 볼까요?",
           "/calendar",
@@ -914,7 +1152,7 @@ export function createService(
     if (method === "PUT" && /^\/plans\/[^/]+$/.test(path)) {
       if (typeof body.accept !== "boolean")
         fail(400, "좋아 또는 다음에를 골라 주세요.");
-      const plan = get(
+      const plan = await get(
         "SELECT * FROM plans WHERE id=? AND room=?",
         path.slice("/plans/".length),
         me.room,
@@ -924,12 +1162,12 @@ export function createService(
         fail(403, "내가 보낸 제안에는 답할 수 없어요.");
       if (plan.status !== "pending" || plan.day !== today)
         fail(409, "이미 지나간 제안이에요.");
-      run(
+      await run(
         "UPDATE plans SET status=? WHERE id=?",
         body.accept ? "accepted" : "declined",
         plan.id,
       );
-      pushTo(
+      await pushTo(
         me.room,
         me.id,
         body.accept ? `${me.name}님이 좋대요` : `${me.name}님이 다음에 보재요`,
@@ -941,8 +1179,8 @@ export function createService(
       return { ok: true };
     }
     if (method === "POST" && path === "/nudge") {
-      const result = transaction(() => {
-        const last = get(
+      const result = await (async () => {
+        const last = await get(
           "SELECT rowid, at FROM nudges WHERE room=? AND author=? ORDER BY at DESC LIMIT 1",
           me.room,
           me.id,
@@ -956,12 +1194,13 @@ export function createService(
           };
         const notify = elapsed >= NUDGE_PUSH_QUIET_MS;
         if (notify)
-          run("INSERT INTO nudges VALUES(?,?,?)", me.room, me.id, stamp);
-        else run("UPDATE nudges SET at=? WHERE rowid=?", stamp, last.rowid);
+          await run("INSERT INTO nudges VALUES(?,?,?)", me.room, me.id, stamp);
+        else
+          await run("UPDATE nudges SET at=? WHERE rowid=?", stamp, last.rowid);
         return { sent: true, notify, retryAfterMs: NUDGE_INTERVAL_MS };
-      });
+      })();
       if (result.notify)
-        tell(
+        await tell(
           `${me.name}님이 보고 싶대요`,
           "하트를 눌러 마음을 돌려주세요.",
           "/",
@@ -975,7 +1214,7 @@ export function createService(
         fail(400, "매년 반복할지 선택해 주세요.");
       if (!body.yearly && day < today)
         fail(400, "지난 날짜는 매년 반복으로 남겨 주세요.");
-      run(
+      await run(
         "INSERT INTO marks VALUES(?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
@@ -987,16 +1226,16 @@ export function createService(
       );
       return { ok: true };
     }
-    const attachment = (kind) => {
+    const attachment = async (kind) => {
       const photo = clean(body.photo, 80, false) || null;
       if (
         photo &&
-        !get(
+        !(await get(
           "SELECT id FROM photos WHERE id=? AND room=? AND kind=?",
           photo,
           me.room,
           kind,
-        )
+        ))
       )
         fail(404, "사진을 찾지 못했어요.");
       return photo;
@@ -1006,7 +1245,7 @@ export function createService(
         fail(400, "다녀온 날짜를 확인해 주세요.");
       if (!Number.isInteger(body.stars) || body.stars < 1 || body.stars > 5)
         fail(400, "별점을 1개에서 5개까지 골라 주세요.");
-      run(
+      await run(
         "INSERT INTO foods(id,room,author,name,note,stars,day,request,photo) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
@@ -1016,12 +1255,12 @@ export function createService(
         body.stars,
         body.day,
         clean(body.request, 100),
-        attachment("food"),
+        await attachment("food"),
       );
       return { ok: true };
     }
     if (method === "POST" && path === "/wishes") {
-      run(
+      await run(
         "INSERT INTO wishes(id,room,author,title,request) VALUES(?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
@@ -1033,9 +1272,22 @@ export function createService(
     }
     const parts = path.split("/");
     if (path === "/itineraries" && method === "POST") {
-      const f = itineraryFields(body, today),
-        id = randomUUID();
-      const saved = run(
+      const f = itineraryFields(body, today, me.id);
+      const draft = body.draft
+        ? await get("SELECT id FROM shared_drafts WHERE room=?", me.room)
+        : null;
+      if (body.draft && draft?.id !== body.draft) {
+        const previous = await get(
+          "SELECT id FROM itineraries WHERE room=? AND author=? AND request=?",
+          me.room,
+          me.id,
+          body.request,
+        );
+        if (previous) return previous;
+        fail(409, "상대가 고쳤어요. 불러온 뒤 이어 써 주세요.");
+      }
+      const id = draft?.id ?? randomUUID();
+      const saved = await run(
         "INSERT INTO itineraries(id,room,author,title,day,area,stops,request) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         id,
         me.room,
@@ -1047,7 +1299,7 @@ export function createService(
         clean(body.request, 100),
       );
       if (saved.changes)
-        run(
+        await run(
           "INSERT INTO itinerary_logs VALUES(?,?,?,?,?)",
           id,
           me.room,
@@ -1056,67 +1308,75 @@ export function createService(
           "코스를 만들었어요",
         );
       if (saved.changes)
-        tell(
+        await tell(
           `${me.name}님이 데이트 코스를 짰어요`,
           `${f.day} ${f.title}`,
           "/date",
         );
-      return { ok: true };
+      if (draft)
+        await run(
+          "DELETE FROM shared_drafts WHERE room=? AND id=?",
+          me.room,
+          id,
+        );
+      return await get(
+        "SELECT id FROM itineraries WHERE author=? AND request=?",
+        me.id,
+        body.request,
+      );
     }
     if (
       parts[1] === "itineraries" &&
       parts.length === 3 &&
       (method === "PUT" || method === "DELETE")
     ) {
-      return transaction(() => {
-        const entry = get(
-          "SELECT revision,title,day,area,stops FROM itineraries WHERE id=? AND room=?",
+      const entry = await get(
+        "SELECT revision,title,day,area,stops FROM itineraries WHERE id=? AND room=?",
+        parts[2],
+        me.room,
+      );
+      if (!entry) {
+        if (method === "DELETE") return { ok: true };
+        fail(404, "이 코스가 지워졌어요.");
+      }
+      if (body.revision !== entry.revision)
+        fail(409, "상대가 이 코스를 고쳤어요. 최신 코스를 확인해 주세요.");
+      if (method === "DELETE") {
+        await run(
+          "DELETE FROM itineraries WHERE id=? AND room=?",
           parts[2],
           me.room,
         );
-        if (!entry) {
-          if (method === "DELETE") return { ok: true };
-          fail(404, "이 코스가 지워졌어요.");
-        }
-        if (body.revision !== entry.revision)
-          fail(409, "상대가 이 코스를 고쳤어요. 최신 코스를 확인해 주세요.");
-        if (method === "DELETE") {
-          run(
-            "DELETE FROM itineraries WHERE id=? AND room=?",
+        await run("DELETE FROM itinerary_logs WHERE itinerary=?", parts[2]);
+      } else {
+        const f = itineraryFields(body, today, me.id, JSON.parse(entry.stops));
+        await run(
+          "UPDATE itineraries SET title=?,day=?,area=?,stops=?,revision=revision+1 WHERE id=? AND room=?",
+          f.title,
+          f.day,
+          f.area,
+          f.stops,
+          parts[2],
+          me.room,
+        );
+        const note = courseChanges(entry, f);
+        if (note) {
+          await run(
+            "INSERT INTO itinerary_logs VALUES(?,?,?,?,?)",
             parts[2],
             me.room,
+            me.id,
+            stamp,
+            note,
           );
-          run("DELETE FROM itinerary_logs WHERE itinerary=?", parts[2]);
-        } else {
-          const f = itineraryFields(body, today);
-          run(
-            "UPDATE itineraries SET title=?,day=?,area=?,stops=?,revision=revision+1 WHERE id=? AND room=?",
-            f.title,
-            f.day,
-            f.area,
-            f.stops,
-            parts[2],
-            me.room,
-          );
-          const note = courseChanges(entry, f);
-          if (note) {
-            run(
-              "INSERT INTO itinerary_logs VALUES(?,?,?,?,?)",
-              parts[2],
-              me.room,
-              me.id,
-              stamp,
-              note,
-            );
-            tell(`${me.name}님이 데이트 코스를 고쳤어요`, note, "/date");
-          }
+          await tell(`${me.name}님이 데이트 코스를 고쳤어요`, note, "/date");
         }
-        return { ok: true };
-      });
+      }
+      return { ok: true };
     }
     if (path === "/expressions" && method === "POST") {
       const input = expressionFields(body);
-      run(
+      await run(
         "INSERT INTO expressions(id,room,author,term,meaning,origin,example,day,request) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
@@ -1132,87 +1392,145 @@ export function createService(
       parts.length === 3 &&
       (method === "PUT" || method === "DELETE")
     ) {
-      return transaction(() => {
-        const entry = get(
-          "SELECT term,meaning,origin,example,revision FROM expressions WHERE id=? AND room=?",
+      const entry = await get(
+        "SELECT term,meaning,origin,example,revision FROM expressions WHERE id=? AND room=?",
+        parts[2],
+        me.room,
+      );
+      if (!entry) {
+        if (method === "DELETE") return { ok: true };
+        fail(404, "이 표현이 사전에서 삭제되었어요.");
+      }
+      const input = method === "PUT" ? expressionFields(body) : null;
+      if (
+        input &&
+        input.every(
+          (v, i) =>
+            v === [entry.term, entry.meaning, entry.origin, entry.example][i],
+        )
+      )
+        return { ok: true };
+      if (body.revision !== entry.revision)
+        fail(409, "상대가 이 표현을 수정했어요. 최신 내용을 확인해 주세요.");
+      if (input)
+        await run(
+          "UPDATE expressions SET term=?,meaning=?,origin=?,example=?,revision=revision+1 WHERE id=? AND room=?",
+          ...input,
           parts[2],
           me.room,
         );
-        if (!entry) {
-          if (method === "DELETE") return { ok: true };
-          fail(404, "이 표현이 사전에서 삭제되었어요.");
-        }
-        const input = method === "PUT" ? expressionFields(body) : null;
-        if (
-          input &&
-          input.every(
-            (v, i) =>
-              v === [entry.term, entry.meaning, entry.origin, entry.example][i],
-          )
-        )
-          return { ok: true };
-        if (body.revision !== entry.revision)
-          fail(409, "상대가 이 표현을 수정했어요. 최신 내용을 확인해 주세요.");
-        if (input)
-          run(
-            "UPDATE expressions SET term=?,meaning=?,origin=?,example=?,revision=revision+1 WHERE id=? AND room=?",
-            ...input,
-            parts[2],
-            me.room,
-          );
-        else
-          run(
-            "DELETE FROM expressions WHERE id=? AND room=?",
-            parts[2],
-            me.room,
-          );
-        return { ok: true };
-      });
+      else
+        await run(
+          "DELETE FROM expressions WHERE id=? AND room=?",
+          parts[2],
+          me.room,
+        );
+      return { ok: true };
     }
     if (method === "DELETE" && parts[1] === "foods" && parts.length === 3) {
-      const food = get(
+      const food = await get(
         "SELECT photo FROM foods WHERE id=? AND room=?",
         parts[2],
         me.room,
       );
       if (!food) fail(404, "맛집 기록을 찾지 못했어요.");
-      transaction(() => {
-        run("DELETE FROM foods WHERE id=?", parts[2]);
-        if (food.photo)
-          run("DELETE FROM photos WHERE id=? AND kind='food'", food.photo);
-      });
+
+      await run("DELETE FROM foods WHERE id=?", parts[2]);
+      if (food.photo)
+        await run("DELETE FROM photos WHERE id=? AND kind='food'", food.photo);
       return { ok: true };
     }
     if (method === "DELETE" && parts[1] === "marks" && parts.length === 3) {
-      run("DELETE FROM marks WHERE id=? AND room=?", parts[2], me.room);
+      await run("DELETE FROM marks WHERE id=? AND room=?", parts[2], me.room);
       return { ok: true };
     }
     if (method === "PUT" && parts[1] === "wishes" && parts.length === 3) {
       if (typeof body.done !== "boolean")
         fail(400, "완료 여부를 확인해 주세요.");
       if (
-        !run(
-          "UPDATE wishes SET done=? WHERE room=? AND id=?",
-          Number(body.done),
-          me.room,
-          parts[2],
+        !(
+          await run(
+            "UPDATE wishes SET done=? WHERE room=? AND id=?",
+            Number(body.done),
+            me.room,
+            parts[2],
+          )
         ).changes
       )
         fail(404, "버킷리스트 항목을 찾지 못했어요.");
       return { ok: true };
     }
-    if (parts[1] === "photos" && parts.length === 3 && method === "GET") {
-      const photo = get(
-        "SELECT mime,bytes FROM photos WHERE id=? AND room=?",
+    if (
+      parts[1] === "photos" &&
+      method === "GET" &&
+      (parts.length === 3 || (parts.length === 4 && parts[3] === "thumbnail"))
+    ) {
+      const thumb = parts[3] === "thumbnail";
+      const photo = await get(
+        `SELECT id,mime FROM photos WHERE id=? AND room=? AND (kind<>'letter' OR author=? OR EXISTS(SELECT 1 FROM letters l WHERE l.photo=photos.id AND l.room=photos.room AND l.opensOn<=? AND (l.lock='' OR l.openedAt IS NOT NULL)))`,
         parts[2],
         me.room,
+        me.id,
+        today,
       );
       if (!photo) fail(404, "사진을 찾지 못했어요.");
-      return photo;
+      if (thumb) {
+        const cached = await get(
+          files
+            ? "SELECT object_key FROM photo_thumbnails WHERE photo=?"
+            : "SELECT bytes FROM photo_thumbnails WHERE photo=?",
+          photo.id,
+        );
+        if (cached)
+          return {
+            bytes: files ? await files.read(cached.object_key) : cached.bytes,
+            mime: "image/jpeg",
+          };
+      }
+      const row = await get(
+        files
+          ? "SELECT object_key FROM photos WHERE id=?"
+          : "SELECT bytes FROM photos WHERE id=?",
+        photo.id,
+      );
+      const bytes = files
+        ? await files.read(row.object_key)
+        : Buffer.from(row.bytes);
+      if (!thumb) return { bytes, mime: photo.mime };
+      const small = await sharp(bytes, { limitInputPixels: 64000000 })
+        .rotate()
+        .resize({
+          width: 320,
+          height: 320,
+          fit: "inside",
+          withoutEnlargement: true,
+        })
+        .jpeg({ quality: 75 })
+        .toBuffer();
+      if (files) {
+        const key = await files.upload(
+          me.room,
+          photo.id,
+          "thumbnail",
+          small,
+          "image/jpeg",
+        );
+        await run(
+          "INSERT INTO photo_thumbnails(photo,object_key) VALUES(?,?) ON CONFLICT DO NOTHING",
+          photo.id,
+          key,
+        );
+      } else
+        await run(
+          "INSERT INTO photo_thumbnails(photo,bytes) VALUES(?,?) ON CONFLICT DO NOTHING",
+          photo.id,
+          small,
+        );
+      return { bytes: small, mime: "image/jpeg" };
     }
     if (method === "POST" && path === "/photos") {
       const request = clean(body.request, 100),
-        existing = get(
+        existing = await get(
           "SELECT id FROM photos WHERE author=? AND request=?",
           me.id,
           request,
@@ -1228,11 +1546,19 @@ export function createService(
       const post = clean(body.post, 100, false);
       const first =
         !post ||
-        !get("SELECT 1 FROM photos WHERE author=? AND post=?", me.id, post);
+        !(await get(
+          "SELECT 1 FROM photos WHERE author=? AND post=?",
+          me.id,
+          post,
+        ));
       const { bytes, mime } = imageData(body.image),
         id = randomUUID();
-      run(
-        "INSERT INTO photos(id,room,author,day,createdAt,caption,place,bytes,mime,request,kind,post) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+      const storageColumn = files ? "object_key" : "bytes";
+      const stored = files
+        ? await files.upload(me.room, me.id, request, bytes, mime)
+        : bytes;
+      await run(
+        `INSERT INTO photos(id,room,author,day,createdAt,caption,place,${storageColumn},mime,request,kind,post) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
         id,
         me.room,
         me.id,
@@ -1240,14 +1566,14 @@ export function createService(
         stamp,
         clean(body.caption, 200, false),
         clean(body.place, 80, false),
-        bytes,
+        stored,
         mime,
         request,
         kind,
         post,
       );
       if (kind === "daily" && first)
-        tell(
+        await tell(
           day === today
             ? `${me.name}님이 오늘의 일상을 남겼어요`
             : `${me.name}님이 ${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일의 일상을 남겼어요`,
@@ -1262,24 +1588,24 @@ export function createService(
         "room=? AND author=? AND kind='daily' AND (post=? OR (post='' AND id=?))";
       const args = [me.room, me.id, parts[2], parts[2]];
       if (method === "PUT") {
-        const changed = run(
-          `UPDATE photos SET caption=?,place=? WHERE ${mine}`,
-          clean(body.caption, 200, false),
-          clean(body.place, 80, false),
-          ...args,
+        const changed = (
+          await run(
+            `UPDATE photos SET caption=?,place=? WHERE ${mine}`,
+            clean(body.caption, 200, false),
+            clean(body.place, 80, false),
+            ...args,
+          )
         ).changes;
         if (!changed) fail(404, "내가 남긴 기록만 고칠 수 있어요.");
         return { ok: true };
       }
       if (method === "DELETE") {
-        transaction(() => {
-          run(
-            `UPDATE letters SET photo=NULL WHERE photo IN (SELECT id FROM photos WHERE ${mine})`,
-            ...args,
-          );
-          if (!run(`DELETE FROM photos WHERE ${mine}`, ...args).changes)
-            fail(404, "내가 남긴 기록만 지울 수 있어요.");
-        });
+        await run(
+          `UPDATE letters SET photo=NULL WHERE photo IN (SELECT id FROM photos WHERE ${mine})`,
+          ...args,
+        );
+        if (!(await run(`DELETE FROM photos WHERE ${mine}`, ...args)).changes)
+          fail(404, "내가 남긴 기록만 지울 수 있어요.");
         return { ok: true };
       }
     }
@@ -1292,11 +1618,13 @@ export function createService(
       if (typeof body.saved !== "boolean")
         fail(400, "저장 여부를 확인해 주세요.");
       if (
-        !run(
-          "UPDATE photos SET saved=? WHERE id=? AND room=?",
-          Number(body.saved),
-          parts[2],
-          me.room,
+        !(
+          await run(
+            "UPDATE photos SET saved=? WHERE id=? AND room=?",
+            Number(body.saved),
+            parts[2],
+            me.room,
+          )
         ).changes
       )
         fail(404, "사진을 찾지 못했어요.");
@@ -1307,7 +1635,7 @@ export function createService(
       // A sender may recover a draft after the original response was lost.
       // The opening date or attachment may no longer pass today's validation.
       if (
-        get(
+        await get(
           "SELECT id FROM letters WHERE author=? AND request=?",
           me.id,
           request,
@@ -1334,13 +1662,13 @@ export function createService(
       const replyTo = clean(body.replyTo, 80, false) || null;
       if (
         replyTo &&
-        !get(
+        !(await get(
           "SELECT id FROM letters WHERE id=? AND room=? AND (author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)))",
           replyTo,
           me.room,
           me.id,
           today,
-        )
+        ))
       )
         fail(404, "답장할 편지를 찾지 못했어요.");
       // Sealed until a day or a condition: the title is all the reader sees.
@@ -1349,10 +1677,15 @@ export function createService(
       const photo = clean(body.photo, 80, false) || null;
       if (
         photo &&
-        !get("SELECT id FROM photos WHERE id=? AND room=?", photo, me.room)
+        !(await get(
+          "SELECT id FROM photos WHERE id=? AND room=? AND (kind<>'letter' OR author=?)",
+          photo,
+          me.room,
+          me.id,
+        ))
       )
         fail(404, "사진을 찾지 못했어요.");
-      const saved = run(
+      const saved = await run(
         "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title,lock,place,lat,lng,strokes,replyTo,paper) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
@@ -1372,7 +1705,7 @@ export function createService(
         cleanPaper(body.paper),
       );
       if (saved.changes && lock)
-        tell(
+        await tell(
           lock === "place"
             ? `${me.name}님이 ${place}에서 열리는 편지를 남겼어요`
             : `${me.name}님이 힘든 날 열어 볼 편지를 남겼어요`,
@@ -1382,7 +1715,7 @@ export function createService(
           "/letters",
         );
       else if (saved.changes)
-        tell(
+        await tell(
           day === today
             ? `${me.name}님의 ${replyTo ? "답장" : "편지"}가 도착했어요`
             : `${me.name}님이 ${day}에 열릴 편지를 남겼어요`,
@@ -1398,7 +1731,7 @@ export function createService(
         lng = Number(body.lng);
       if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180))
         fail(400, "위치를 확인해 주세요.");
-      run(
+      await run(
         "INSERT INTO meets VALUES(?,?,?,?,?) ON CONFLICT(member) DO UPDATE SET lat=excluded.lat,lng=excluded.lng,at=excluded.at",
         me.id,
         me.room,
@@ -1406,15 +1739,15 @@ export function createService(
         lng,
         stamp,
       );
-      const { mid } = meetState();
+      const { mid } = await meetState();
       if (mid)
-        tell(
+        await tell(
           "둘의 중간 지점을 찾았어요",
           "데이트 탭에서 중간에서 만날 코스를 확인해 보세요.",
           "/date",
         );
       else
-        tell(
+        await tell(
           `${me.name}님이 지금 만나재요`,
           "위치를 보내면 둘의 중간에서 만날 곳을 찾아 드려요.",
           "/date",
@@ -1428,7 +1761,7 @@ export function createService(
       parts.length === 4 &&
       method === "POST"
     ) {
-      const letter = get(
+      const letter = await get(
         "SELECT lock,lat,lng FROM letters WHERE id=? AND room=? AND author<>? AND lock<>'' AND openedAt IS NULL",
         parts[2],
         me.room,
@@ -1440,8 +1773,8 @@ export function createService(
         !(metersBetween(letter, body) <= OPEN_RADIUS)
       )
         fail(403, "아직 그곳이 아니에요. 가까이 가서 다시 열어 보세요.");
-      run("UPDATE letters SET openedAt=? WHERE id=?", stamp, parts[2]);
-      tell(
+      await run("UPDATE letters SET openedAt=? WHERE id=?", stamp, parts[2]);
+      await tell(
         `${me.name}님이 편지를 열었어요`,
         letter.lock === "place"
           ? "편지가 기다리던 곳에 도착했어요."
@@ -1457,7 +1790,7 @@ export function createService(
       parts.length === 4 &&
       method === "GET"
     ) {
-      const letter = get(
+      const letter = await get(
         "SELECT strokes FROM letters WHERE id=? AND room=? AND (author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)))",
         parts[2],
         me.room,
@@ -1477,16 +1810,16 @@ export function createService(
       method === "POST"
     ) {
       if (
-        !get(
+        !(await get(
           "SELECT id FROM letters WHERE id=? AND room=? AND author<>? AND opensOn<=? AND (lock='' OR openedAt IS NOT NULL)",
           parts[2],
           me.room,
           me.id,
           today,
-        )
+        ))
       )
         fail(404, "읽을 수 있는 편지를 찾지 못했어요.");
-      run(
+      await run(
         "UPDATE letters SET readAt=COALESCE(readAt,?) WHERE id=?",
         stamp,
         parts[2],
@@ -1495,7 +1828,7 @@ export function createService(
     }
     // Only the writer can rewrite or take back a letter.
     if (parts[1] === "letters" && parts.length === 3 && method === "PUT") {
-      const letter = get(
+      const letter = await get(
         "SELECT opensOn,strokes,paper FROM letters WHERE id=? AND room=? AND author=?",
         parts[2],
         me.room,
@@ -1509,15 +1842,20 @@ export function createService(
         "photo" in body ? clean(body.photo, 80, false) || null : undefined;
       if (
         photo &&
-        !get("SELECT id FROM photos WHERE id=? AND room=?", photo, me.room)
+        !(await get(
+          "SELECT id FROM photos WHERE id=? AND room=? AND (kind<>'letter' OR author=?)",
+          photo,
+          me.room,
+          me.id,
+        ))
       )
         fail(404, "사진을 찾지 못했어요.");
       if (day > today && !clean(body.title, 40, false))
         fail(400, "봉투에 적을 제목을 써 주세요.");
       const strokes =
         "strokes" in body ? cleanStrokes(body.strokes) : letter.strokes;
-      run(
-        "UPDATE letters SET body=?,title=?,opensOn=?,photo=COALESCE(?,photo),strokes=?,paper=? WHERE id=?",
+      await run(
+        "UPDATE letters SET content_version=content_version+1,body=?,title=?,opensOn=?,photo=COALESCE(?,photo),strokes=?,paper=? WHERE id=?",
         clean(body.body, 6000, !strokes),
         clean(body.title, 40, false),
         day,
@@ -1527,16 +1865,18 @@ export function createService(
         parts[2],
       );
       if (photo === null)
-        run("UPDATE letters SET photo=NULL WHERE id=?", parts[2]);
+        await run("UPDATE letters SET photo=NULL WHERE id=?", parts[2]);
       return { ok: true };
     }
     if (parts[1] === "letters" && parts.length === 3 && method === "DELETE") {
       if (
-        !run(
-          "DELETE FROM letters WHERE id=? AND room=? AND author=?",
-          parts[2],
-          me.room,
-          me.id,
+        !(
+          await run(
+            "DELETE FROM letters WHERE id=? AND room=? AND author=?",
+            parts[2],
+            me.room,
+            me.id,
+          )
         ).changes
       )
         fail(404, "내가 쓴 편지만 지울 수 있어요.");
@@ -1546,7 +1886,7 @@ export function createService(
       const request = clean(body.request, 100),
         first = clean(body.first, 80),
         second = clean(body.second, 80, false);
-      run(
+      await run(
         "INSERT INTO dates(id,room,author,day,first,second,request,area) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
@@ -1557,35 +1897,35 @@ export function createService(
         request,
         clean(body.area, 40, false),
       );
-      return get(
+      return await get(
         "SELECT id FROM dates WHERE author=? AND request=?",
         me.id,
         request,
       );
     }
     if (parts[1] === "dates" && parts.length === 3 && method === "DELETE") {
-      transaction(() => {
-        run(
-          "DELETE FROM reviews WHERE dateId=(SELECT id FROM dates WHERE id=? AND room=?)",
-          parts[2],
-          me.room,
-        );
-        run("DELETE FROM dates WHERE id=? AND room=?", parts[2], me.room);
-      });
+      await run(
+        "DELETE FROM reviews WHERE dateId=(SELECT id FROM dates WHERE id=? AND room=?)",
+        parts[2],
+        me.room,
+      );
+      await run("DELETE FROM dates WHERE id=? AND room=?", parts[2], me.room);
       return { ok: true };
     }
     if (parts[1] === "dates" && parts.length === 3 && method === "PUT") {
       if (!validDay(body.day) || body.day > today)
         fail(400, "다녀온 날짜를 확인해 주세요.");
       if (
-        !run(
-          "UPDATE dates SET first=?,second=?,area=?,day=? WHERE id=? AND room=?",
-          clean(body.first, 80),
-          clean(body.second, 80, false),
-          clean(body.area, 40, false),
-          body.day,
-          parts[2],
-          me.room,
+        !(
+          await run(
+            "UPDATE dates SET first=?,second=?,area=?,day=? WHERE id=? AND room=?",
+            clean(body.first, 80),
+            clean(body.second, 80, false),
+            clean(body.area, 40, false),
+            body.day,
+            parts[2],
+            me.room,
+          )
         ).changes
       )
         fail(404, "기록을 찾지 못했어요.");
@@ -1597,25 +1937,31 @@ export function createService(
       parts[3] === "review" &&
       parts.length === 4
     ) {
-      if (!get("SELECT id FROM dates WHERE id=? AND room=?", parts[2], me.room))
+      if (
+        !(await get(
+          "SELECT id FROM dates WHERE id=? AND room=?",
+          parts[2],
+          me.room,
+        ))
+      )
         fail(404, "기록을 찾지 못했어요.");
       if (typeof body.again !== "boolean")
         fail(400, "다시 가고 싶은지 선택해 주세요.");
       const stars = body.stars ?? 0;
       if (!Number.isInteger(stars) || stars < 0 || stars > 5)
         fail(400, "별점은 1점에서 5점까지 줄 수 있어요.");
-      run(
+      await run(
         "INSERT INTO reviews(dateId,author,again,note,stars,photo) VALUES(?,?,?,?,?,?) ON CONFLICT(dateId,author) DO UPDATE SET again=excluded.again,note=excluded.note,stars=excluded.stars,photo=excluded.photo",
         parts[2],
         me.id,
         Number(body.again),
         clean(body.note, 400, false),
         stars,
-        attachment("review"),
+        await attachment("review"),
       );
       return { ok: true };
     }
     fail(404, "찾을 수 없는 요청이에요.");
   }
-  return { handle, tick, close: () => db.close() };
+  return { handle, tick };
 }

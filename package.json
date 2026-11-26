@@ -9,6 +9,7 @@
     "simulator": "bash scripts/simulator.sh",
     "android": "expo run:android --port 8431",
     "server": "npm --prefix server start",
+    "tunnel": "bash scripts/tunnel.sh",
     "check": "tsc --noEmit",
     "test": "npm --prefix server test",
     "start:dev": "npm --prefix server run start:dev",

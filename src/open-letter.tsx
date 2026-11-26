@@ -24,6 +24,7 @@ import {
 import { Compose } from "./moments";
 import { lockNote } from "./letter-lock";
 import { HandReplay, HandView, type Stroke } from "./handwriting";
+import { BookmarkPicker } from "./couple-extras";
 import { locate } from "./nearby";
 
 // Reading stays calm: the same cream sheet, no motion.
@@ -41,28 +42,87 @@ export function OpenLetter({
     [big, setBig] = useState(false),
     // Following a reply thread switches the letter shown in this sheet.
     [id, setId] = useState(letter.id);
-  const current = data!.letters.find((l) => l.id === id) ?? letter;
+  const summary = data!.letters.find((l) => l.id === id);
+  const [detail, setDetail] = useState<{ key: string; body: string } | null>(
+      null,
+    ),
+    [failure, setFailure] = useState(false),
+    [retry, setRetry] = useState(0);
+  const accessible = !!summary && summary.body !== null;
+  const key = id + ":" + token + ":" + summary?.version;
+  useEffect(() => {
+    let live = true;
+    setFailure(false);
+    if (accessible && summary?.version === undefined && summary?.body != null) {
+      setDetail({ key, body: summary.body });
+      return;
+    }
+    if (accessible)
+      void api("/letters/" + id + "/content", token)
+        .then((r) => {
+          if (live) setDetail({ key, body: r.body });
+        })
+        .catch(() => {
+          if (live) setFailure(true);
+        });
+    return () => {
+      live = false;
+    };
+  }, [key, accessible, retry, summary?.body]);
+  const ready = accessible && detail?.key === key;
+  const current =
+    ready && summary
+      ? { ...summary, body: detail.body }
+      : (summary ?? { ...letter, body: null, photo: null, hand: 0 });
   const parent = data!.letters.find((l) => l.id === current.replyTo);
   const replies = data!.letters
     .filter((l) => l.replyTo === current.id)
     .sort((x, y) => x.createdAt.localeCompare(y.createdAt));
   const mine = current.author === data!.me;
   const fresh = unread(current, data!.me);
-  const [strokes, setStrokes] = useState<Stroke[] | null>(null);
+  const [drawing, setDrawing] = useState<{
+    key: string;
+    strokes: Stroke[];
+  } | null>(null);
+  const [inkFailed, setInkFailed] = useState(false);
+  const strokes = accessible && drawing?.key === key ? drawing.strokes : null;
   // Strokes load only for an opened handwritten letter (see /letters/:id/strokes).
   useEffect(() => {
-    setStrokes(null);
+    let live = true;
+    setDrawing(null);
+    setInkFailed(false);
     if (current.hand && current.body !== null)
       void api(`/letters/${current.id}/strokes`, token)
-        .then((r) => setStrokes((r as { strokes: Stroke[] }).strokes))
-        .catch(() => undefined);
-  }, [current.id, current.hand, current.body !== null]);
+        .then((r) => {
+          if (live)
+            setDrawing({ key, strokes: (r as { strokes: Stroke[] }).strokes });
+        })
+        .catch(() => {
+          if (live) setInkFailed(true);
+        });
+    return () => {
+      live = false;
+    };
+  }, [
+    current.id,
+    current.hand,
+    current.body !== null,
+    current.version,
+    token,
+    retry,
+  ]);
   // Reading it here is what clears the badge and the new-letter envelope.
   useEffect(() => {
-    if (fresh)
+    if (ready && fresh && (!current.hand || strokes?.length))
       void write(`/letters/${current.id}/read`, {}).catch(() => undefined);
-  }, [fresh, current.id]);
-  if (editing && current.body !== null)
+  }, [ready, fresh, current.id, current.hand, strokes]);
+  if (!summary)
+    return (
+      <Sheet title="우리의 편지" onClose={close}>
+        <Hint>이 편지는 지워졌어요.</Hint>
+      </Sheet>
+    );
+  if (editing && ready && current.body !== null)
     return <Compose editing={current} close={() => setEditing(false)} />;
   if (replying)
     return <Compose replyTo={current} close={() => setReplying(false)} />;
@@ -120,11 +180,31 @@ export function OpenLetter({
           />
         ) : (
           <Text selectable style={read.body}>
-            {current.body ?? lockNote(current) ?? day + "에 봉투가 열려요."}
+            {accessible && current.hand && !strokes?.length
+              ? inkFailed
+                ? "손글씨를 불러오지 못했어요."
+                : "손편지를 펼치고 있어요…"
+              : accessible && !ready
+                ? failure
+                  ? "본문을 불러오지 못했어요."
+                  : "편지를 펼치고 있어요…"
+                : (current.body ??
+                  lockNote(current) ??
+                  day + "에 봉투가 열려요.")}
           </Text>
         )}
       </View>
-      {!mine && current.body !== null && (
+      {(failure || inkFailed) && (
+        <Button
+          secondary
+          title="편지 다시 열기"
+          onPress={() => setRetry((n) => n + 1)}
+        />
+      )}
+      {ready && (!current.hand || !!strokes?.length) && (
+        <BookmarkPicker key={key} letter={current} />
+      )}
+      {!mine && ready && (
         <Button title="답장 쓰기" onPress={() => setReplying(true)} />
       )}
       {replies.length > 0 && <Text style={styles.bold}>이 편지에 온 답장</Text>}
@@ -155,7 +235,7 @@ export function OpenLetter({
           <Button
             secondary
             title="고치기"
-            disabled={busy}
+            disabled={busy || !ready}
             onPress={() => setEditing(true)}
           />
           <Pressable

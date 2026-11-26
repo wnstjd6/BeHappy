@@ -358,7 +358,7 @@ export default function ItineraryScreen() {
             <View style={{ flex: 1 }}>
               <Entry
                 accessibilityLabel="장소 검색어"
-                placeholder={(area || "잠실") + " 파스타, 방탈출, 전시"}
+                placeholder={(area ? area + " " : "") + "파스타, 방탈출, 전시"}
                 maxLength={50}
                 returnKeyType="search"
                 value={query}

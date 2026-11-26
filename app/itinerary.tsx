@@ -14,6 +14,7 @@ import {
 import {
   Button,
   Card,
+  Disclosure,
   Entry,
   H,
   Hint,
@@ -243,12 +244,15 @@ export default function ItineraryScreen() {
               }}
             />
           ))}
-          <Chip
-            label={allAreas ? "접기" : "더 보기 +" + (areas.length - 8)}
-            on={false}
-            onPress={() => setAllAreas(!allAreas)}
-          />
         </View>
+        {/* A text link with a chevron, so it never reads as one of the areas. */}
+        <Disclosure
+          label={
+            allAreas ? "지역 접기" : `다른 지역 ${areas.length - 8}곳 더 보기`
+          }
+          expanded={allAreas}
+          onPress={() => setAllAreas(!allAreas)}
+        />
         <View style={[styles.row, { gap: 8 }]}>
           <View style={{ flex: 1 }}>
             <Entry

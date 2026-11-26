@@ -39,6 +39,7 @@ type Found = {
   name: string;
   kind: string;
   address: string;
+  phone: string;
   url: string;
   lat: number;
   lng: number;
@@ -312,23 +313,47 @@ export default function ItineraryScreen() {
           <View style={book.timeline}>
             <Steps>
               {savedStops.map((stop, i) => (
-                <View key={stop.suggestionId ?? i} style={{ gap: 3 }}>
-                  <Text style={styles.bold}>{stop.place}</Text>
-                  {!!(stop.suggestedBy || stop.time) && (
-                    <Text style={styles.hint}>
-                      {[
-                        stop.suggestedBy &&
-                          (stop.suggestedBy === data.me
-                            ? "내가 보탠 곳"
-                            : memberName(data, stop.suggestedBy) +
-                              "님이 보탠 곳"),
-                        stop.time,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </Text>
-                  )}
-                  {!!stop.note && <Text style={styles.text}>{stop.note}</Text>}
+                <View
+                  key={stop.suggestionId ?? i}
+                  style={[styles.row, { alignItems: "flex-start" }]}
+                >
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text style={styles.bold}>{stop.place}</Text>
+                    {!!(stop.suggestedBy || stop.time) && (
+                      <Text style={styles.hint}>
+                        {[
+                          stop.suggestedBy &&
+                            (stop.suggestedBy === data.me
+                              ? "내가 보탠 곳"
+                              : memberName(data, stop.suggestedBy) +
+                                "님이 보탠 곳"),
+                          stop.time,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
+                    )}
+                    {!!stop.note && (
+                      <Text style={styles.text}>{stop.note}</Text>
+                    )}
+                  </View>
+                  <Pressable
+                    accessibilityRole="link"
+                    accessibilityLabel={stop.place + " 카카오맵에서 보기"}
+                    onPress={() =>
+                      void Linking.openURL(
+                        "https://map.kakao.com/link/search/" +
+                          encodeURIComponent(stop.place),
+                      )
+                    }
+                    style={book.icon}
+                  >
+                    <SymbolView
+                      name={{ ios: "map", android: "map" }}
+                      size={20}
+                      tintColor={color.green}
+                    />
+                  </Pressable>
                 </View>
               ))}
             </Steps>
@@ -631,6 +656,24 @@ export default function ItineraryScreen() {
                       {f.kind}, {f.address}
                     </Text>
                   </Pressable>
+                  {!!f.phone && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={f.name + " 전화하기"}
+                      onPress={() =>
+                        void Linking.openURL(
+                          "tel:" + f.phone.replace(/[^0-9+]/g, ""),
+                        )
+                      }
+                      style={book.icon}
+                    >
+                      <SymbolView
+                        name={{ ios: "phone", android: "call" }}
+                        size={22}
+                        tintColor={color.green}
+                      />
+                    </Pressable>
+                  )}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={f.name + " 코스에 넣기"}
@@ -733,6 +776,12 @@ export default function ItineraryScreen() {
 }
 
 const book = StyleSheet.create({
+  icon: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   action: {
     minHeight: 44,

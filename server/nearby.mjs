@@ -118,6 +118,7 @@ export async function searchPlaces(query, near, key, fetchImpl = fetch) {
     name: d.place_name,
     kind: d.category_name.split(" > ").at(-1) || d.category_group_name,
     address: d.road_address_name || d.address_name,
+    phone: d.phone || "",
     url: d.place_url,
     lat: Number(d.y),
     lng: Number(d.x),

@@ -233,7 +233,8 @@ CREATE INDEX IF NOT EXISTS photo_room_day ON photos(room,day);
 
 CREATE TABLE IF NOT EXISTS pending_photo_deletes (object_key text PRIMARY KEY);
 
-CREATE OR REPLACE FUNCTION queue_photo_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION queue_photo_delete() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog AS $$
 BEGIN
   INSERT INTO behappy.pending_photo_deletes VALUES (OLD.object_key) ON CONFLICT DO NOTHING;
   RETURN OLD;
@@ -241,6 +242,8 @@ END $$;
 CREATE OR REPLACE TRIGGER queue_photo_delete AFTER DELETE ON photos
 FOR EACH ROW EXECUTE FUNCTION queue_photo_delete();
 
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS room_key_hash TEXT;
+ALTER TABLE letters ADD COLUMN IF NOT EXISTS private_preview TEXT NOT NULL DEFAULT '';
 ALTER TABLE members ADD COLUMN IF NOT EXISTS recovery TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS member_recovery ON members(recovery);
 CREATE TABLE IF NOT EXISTS comforts (member TEXT PRIMARY KEY REFERENCES members, day TEXT NOT NULL, choice TEXT NOT NULL);

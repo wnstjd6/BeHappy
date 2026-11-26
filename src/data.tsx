@@ -8,6 +8,14 @@ import React, {
 } from "react";
 import { AppState, Platform } from "react-native";
 import Constants from "expo-constants";
+import {
+  forgetSession,
+  isProtected,
+  openState,
+  protectWrite,
+  unseal,
+  type Privacy,
+} from "./private-content";
 import { defaultHome, type HomeLayout } from "./home-settings";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
@@ -48,6 +56,7 @@ export type Photo = {
   post: string;
 };
 export type Letter = {
+  sealed?: number;
   version?: number;
   id: string;
   author: string;
@@ -146,6 +155,7 @@ export type Expression = {
   revision: number;
 };
 export type Space = {
+  privacy?: Privacy;
   comforts?: { member: string; choice: string }[];
   supportsHandBookmarks?: boolean;
   bookmarks?: { letter: string; quote: string; kind?: "quote" | "hand" }[];
@@ -267,12 +277,41 @@ export async function request(
   method = "GET",
   body?: unknown,
   cache?: { tag: string },
-) {
+): Promise<any> {
+  if (
+    token &&
+    (isProtected(token) || API.startsWith("https://")) &&
+    path.startsWith("/letters/search?")
+  ) {
+    const query = new URLSearchParams(path.split("?")[1]).get("q") ?? "";
+    const words = query.trim().toLowerCase().split(/\s+/);
+    const state: Space = await request("/state", token);
+    return {
+      ids: state.letters
+        .filter((l) =>
+          words.every((w) =>
+            [
+              l.title,
+              l.body ?? "",
+              state.members.find((m) => m.id === l.author)?.name ?? "",
+            ]
+              .join(" ")
+              .toLowerCase()
+              .includes(w),
+          ),
+        )
+        .map((l) => l.id),
+    };
+  }
+  const payload = token
+    ? await protectWrite(token, path, method, body, API.startsWith("https://"))
+    : body;
   const control = new AbortController(),
     timer = setTimeout(
       () => control.abort(),
       API.startsWith("https:") ? 95000 : 30000,
     );
+  let received = false;
   try {
     const res = await fetch(API + path, {
       method,
@@ -282,14 +321,27 @@ export async function request(
         ...(body ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: "Bearer " + token } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: payload ? JSON.stringify(payload) : undefined,
     });
+    received = true;
     if (res.status === 304 && cache) return null;
     const data = await res.json();
     if (!res.ok)
       throw new ApiError(res.status, data.error || "요청을 마치지 못했어요.");
+    let result = data;
+    if (token && (path === "/state/summary" || path === "/state"))
+      result = await openState(token, data, path.endsWith("/summary"));
+    const id = path.split("/")[2];
+    if (token && path.endsWith("/content") && data.sealed)
+      result = { body: await unseal(token, id + "/body", data.body) };
+    if (token && path.endsWith("/strokes") && data.sealedStrokes)
+      result = {
+        strokes: JSON.parse(
+          await unseal(token, id + "/strokes", data.sealedStrokes),
+        ),
+      };
     if (cache) cache.tag = res.headers.get("etag") || "";
-    return data;
+    return result;
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (control.signal.aborted)
@@ -299,6 +351,10 @@ export async function request(
     if (error instanceof SyntaxError)
       throw Error(
         "BeHappy 서버의 응답을 읽을 수 없어요. 서버 주소를 확인해 주세요.",
+      );
+    if (received)
+      throw Error(
+        "기기에서 기록을 열 수 없어요. 설정에서 둘만의 암호화 열쇠를 확인해 주세요.",
       );
     const local = ["localhost", "127.0.0.1", "[::1]", "10.0.2.2"].includes(
       new URL(API).hostname,
@@ -354,6 +410,7 @@ export function Provider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(
     async (afterWrite = false) => {
       if (!token) return;
+      if (afterWrite) cache.current.tag = "";
       if (active.current?.token === token) {
         const pending = active.current.pending;
         await pending;
@@ -512,6 +569,7 @@ export function Provider({ children }: { children: React.ReactNode }) {
     setData(null);
     setToken(next);
   }
+  useEffect(() => () => forgetSession(token), [token]);
   async function write(path: string, body: object, method = "POST") {
     const r = await request(path, token, method, body);
     await refresh(true);

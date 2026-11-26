@@ -101,10 +101,21 @@ fi
 
 expected_version=$(node -p 'require("./app.json").expo.version')
 installed=$(xcrun simctl get_app_container "$device_id" com.behappy.couple app 2>/dev/null || true)
+has_privacy_module() {
+  local binary
+  for binary in "$installed/BeHappy.debug.dylib" "$installed/BeHappy"; do
+    if [[ -f "$binary" ]] && LC_ALL=C grep -aq 'BeHappyPrivacyModule' "$binary"; then return 0; fi
+  done
+  return 1
+}
 if [[ -z "$installed" ]] ||
+   ! has_privacy_module ||
    [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$installed/Info.plist" 2>/dev/null || true)" != "$expected_version" ]] ||
    [[ "$(/usr/libexec/PlistBuddy -c 'Print :BeHappyBuildConfiguration' "$installed/Info.plist" 2>/dev/null || true)" != Debug ]] ||
    [[ "$(/usr/libexec/PlistBuddy -c 'Print :RCTMetroPort' "$installed/Info.plist" 2>/dev/null || true)" != 8431 ]]; then
+  if [[ -d ios ]] && ! grep -q 'BeHappyPrivacy' ios/Podfile.lock 2>/dev/null; then
+    pod install --project-directory=ios
+  fi
   ./node_modules/.bin/expo run:ios --device "$device_id" --port 8431
 fi
 xcrun simctl openurl "$device_id" 'behappy:///'

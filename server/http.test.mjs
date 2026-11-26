@@ -6,6 +6,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApi } from "./dist/bootstrap.js";
+import { createService } from "./service.mjs";
+
+test("a protected request without a token needs no database connection", async () => {
+  const service = createService({
+    transaction() { assert.fail("unexpected database transaction"); },
+  });
+  await assert.rejects(service.handle("GET", "/state/summary"), { status: 401 });
+});
 
 function request(server, method, path, token, body, extraHeaders = {}) {
   return new Promise((resolve, reject) => {

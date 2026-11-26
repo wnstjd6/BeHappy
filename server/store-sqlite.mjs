@@ -37,6 +37,8 @@ export function sqliteStore(path) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
   addColumn("rooms", "title", "TEXT NOT NULL DEFAULT '우리 오늘'");
+  addColumn("rooms", "room_key_hash", "TEXT");
+  addColumn("letters", "private_preview", "TEXT NOT NULL DEFAULT ''");
   addColumn("rooms", "notified", "TEXT");
   addColumn("members", "push", "TEXT");
   addColumn("dates", "area", "TEXT NOT NULL DEFAULT ''");

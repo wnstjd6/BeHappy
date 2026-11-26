@@ -4,6 +4,7 @@ import { Text } from "../../src/typography";
 import { router } from "expo-router";
 // Read from the bundle, not the native build, so a version bump shows without rebuilding.
 import { version } from "../../package.json";
+import { PrivacySettings } from "../../src/privacy-settings";
 import { NightReminder } from "../../src/night-reminder";
 import { request, useRoom } from "../../src/data";
 import { RenameMe, RenameSpace } from "../../src/rename-space";
@@ -55,6 +56,7 @@ export default function Settings() {
   return (
     <Screen>
       <Title>설정</Title>
+      <PrivacySettings key={data.me} />
       <Card>
         <H>우리 공간</H>
         <Row

@@ -55,6 +55,8 @@ EXPO_PUBLIC_API_URL=http://192.168.0.10:4318 npx expo start --lan
 
 ## 맥북 없이 두 사람이 쓰기
 
+현재 배포의 환경 변수 5개, 두 아이폰 연결 순서, 백업 방법과 보안 점검 결과는 [BeHappy 배포 후 사용법과 보안 점검](./docs/배포-운영-보안.md)에 정리했습니다.
+
 NestJS는 Render 무료 웹 서비스에서 실행하고 기록은 Supabase PostgreSQL의 전용 스키마, 사진 원본은 비공개 `behappy-photos` 버킷에 보관합니다. 사용자 앱은 HTTPS NestJS API로 연결합니다. Render에는 BeHappy 전용 DB 계정과 사진 저장소 전용 계정의 자격 증명을 설정합니다.
 
 1. 무료 Supabase 프로젝트의 SQL Editor에서 [BeHappy 스키마](./server/postgres-schema.sql)를 `BEGIN;`과 `COMMIT;`으로 감싸 실행합니다. 이 SQL은 모든 BeHappy 테이블에서 RLS를 켭니다. Storage에서 `behappy-photos` 버킷을 만들고 Public 옵션을 끕니다.

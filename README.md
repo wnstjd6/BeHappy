@@ -55,15 +55,23 @@ EXPO_PUBLIC_API_URL=http://192.168.0.10:4318 npx expo start --lan
 
 ## 맥북 없이 두 사람이 쓰기
 
-NestJS는 Render 무료 웹 서비스에서 실행하고 기록은 Supabase PostgreSQL의 전용 스키마, 사진 원본은 비공개 `behappy-photos` 버킷에 보관합니다. 사용자 앱은 HTTPS NestJS API로 연결합니다. DB 비밀번호와 Storage 서버 키는 서버에서만 사용합니다.
+현재 배포의 환경 변수 5개, 두 아이폰 연결 순서, 백업 방법과 보안 점검 결과는 [BeHappy 배포 후 사용법과 보안 점검](./docs/배포-운영-보안.md)에 정리했습니다.
 
-1. 무료 Supabase 프로젝트를 만들고, 서버 작업용 터미널에 `DATABASE_URL`(Session pooler URI), `SUPABASE_URL`, `SUPABASE_SECRET_KEY`를 설정합니다. `node server/manage-cloud.mjs init`이 전용 스키마와 비공개 버킷을 준비합니다. SQL 초기화에는 해당 스키마 생성 권한이 필요합니다.
-2. 기존 데이터를 옮길 때는 `node server/manage-cloud.mjs dry-run`으로 로컬 개수를 먼저 확인합니다. 원본 서버 쓰기를 중지하고 백업을 확보한 뒤 빈 대상에 `node server/manage-cloud.mjs import`를 실행합니다. 두 명령의 마지막 인자로 SQLite 파일 경로를 지정할 수 있습니다. 기존 회원 ID와 토큰 해시는 보존됩니다.
-3. Render에서 이 저장소의 `render.yaml`을 Blueprint로 열고 같은 세 서버 환경 변수를 입력합니다. 카카오 장소 검색을 사용하려면 기존 `KAKAO_REST_KEY`도 서버에 설정합니다. Health 경로는 `/health`입니다. 발급된 HTTPS 주소를 배포 앱의 `EXPO_PUBLIC_API_URL`로 지정하고 Release로 다시 빌드합니다. 처음에는 Render가 제공하는 HTTPS 주소를 사용할 수 있습니다. 15분간 접속이 없으면 무료 서버가 잠들고 다음 연결에서 깨어나는 데 약 1분이 걸릴 수 있습니다. [Render 무료 서비스 동작](https://render.com/docs/free)
+NestJS는 Render 무료 웹 서비스에서 실행하고 기록은 Supabase PostgreSQL의 전용 스키마, 사진 원본은 비공개 `behappy-photos` 버킷에 보관합니다. 사용자 앱은 HTTPS NestJS API로 연결합니다. Render에는 BeHappy 전용 DB 계정과 사진 저장소 전용 계정의 자격 증명을 설정합니다.
+
+1. 무료 Supabase 프로젝트의 SQL Editor에서 [BeHappy 스키마](./server/postgres-schema.sql)를 `BEGIN;`과 `COMMIT;`으로 감싸 실행합니다. 이 SQL은 모든 BeHappy 테이블에서 RLS를 켭니다. Storage에서 `behappy-photos` 버킷을 만들고 Public 옵션을 끕니다.
+2. 기존 데이터를 옮길 때는 `node server/manage-cloud.mjs dry-run`으로 로컬 개수를 먼저 확인합니다. 원본 서버 쓰기를 중지하고 백업을 확보한 뒤 로컬 마이그레이션 프로세스에만 관리자용 `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`를 설정하고 빈 대상에 `node server/manage-cloud.mjs import`를 실행합니다. 두 명령의 마지막 인자로 SQLite 파일 경로를 지정할 수 있습니다. 기존 회원 ID와 토큰 해시는 보존됩니다.
+3. Supabase Authentication에서 이메일 `storage-bot@behappy.invalid`로 확인 완료된 서버 전용 사용자를 만들고 [운영 권한 SQL](./server/runtime-access.sql)을 실행합니다. DB 관리자 화면에서 `behappy_runtime`에 별도로 생성한 비밀번호를 설정합니다. Render에서 이 저장소의 `render.yaml`을 Blueprint로 엽니다. `DATABASE_URL`에는 이 운영 역할의 Session pooler 연결 URI(사용자명 `behappy_runtime.<프로젝트 ID>`)를 사용합니다. `SUPABASE_URL`과 `SUPABASE_PUBLISHABLE_KEY`, 서버 전용 사용자의 `BEHAPPY_STORAGE_EMAIL`과 `BEHAPPY_STORAGE_PASSWORD`를 환경 변수에 입력합니다. 카카오 장소 검색을 사용하려면 기존 `KAKAO_REST_KEY`도 서버에 설정합니다. Health 경로는 `/health`입니다. 발급된 HTTPS 주소를 배포 앱의 `EXPO_PUBLIC_API_URL`로 지정하고 Release로 다시 빌드합니다. 처음에는 Render가 제공하는 HTTPS 주소를 사용할 수 있습니다. 15분간 접속이 없으면 무료 서버가 잠들고 다음 연결에서 깨어나는 데 약 1분이 걸릴 수 있습니다. [Render 무료 서비스 동작](https://render.com/docs/free)
 4. 새 공간은 첫 기기에서 Render가 생성한 `BEHAPPY_SETUP_CODE`를 입력해 만듭니다. 두 번째 기기는 기존 일회용 초대 코드를 사용합니다. 설정의 **내 복구 코드 발급**으로 각자 코드를 받아 보관합니다.
 5. 한국 시간 아침 예약 푸시는 Supabase에서 pg_cron과 pg_net을 켜고, Vault에 `behappy_api_url`과 Render의 `BEHAPPY_CRON_SECRET` 값인 `behappy_cron_secret`을 저장한 뒤 [예약 SQL](./server/reminders-cron.sql)을 실행합니다. 예약 실행이 잠든 API를 깨우고 발송 대기열을 확인합니다. Expo 프로젝트와 기기별 푸시 자격 증명은 아래 푸시 알림 절을 따릅니다. 설정의 **내 밤편지 시간**은 기기 자체에 요일별로 예약됩니다.
 
 같은 코스를 연 두 기기에서 저장·충돌·보는 중 표시를 검증하고, 네트워크를 끊었다 다시 연결해 최신 코스를 확인합니다. 배포는 한 개의 NestJS 인스턴스를 기준으로 합니다. 재시작 뒤 기존 사진과 편지를 열고, 기기를 잠근 뒤 상대가 남긴 사진 알림도 확인합니다.
+
+## 두 기기의 편지·사진 암호화
+
+배포 앱에서 첫 사람이 설정의 **둘만의 암호화 열쇠 → 우리 열쇠 만들기**를 누릅니다. 상대는 같은 커플 공간에서 44자리 열쇠를 직접 입력합니다. 열쇠는 두 사람이 직접 만나 전달하거나 이미 신뢰하는 종단간 암호화 경로로 전달합니다. 각 기기의 보안 저장소에 보관하며 서버에는 SHA-256 확인값만 등록합니다. 새 휴대폰에서는 기존 기기 설정에 표시되는 열쇠 또는 별도 암호 관리자에 보관한 사본이 필요합니다. 두 기기와 사본을 모두 잃으면 해당 콘텐츠를 복구할 수 없습니다. 일반 로그인 복구 코드는 별개입니다.
+
+연결한 뒤 보내는 편지의 제목·본문·미리보기·손글씨, 새 편지갈피 문장과 사진 원본·설명·표시 장소는 iOS CryptoKit 또는 Android JCA의 AES-256-GCM으로 암호화합니다. 각 필드에 새로운 96비트 nonce를 사용하고 방·필드·기록 식별자를 인증합니다. 예약 날짜·열기 조건 및 위치 확인 좌표, 작성자·시각, 데이트 코스·질문 답변은 서버가 처리합니다. 예약 공개는 서버의 접근 검사에 의존합니다. 이전 버전의 평문 기록과 기존 백업은 자동 변환되지 않습니다. Render 배포에서 평문 편지·사진 전송은 거절됩니다. 네이티브 기능이 추가되었으므로 두 기기 모두 새로 빌드한 앱을 설치합니다.
 
 ## Cloudflare Tunnel로 밖에서 연결
 

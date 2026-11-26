@@ -1,6 +1,6 @@
+import { RoomPhoto } from "./room-photo";
 import React, { useState } from "react";
 import {
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,7 +15,6 @@ import {
   dateKey,
   keyForWrite,
   memberName,
-  photoSource,
   useRoom,
   type Photo,
   type Space,
@@ -122,9 +121,11 @@ export function WeekBlock({ data }: { data: Space }) {
               >
                 {photos && (
                   <>
-                    <Image
+                    <RoomPhoto
                       accessible={false}
-                      source={photoSource(photos.cover.id, token, true)}
+                      id={photos.cover.id}
+                      token={token}
+                      small
                       resizeMode="cover"
                       style={record.thumbnail}
                     />

@@ -90,6 +90,8 @@ export type Itinerary = {
   area: string;
   stops: Stop[];
   revision: number;
+  // The last few saves, newest first: who changed what, and when.
+  log: { author: string; at: string; note: string }[];
 };
 export type Review = {
   dateId: string;

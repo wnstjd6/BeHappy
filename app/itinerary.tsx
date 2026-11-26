@@ -26,6 +26,7 @@ import {
 import courses from "../src/courses.json";
 import { lookupRegions, type Region } from "../src/nearby";
 import areaCenters from "../src/areas.json";
+import { Who } from "../src/day-log";
 
 const centers: Record<string, number[]> = areaCenters;
 type Found = {
@@ -423,6 +424,31 @@ export default function ItineraryScreen() {
         }
         onPress={() => void run(save)}
       />
+      {!!current?.log.length && (
+        <Card>
+          <H>고친 기록</H>
+          {current.log.map((l) => (
+            <View
+              key={l.at + l.author}
+              style={[styles.row, { alignItems: "flex-start", gap: 10 }]}
+            >
+              <Who id={l.author} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.text}>{l.note}</Text>
+                <Hint>
+                  {new Date(l.at).toLocaleString("ko-KR", {
+                    timeZone: data.zone,
+                    month: "long",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </Hint>
+              </View>
+            </View>
+          ))}
+        </Card>
+      )}
       {base && (
         <Button
           secondary

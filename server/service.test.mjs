@@ -914,11 +914,32 @@ test("a planned course is shared with the partner, both can edit it, and stale e
     revision: 0,
   });
   assert.equal(state(a).itineraries[0].title, "잠실 데이트");
+  // Each save leaves who changed what, newest first.
+  r("PUT", "/itineraries/" + plan.id, a, {
+    ...course,
+    title: "잠실 데이트",
+    stops: [
+      { time: "12:30", place: "송리단길 점심", note: "" },
+      { time: "15:00", place: "석촌호수", note: "진 사람이 음료" },
+      { time: "18:00", place: "야경", note: "" },
+    ],
+    revision: 1,
+  });
+  const log = state(b).itineraries[0].log;
+  assert.deepEqual(
+    log.map((l) => l.note),
+    [
+      "1번째 시간 → 12:30, 2번째 장소 → 석촌호수, 3번째 장소 추가 → 야경",
+      "제목 → 잠실 데이트",
+      "코스를 만들었어요",
+    ],
+  );
+  assert.equal(log[1].author, state(b).me);
   assert.throws(
     () => r("PUT", "/itineraries/" + plan.id, a, { ...course, revision: 0 }),
     (e) => e.status === 409,
   );
-  r("DELETE", "/itineraries/" + plan.id, a, { revision: 1 });
+  r("DELETE", "/itineraries/" + plan.id, a, { revision: 2 });
   assert.deepEqual(state(b).itineraries, []);
 });
 test("date reviews keep a 1-5 star rating per partner", (t) => {

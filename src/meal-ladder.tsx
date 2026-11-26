@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 import Svg, {
   Circle,
@@ -12,14 +12,12 @@ import { makeLadder, traceLadder } from "./meals";
 import { Text } from "./typography";
 import { Button, color, Hint, radius, styles } from "./ui";
 
-// A rung bends like a small wave; travelling it either way follows one curve.
-const WAVE = 6;
-function wave(from: number, to: number, y: number) {
-  const left = Math.min(from, to),
-    third = Math.abs(to - from) / 3;
-  const a = `${left + third} ${y - WAVE}`,
-    b = `${left + 2 * third} ${y + WAVE}`;
-  return from < to ? `C${a} ${b} ${to} ${y}` : `C${b} ${a} ${to} ${y}`;
+// Most rungs are straight; now and then one slopes up or down. A slope moves
+// its two ends within the rung's own row, so rungs never cross and the order
+// of rungs down each lane (what traceLadder uses) stays the same.
+function pickTilt() {
+  const r = Math.random();
+  return r < 0.75 ? 0 : r < 0.875 ? 0.35 : -0.35;
 }
 
 // A little bunny face that rides down the chosen path.
@@ -75,7 +73,15 @@ export function MealLadder({ options }: { options: string[] }) {
   }, [path, board]);
 
   const x = (lane: number) => 20 + (lane * 280) / (options.length - 1);
-  const y = (row: number) => 30 + (row * 144) / (board.rungs.length + 1);
+  const step = 144 / (board.rungs.length + 1);
+  const y = (row: number) => 30 + row * step;
+  const tilts = useMemo(() => board.rungs.map(pickTilt), [board]);
+  // Height where a lane meets the rung of this row (a sloped rung's end).
+  const yAt = (lane: number, row: number) => {
+    const left = board.rungs[row - 1];
+    if (left == null || (lane !== left && lane !== left + 1)) return y(row);
+    return y(row) + (lane === left ? -1 : 1) * tilts[row - 1] * step;
+  };
   const crossings = board.rungs.filter((lane) => lane !== null).length;
   const last = shown > 0 ? path[shown - 1] : undefined;
   return (
@@ -153,8 +159,8 @@ export function MealLadder({ options }: { options: string[] }) {
                 <Path
                   key={i}
                   d={
-                    `M${x(lane)} ${y(i + 1)}` +
-                    wave(x(lane), x(lane + 1), y(i + 1))
+                    `M${x(lane)} ${yAt(lane, i + 1)}` +
+                    `L${x(lane + 1)} ${yAt(lane + 1, i + 1)}`
                   }
                   stroke={color.muted}
                   strokeWidth={2}
@@ -166,12 +172,9 @@ export function MealLadder({ options }: { options: string[] }) {
             <Path
               d={path
                 .slice(0, shown)
-                .map((p, i, all) =>
-                  i === 0
-                    ? `M${x(p.lane)} ${y(p.row)}`
-                    : p.row === all[i - 1].row
-                      ? wave(x(all[i - 1].lane), x(p.lane), y(p.row))
-                      : `L${x(p.lane)} ${y(p.row)}`,
+                .map(
+                  (p, i) =>
+                    (i ? "L" : "M") + `${x(p.lane)} ${yAt(p.lane, p.row)}`,
                 )
                 .join(" ")}
               stroke={color.green}
@@ -181,7 +184,7 @@ export function MealLadder({ options }: { options: string[] }) {
               fill="none"
             />
           )}
-          {last && <Bunny x={x(last.lane)} y={y(last.row)} />}
+          {last && <Bunny x={x(last.lane)} y={yAt(last.lane, last.row)} />}
         </Svg>
       </View>
       {winner && (

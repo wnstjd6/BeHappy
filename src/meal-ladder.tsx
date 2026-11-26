@@ -1,9 +1,42 @@
 import React, { useEffect, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
-import Svg, { Circle, Line, Polyline, Text as SvgText } from "react-native-svg";
+import Svg, {
+  Circle,
+  Ellipse,
+  G,
+  Line,
+  Path,
+  Text as SvgText,
+} from "react-native-svg";
 import { makeLadder, traceLadder } from "./meals";
 import { Text } from "./typography";
 import { Button, color, Hint, radius, styles } from "./ui";
+
+// A rung bends like a small wave; travelling it either way follows one curve.
+const WAVE = 6;
+function wave(from: number, to: number, y: number) {
+  const left = Math.min(from, to),
+    third = Math.abs(to - from) / 3;
+  const a = `${left + third} ${y - WAVE}`,
+    b = `${left + 2 * third} ${y + WAVE}`;
+  return from < to ? `C${a} ${b} ${to} ${y}` : `C${b} ${a} ${to} ${y}`;
+}
+
+// A little bunny face that rides down the chosen path.
+function Bunny({ x, y }: { x: number; y: number }) {
+  const line = { stroke: color.ink, strokeWidth: 1.2, fill: color.paper };
+  return (
+    <G x={x} y={y}>
+      <Ellipse cx={-3.5} cy={-9} rx={2.5} ry={6} {...line} />
+      <Ellipse cx={3.5} cy={-9} rx={2.5} ry={6} {...line} />
+      <Circle r={7} {...line} />
+      <Circle cx={-2.5} cy={-1} r={1} fill={color.ink} />
+      <Circle cx={2.5} cy={-1} r={1} fill={color.ink} />
+      <Circle cx={-4} cy={2.5} r={1.6} fill={color.heart} opacity={0.6} />
+      <Circle cx={4} cy={2.5} r={1.6} fill={color.heart} opacity={0.6} />
+    </G>
+  );
+}
 
 export function MealLadder({ options }: { options: string[] }) {
   const [board, setBoard] = useState(() => makeLadder(options));
@@ -117,22 +150,29 @@ export function MealLadder({ options }: { options: string[] }) {
           {board.rungs.map(
             (lane, i) =>
               lane !== null && (
-                <Line
+                <Path
                   key={i}
-                  x1={x(lane)}
-                  x2={x(lane + 1)}
-                  y1={y(i + 1)}
-                  y2={y(i + 1)}
+                  d={
+                    `M${x(lane)} ${y(i + 1)}` +
+                    wave(x(lane), x(lane + 1), y(i + 1))
+                  }
                   stroke={color.muted}
                   strokeWidth={2}
+                  fill="none"
                 />
               ),
           )}
           {shown > 1 && (
-            <Polyline
-              points={path
+            <Path
+              d={path
                 .slice(0, shown)
-                .map((p) => x(p.lane) + "," + y(p.row))
+                .map((p, i, all) =>
+                  i === 0
+                    ? `M${x(p.lane)} ${y(p.row)}`
+                    : p.row === all[i - 1].row
+                      ? wave(x(all[i - 1].lane), x(p.lane), y(p.row))
+                      : `L${x(p.lane)} ${y(p.row)}`,
+                )
                 .join(" ")}
               stroke={color.green}
               strokeWidth={5}
@@ -141,14 +181,7 @@ export function MealLadder({ options }: { options: string[] }) {
               fill="none"
             />
           )}
-          {last && (
-            <Circle
-              cx={x(last.lane)}
-              cy={y(last.row)}
-              r={6}
-              fill={color.heart}
-            />
-          )}
+          {last && <Bunny x={x(last.lane)} y={y(last.row)} />}
         </Svg>
       </View>
       {winner && (

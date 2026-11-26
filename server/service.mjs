@@ -352,7 +352,13 @@ export function createService(
     return result;
   }
   return {
-    handle: (...args) => execute("handle", args),
+    async handle(method, path, token, body) {
+      const publicRequest =
+        method === "POST" && ["/rooms", "/join", "/recover"].includes(path);
+      if (!publicRequest && (typeof token !== "string" || !token))
+        fail(401, "연결 정보를 다시 확인해 주세요.");
+      return execute("handle", [method, path, token, body]);
+    },
     tick: async () => {
       await execute("tick", []);
       await purgeRemovedPhotos();
@@ -533,14 +539,24 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       await run("UPDATE rooms SET invite=NULL WHERE id=?", room.id);
       return await insertMember(room.id, name);
     }
-    const me =
-      typeof token === "string" &&
-      token &&
-      (await get(
-        "SELECT id,room,name FROM members WHERE token=?",
-        digest(token),
-      ));
+    const me = await get(
+      "SELECT id,room,name FROM members WHERE token=?",
+      digest(token),
+    );
     if (!me) fail(401, "연결 정보를 다시 확인해 주세요.");
+    if (method === "GET" && path === "/me") return me;
+    const streamAccess = /^\/itineraries\/([^/]+)\/viewer$/.exec(path);
+    if (method === "GET" && streamAccess) {
+      const course = await get(
+        "SELECT id FROM itineraries WHERE room=? AND id=? UNION ALL SELECT id FROM shared_drafts WHERE room=? AND id=? LIMIT 1",
+        me.room,
+        streamAccess[1],
+        me.room,
+        streamAccess[1],
+      );
+      if (!course) fail(404, "코스를 찾을 수 없어요.");
+      return me;
+    }
     const room = await get("SELECT * FROM rooms WHERE id=?", me.room),
       today = calendarDay(now, room.zone);
     const protectedRoom =
@@ -779,18 +795,6 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       );
       return await get("SELECT id FROM shared_drafts WHERE room=?", me.room);
     }
-    const streamAccess = /^\/itineraries\/([^/]+)\/viewer$/.exec(path);
-    if (method === "GET" && streamAccess) {
-      const course = await get(
-        "SELECT id FROM itineraries WHERE room=? AND id=? UNION ALL SELECT id FROM shared_drafts WHERE room=? AND id=? LIMIT 1",
-        me.room,
-        streamAccess[1],
-        me.room,
-        streamAccess[1],
-      );
-      if (!course) fail(404, "코스를 찾을 수 없어요.");
-      return { id: me.id, room: me.room, name: me.name };
-    }
     const courseRead = /^\/itineraries\/([^/]+)$/.exec(path);
     if (method === "GET" && courseRead) {
       const i = await get(
@@ -885,8 +889,6 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       }
       fail(400, "받은 편지에서 문장을 골라 주세요.");
     }
-    if (method === "GET" && path === "/me")
-      return { id: me.id, room: me.room, name: me.name };
     if (method === "GET" && (path === "/state" || path === "/state/summary")) {
       await ensureQuestion();
       const responses = await all(
@@ -933,9 +935,19 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         me.room,
       );
       const logs = await all(
-        "SELECT itinerary,author,at,note FROM itinerary_logs WHERE room=? ORDER BY at DESC,rowid DESC",
+        `SELECT itinerary,author,at,note FROM (
+           SELECT itinerary,author,at,note,
+             ROW_NUMBER() OVER (PARTITION BY itinerary ORDER BY at DESC,rowid DESC) AS position
+           FROM itinerary_logs WHERE room=?
+         ) AS ranked WHERE position<=5 ORDER BY itinerary,position`,
         me.room,
       );
+      const courseLogs = new Map();
+      for (const { itinerary, author, at, note } of logs) {
+        if (!courseLogs.has(itinerary)) courseLogs.set(itinerary, []);
+        courseLogs.get(itinerary).push({ author, at, note });
+      }
+      const marks = await marksOf(me.room);
       return {
         comforts: await all(
           "SELECT c.member,c.choice FROM comforts c JOIN members m ON m.id=c.member WHERE m.room=? AND c.day=?",
@@ -1004,13 +1016,10 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         itineraries: itineraries.map((i) => ({
           ...i,
           stops: JSON.parse(i.stops),
-          log: logs
-            .filter((entry) => entry.itinerary === i.id)
-            .slice(0, 5)
-            .map(({ author, at, note }) => ({ author, at, note })),
+          log: courseLogs.get(i.id) ?? [],
         })),
-        marks: await marksOf(me.room),
-        upcoming: upcoming(room.since, today, await marksOf(me.room)),
+        marks,
+        upcoming: upcoming(room.since, today, marks),
         foods: await all(
           "SELECT id,author,name,note,stars,day,photo FROM foods WHERE room=? ORDER BY day DESC,rowid DESC",
           me.room,

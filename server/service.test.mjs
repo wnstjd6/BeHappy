@@ -991,6 +991,29 @@ test("a planned course is shared with the partner, both can edit it, and stale e
   await r("DELETE", "/itineraries/" + plan.id, a, { revision: 2 });
   assert.deepEqual((await state(b)).itineraries, []);
 });
+test("each course summary keeps its own five latest edits, including same-time saves", async (t) => {
+  const { a, b, r } = await fixture(t);
+  const day = (await r("GET", "/state", a)).today;
+  const course = { day, title: "산책", stops: [{ place: "공원" }] };
+  const ids = [];
+  for (const request of ["forest", "river"]) {
+    const { id } = await r("POST", "/itineraries", a, { ...course, request });
+    ids.push(id);
+    for (let revision = 0; revision < 7; revision++)
+      await r("PUT", "/itineraries/" + id, b, {
+        ...course, title: request + revision, revision,
+      });
+  }
+  for (const path of ["/state", "/state/summary"]) {
+    const snapshot = await r("GET", path, b);
+    for (const id of ids) {
+      const summary = snapshot.itineraries.find((item) => item.id === id);
+      const detail = await r("GET", "/itineraries/" + id, b);
+      assert.equal(summary.log.length, 5);
+      assert.deepEqual(summary.log, detail.course.log.map((row) => ({ ...row })));
+    }
+  }
+});
 test("date reviews keep a 1-5 star rating per partner", async (t) => {
   const { a, b, r, state } = await fixture(t);
   const { id } = await r("POST", "/dates", a, {

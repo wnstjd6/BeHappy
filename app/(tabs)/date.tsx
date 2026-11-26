@@ -1,3 +1,4 @@
+import { PlacePicks } from "../../src/couple-extras";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
@@ -377,6 +378,7 @@ export default function Dates() {
           />
           <H>함께 짜는 코스</H>
         </View>
+        <PlacePicks />
         {upcoming.length ? (
           upcoming.map((i) => (
             <Pressable
@@ -395,13 +397,11 @@ export default function Dates() {
             </Pressable>
           ))
         ) : (
-          <Hint>
-            계획하고 싶은 날엔 시간과 장소를 미리 짜 두고 둘이 같이 봐요.
-          </Hint>
+          <Hint>가고 싶은 곳을 하나씩 보태서 둘만의 코스를 만들어요.</Hint>
         )}
         <Button
           secondary
-          title="코스 짜기"
+          title="함께 코스 짜기"
           onPress={() => router.push("/itinerary")}
         />
       </View>

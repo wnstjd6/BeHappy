@@ -22,8 +22,10 @@ Notifications.setNotificationHandler({
 });
 // Simulators and builds without an EAS project id cannot get a push token.
 async function pushToken() {
-  const projectId = Constants.expoConfig?.extra?.eas?.projectId;
-  if (!projectId) return null;
+  const projectId =
+    Constants.easConfig?.projectId ??
+    Constants.expoConfig?.extra?.eas?.projectId;
+  if (!projectId) throw Error("이 빌드는 원격 알림 설정을 기다리고 있어요.");
   if (Platform.OS === "android")
     await Notifications.setNotificationChannelAsync("default", {
       name: "BeHappy",
@@ -46,6 +48,7 @@ export type Photo = {
   post: string;
 };
 export type Letter = {
+  version?: number;
   id: string;
   author: string;
   photo: string | null;
@@ -81,7 +84,13 @@ export type DateLog = {
   second: string;
   area: string;
 };
-export type Stop = { time: string; place: string; note: string };
+export type Stop = {
+  time: string;
+  place: string;
+  note: string;
+  suggestionId?: string;
+  suggestedBy?: string;
+};
 export type Itinerary = {
   id: string;
   author: string;
@@ -137,6 +146,10 @@ export type Expression = {
   revision: number;
 };
 export type Space = {
+  comforts?: { member: string; choice: string }[];
+  supportsHandBookmarks?: boolean;
+  bookmarks?: { letter: string; quote: string; kind?: "quote" | "hand" }[];
+  picks: { member: string; place: string | null }[];
   mealPreferences: { author: string; avoid: string }[];
   expressions: Expression[];
   home: HomeLayout;
@@ -187,9 +200,14 @@ const host = metroAddress
 export const API = (
   process.env.EXPO_PUBLIC_API_URL || "http://" + host + ":4318"
 ).replace(/\/$/, "");
-const credentialKey = "twocut.session.v1";
+// A new hosted installation must not clear the local simulator login after a 401.
+const credentialKey = API.startsWith("https://")
+  ? "behappy.session." + new URL(API).hostname
+  : "twocut.session.v1";
 // Development builds remember every member signed in on this device.
-const devSessionsKey = "twocut.dev-sessions.v1";
+const devSessionsKey = API.startsWith("https://")
+  ? credentialKey + ".dev-members"
+  : "twocut.dev-sessions.v1";
 async function devSessions(): Promise<Record<string, string>> {
   try {
     return JSON.parse((await SecureStore.getItemAsync(devSessionsKey)) || "{}");
@@ -248,22 +266,29 @@ export async function request(
   token?: string,
   method = "GET",
   body?: unknown,
+  cache?: { tag: string },
 ) {
   const control = new AbortController(),
-    timer = setTimeout(() => control.abort(), 30000);
+    timer = setTimeout(
+      () => control.abort(),
+      API.startsWith("https:") ? 95000 : 30000,
+    );
   try {
     const res = await fetch(API + path, {
       method,
       signal: control.signal,
       headers: {
+        ...(cache?.tag ? { "If-None-Match": cache.tag } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: "Bearer " + token } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
     });
+    if (res.status === 304 && cache) return null;
     const data = await res.json();
     if (!res.ok)
       throw new ApiError(res.status, data.error || "요청을 마치지 못했어요.");
+    if (cache) cache.tag = res.headers.get("etag") || "";
     return data;
   } catch (error) {
     if (error instanceof ApiError) throw error;
@@ -292,8 +317,13 @@ type Session = {
   data: Space | null;
   ready: boolean;
   error: string;
-  refresh: () => Promise<void>;
-  connect: (action: "rooms" | "join", input: object) => Promise<void>;
+  pushStatus: string;
+  registerPush: () => Promise<void>;
+  refresh: (afterWrite?: boolean) => Promise<void>;
+  connect: (
+    action: "rooms" | "join" | "recover",
+    input: object,
+  ) => Promise<void>;
   write: (path: string, body: object, method?: string) => Promise<any>;
   switchToPartner: () => Promise<void>;
 };
@@ -303,59 +333,140 @@ export function Provider({ children }: { children: React.ReactNode }) {
     [data, setData] = useState<Space | null>(null),
     [ready, setReady] = useState(false),
     [error, setError] = useState("");
-  const sequence = useRef(0);
+  const [pushStatus, setPushStatus] = useState("알림 연결을 확인하고 있어요.");
+  const currentToken = useRef(token);
+  currentToken.current = token;
+  const active = useRef<{ token: string; pending: Promise<void> } | null>(null);
+  const cache = useRef({ token: "", tag: "" });
+  const migratingToken = useRef("");
   useEffect(() => {
     SecureStore.getItemAsync(credentialKey)
-      .then((v) => setToken(v || ""))
+      .then(async (v) => {
+        if (!v && credentialKey !== "twocut.session.v1") {
+          v = await SecureStore.getItemAsync("twocut.session.v1");
+          migratingToken.current = v ?? "";
+        }
+        setToken(v ?? "");
+      })
       .catch(() => setError("기기 연결 정보를 읽지 못했어요."))
       .finally(() => setReady(true));
   }, []);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(
+    async (afterWrite = false) => {
+      if (!token) return;
+      if (active.current?.token === token) {
+        const pending = active.current.pending;
+        await pending;
+        if (!afterWrite || currentToken.current !== token) return;
+        if (
+          active.current?.token === token &&
+          active.current.pending !== pending
+        )
+          return active.current.pending;
+      }
+      if (cache.current.token !== token) cache.current = { token, tag: "" };
+      const fetchState = async () => {
+        try {
+          let state;
+          try {
+            state = await request(
+              "/state/summary",
+              token,
+              "GET",
+              undefined,
+              cache.current,
+            );
+          } catch (e) {
+            if (!(e instanceof ApiError && e.status === 404)) throw e;
+            state = await request("/state", token);
+          }
+          if (!state) {
+            if (currentToken.current === token) setError("");
+            return;
+          }
+          if (currentToken.current === token) {
+            if (migratingToken.current === token) {
+              try {
+                await SecureStore.setItemAsync(credentialKey, token);
+              } catch (e) {
+                cache.current.tag = "";
+                throw e;
+              }
+              migratingToken.current = "";
+              if (currentToken.current !== token) return;
+            }
+            setData({
+              ...state,
+              picks: state.picks ?? [],
+              mealPreferences: state.mealPreferences ?? [],
+              home: state.home ?? defaultHome,
+              expressions: state.expressions ?? [],
+              wishes: state.wishes ?? [],
+              foods: state.foods ?? [],
+              marks: state.marks ?? [],
+              streak: state.streak ?? 0,
+              nudge: state.nudge ?? null,
+              plans: state.plans ?? [],
+              itineraries: state.itineraries ?? [],
+              quiz: state.quiz ?? [],
+              upcoming: state.upcoming ?? [],
+            });
+            setError("");
+          }
+        } catch (e) {
+          if (currentToken.current !== token) return;
+          if (e instanceof ApiError && e.status === 401) {
+            await SecureStore.deleteItemAsync(credentialKey).catch(
+              () => undefined,
+            );
+            if (currentToken.current !== token) return;
+            setData(null);
+            setToken("");
+            setError(
+              "이 기기의 연결이 만료되었어요. 둘만의 공간에 다시 연결해 주세요.",
+            );
+          } else {
+            setError((e as Error).message);
+          }
+        }
+      };
+      const pending = fetchState();
+      active.current = { token, pending };
+      try {
+        await pending;
+      } finally {
+        if (active.current?.pending === pending) active.current = null;
+      }
+    },
+    [token],
+  );
+  const registerPush = useCallback(async () => {
     if (!token) return;
-    const number = ++sequence.current;
     try {
-      const state = await request("/state", token);
-      if (number === sequence.current) {
-        setData({
-          ...state,
-          mealPreferences: state.mealPreferences ?? [],
-          home: state.home ?? defaultHome,
-          expressions: state.expressions ?? [],
-          wishes: state.wishes ?? [],
-          foods: state.foods ?? [],
-          marks: state.marks ?? [],
-          streak: state.streak ?? 0,
-          nudge: state.nudge ?? null,
-          plans: state.plans ?? [],
-          itineraries: state.itineraries ?? [],
-          quiz: state.quiz ?? [],
-          upcoming: state.upcoming ?? [],
-        });
-        setError("");
-      }
-    } catch (e) {
-      if (number !== sequence.current) return;
-      if (e instanceof ApiError && e.status === 401) {
-        await SecureStore.deleteItemAsync(credentialKey).catch(() => undefined);
-        if (number !== sequence.current) return;
-        setData(null);
-        setToken("");
-        setError(
-          "이 기기의 연결이 만료되었어요. 둘만의 공간에 다시 연결해 주세요.",
+      const push = await pushToken();
+      await request("/push-token", token, "PUT", { token: push });
+      if (currentToken.current === token)
+        setPushStatus(
+          push
+            ? "이 기기가 상대의 알림을 받도록 등록됐어요."
+            : "휴대폰 알림 권한이 꺼져 있어요.",
         );
-      } else {
-        setError((e as Error).message);
-      }
+    } catch (e) {
+      if (currentToken.current === token)
+        setPushStatus(
+          e instanceof Error && e.message.includes("빌드")
+            ? e.message
+            : "알림 등록에 실패했어요. 다시 연결해 주세요.",
+        );
     }
   }, [token]);
   useEffect(() => {
-    if (!token) return;
-    pushToken()
-      .then(
-        (push) => push && request("/push-token", token, "PUT", { token: push }),
-      )
-      .catch(() => undefined);
-  }, [token]);
+    void registerPush();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void registerPush();
+    });
+    return () => sub.remove();
+  }, [registerPush]);
   useEffect(() => {
     if (!token) return;
     void refresh();
@@ -370,7 +481,7 @@ export function Provider({ children }: { children: React.ReactNode }) {
       sub.remove();
     };
   }, [token, refresh]);
-  async function connect(action: "rooms" | "join", input: object) {
+  async function connect(action: "rooms" | "join" | "recover", input: object) {
     const result = await request("/" + action, undefined, "POST", input);
     await SecureStore.setItemAsync(credentialKey, result.token);
     setToken(result.token);
@@ -403,7 +514,7 @@ export function Provider({ children }: { children: React.ReactNode }) {
   }
   async function write(path: string, body: object, method = "POST") {
     const r = await request(path, token, method, body);
-    await refresh();
+    await refresh(true);
     return r;
   }
   return (
@@ -414,6 +525,8 @@ export function Provider({ children }: { children: React.ReactNode }) {
         ready,
         error,
         refresh,
+        pushStatus,
+        registerPush,
         connect,
         write,
         switchToPartner,
@@ -428,9 +541,9 @@ export function useRoom() {
   if (!state) throw Error("Missing room provider");
   return state;
 }
-export function photoSource(id: string, token: string) {
+export function photoSource(id: string, token: string, small = false) {
   return {
-    uri: API + "/photos/" + id,
+    uri: API + "/photos/" + id + (small ? "?size=small" : ""),
     headers: { Authorization: "Bearer " + token },
   };
 }

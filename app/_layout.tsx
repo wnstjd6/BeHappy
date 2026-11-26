@@ -21,7 +21,16 @@ function Navigation() {
   const connected = Boolean(data);
   useEffect(() => {
     const path = opened?.notification.request.content.data?.path;
-    if (connected && typeof path === "string") router.navigate(path as any);
+    if (
+      connected &&
+      typeof path === "string" &&
+      /^\/(?:|date|letters|quiz|recap|anniversaries|calendar)(?:\?(?:day=\d{4}-\d{2}-\d{2}|write=letter))?$/.test(
+        path,
+      )
+    ) {
+      router.navigate(path as any);
+      Notifications.clearLastNotificationResponse();
+    }
   }, [opened, connected]);
   return (
     <Stack screenOptions={{ headerShown: false }}>

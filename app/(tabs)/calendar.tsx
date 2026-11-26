@@ -306,7 +306,7 @@ export default function Calendar() {
                     {dayPhotos.length > 0 && (
                       // A day with photos fills its cell with the cover, plus how many more.
                       <Image
-                        source={photoSource(dayPhotos[0].id, token)}
+                        source={photoSource(dayPhotos[0].id, token, true)}
                         style={StyleSheet.absoluteFill}
                       />
                     )}

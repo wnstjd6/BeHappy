@@ -6,7 +6,7 @@ import { asDate, type Photo } from "./data";
 import { Who } from "./day-log";
 import { PhotoDetail } from "./moments";
 import { Text } from "./typography";
-import { color, H, Pic, radius, styles } from "./ui";
+import { Button, color, H, Pic, radius, styles } from "./ui";
 
 export function HomePhotos({
   day,
@@ -55,94 +55,100 @@ export function HomePhotos({
           />
         </Pressable>
       </View>
-      <View style={s.columns}>
-        {people.map(({ id, label }) => {
-          const mine = id === me;
-          const items = photos.filter((photo) => photo.author === id);
-          const cover = items[0];
-          return (
-            <View key={mine ? "me" : "partner"} style={s.column}>
-              <View style={s.byline}>
-                {id && showInitial && <Who id={id} />}
-                <Text numberOfLines={1} style={[styles.bold, { flex: 1 }]}>
-                  {label}
-                </Text>
-                {mine && cover && (
+      {photos.length === 0 ? (
+        <Button secondary title="오늘 사진 남기기" onPress={onUpload} />
+      ) : (
+        <View style={s.columns}>
+          {people.map(({ id, label }) => {
+            const mine = id === me;
+            const items = photos.filter((photo) => photo.author === id);
+            const cover = items[0];
+            return (
+              <View key={mine ? "me" : "partner"} style={s.column}>
+                <View style={s.byline}>
+                  {id && showInitial && <Who id={id} />}
+                  <Text numberOfLines={1} style={[styles.bold, { flex: 1 }]}>
+                    {label}
+                  </Text>
+                  {mine && cover && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="내 일상 사진 더 올리기"
+                      onPress={onUpload}
+                      style={s.add}
+                    >
+                      <SymbolView
+                        name={{ ios: "plus", android: "add" }}
+                        size={17}
+                        tintColor={color.green}
+                      />
+                    </Pressable>
+                  )}
+                </View>
+                {cover ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="내 일상 사진 더 올리기"
-                    onPress={onUpload}
-                    style={s.add}
+                    accessibilityLabel={
+                      label +
+                      ", 사진 " +
+                      items.length +
+                      "장 보기" +
+                      (cover.caption ? ", " + cover.caption : "")
+                    }
+                    onPress={() => setAlbum(items)}
+                    style={s.entry}
                   >
-                    <SymbolView
-                      name={{ ios: "plus", android: "add" }}
-                      size={17}
-                      tintColor={color.green}
-                    />
+                    <View>
+                      <Pic photo={cover} />
+                      {items.length > 1 && (
+                        <Text style={s.count}>{items.length}장</Text>
+                      )}
+                    </View>
+                    {!!cover.caption && (
+                      <Text numberOfLines={1} style={styles.hint}>
+                        {cover.caption}
+                      </Text>
+                    )}
                   </Pressable>
+                ) : mine ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="오늘 내 일상 올리기"
+                    onPress={onUpload}
+                    style={s.entry}
+                  >
+                    <View style={[s.blank, s.upload]}>
+                      <SymbolView
+                        name={{ ios: "plus", android: "add" }}
+                        size={25}
+                        tintColor={color.green}
+                      />
+                    </View>
+                    <Text style={[styles.hint, { color: color.green }]}>
+                      오늘 내 일상 올리기
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <View style={s.entry}>
+                    <View style={s.blank}>
+                      <SymbolView
+                        name={{ ios: "photo", android: "image" }}
+                        size={24}
+                        tintColor={color.muted}
+                      />
+                    </View>
+                    <Text style={styles.hint}>
+                      {partner
+                        ? "아직 사진이 없어요"
+                        : "연결을 기다리고 있어요"}
+                    </Text>
+                  </View>
                 )}
               </View>
-              {cover ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    label +
-                    ", 사진 " +
-                    items.length +
-                    "장 보기" +
-                    (cover.caption ? ", " + cover.caption : "")
-                  }
-                  onPress={() => setAlbum(items)}
-                  style={s.entry}
-                >
-                  <View>
-                    <Pic photo={cover} />
-                    {items.length > 1 && (
-                      <Text style={s.count}>{items.length}장</Text>
-                    )}
-                  </View>
-                  {!!cover.caption && (
-                    <Text numberOfLines={1} style={styles.hint}>
-                      {cover.caption}
-                    </Text>
-                  )}
-                </Pressable>
-              ) : mine ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="오늘 내 일상 올리기"
-                  onPress={onUpload}
-                  style={s.entry}
-                >
-                  <View style={[s.blank, s.upload]}>
-                    <SymbolView
-                      name={{ ios: "plus", android: "add" }}
-                      size={25}
-                      tintColor={color.green}
-                    />
-                  </View>
-                  <Text style={[styles.hint, { color: color.green }]}>
-                    오늘 내 일상 올리기
-                  </Text>
-                </Pressable>
-              ) : (
-                <View style={s.entry}>
-                  <View style={s.blank}>
-                    <SymbolView
-                      name={{ ios: "photo", android: "image" }}
-                      size={24}
-                      tintColor={color.muted}
-                    />
-                  </View>
-                  <Text style={styles.hint}>
-                    {partner ? "아직 사진이 없어요" : "연결을 기다리고 있어요"}
-                  </Text>
-                </View>
-              )}
-            </View>
-          );
-        })}
-      </View>
+            );
+          })}
+        </View>
+      )}
       {album && (
         <PhotoDetail
           photo={album[0]}

@@ -17,58 +17,126 @@ import {
 } from "@nestjs/common";
 import type { ArgumentsHost, ExceptionFilter } from "@nestjs/common";
 import type { Request, Response } from "express";
+import { createHash } from "node:crypto";
+import { postgresStore, supabasePhotos } from "./store-postgres.mjs";
+import { buildId } from "./build-id.mjs";
+import { ItineraryLive } from "./itinerary-live.js";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createService } from "./service.mjs";
 import { nearbyCourse, searchPlaces, searchRegions } from "./nearby.mjs";
 
-// shortcut: ignores Expo push receipts, so dead tokens stay until the app re-registers.
 async function sendPush(messages: object[]) {
-  try {
-    const res = await fetch("https://exp.host/--/api/v2/push/send", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(messages),
-    });
-    if (!res.ok) console.error("Expo push", res.status, await res.text());
-  } catch (error) {
-    console.error("Expo push", error);
-  }
+  const access = process.env.EXPO_ACCESS_TOKEN;
+  const res = await fetch("https://exp.host/--/api/v2/push/send", {
+    method: "POST",
+    signal: AbortSignal.timeout(8000),
+    headers: {
+      "Content-Type": "application/json",
+      ...(access && { Authorization: "Bearer " + access }),
+    },
+    body: JSON.stringify(messages),
+  });
+  if (!res.ok) throw Error("Expo push " + res.status);
+  const { data } = await res.json();
+  return data;
 }
 
 @Injectable()
 export class CoupleStore implements OnApplicationShutdown {
+  readonly live = new ItineraryLive();
   private service: ReturnType<typeof createService>;
   private timer: NodeJS.Timeout;
+  readonly development =
+    process.env.BEHAPPY_DEV === "1" && process.env.NODE_ENV !== "production";
 
   constructor() {
     const directory = resolve(
       process.env.TWOCUT_DATA_DIR ||
         fileURLToPath(new URL("../../.data/", import.meta.url)),
     );
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    if (process.env.RENDER && !process.env.DATABASE_URL)
+      throw Error("Render에는 영구 DB 연결이 필요해요.");
+    if (!process.env.DATABASE_URL)
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.service = createService(
-      resolve(directory, "twocut.sqlite"),
+      process.env.DATABASE_URL
+        ? postgresStore(
+            process.env.DATABASE_URL,
+            supabasePhotos(
+              process.env.SUPABASE_URL,
+              process.env.SUPABASE_SECRET_KEY,
+            ),
+          )
+        : resolve(directory, "twocut.sqlite"),
       undefined,
-      (messages) => void sendPush(messages),
-      process.env.BEHAPPY_DEV === "1",
+      sendPush,
+      this.development,
+      true,
     );
-    this.service.tick();
-    this.timer = setInterval(() => this.service.tick(), 10 * 60 * 1000);
+    const tick = () =>
+      void this.tick().catch(() =>
+        console.error("예약 알림 점검을 다시 시도해요."),
+      );
+    tick();
+    this.timer = setInterval(tick, 10 * 60 * 1000);
   }
 
-  handle(request: Request, path: string) {
-    const token = request.headers.authorization?.replace(/^Bearer /, "");
-    const body = request.body ?? {};
+  tick() {
+    return this.service.tick();
+  }
+  async viewer(request: Request, course?: string) {
+    const me = (await this.handle(
+      request,
+      course ? "/itineraries/" + course + "/viewer" : "/me",
+      "GET",
+    )) as { id: string; room: string; name: string };
+    return {
+      ...me,
+      session: createHash("sha256")
+        .update(request.headers.authorization ?? "")
+        .digest("hex"),
+    };
+  }
+  async handle(request: Request, path: string, method = request.method) {
+    const viaCloudflare = request.headers["cf-ray"] !== undefined;
+    if (
+      process.env.DATABASE_URL &&
+      path === "/rooms" &&
+      (!process.env.BEHAPPY_SETUP_CODE ||
+        request.body?.setupCode !== process.env.BEHAPPY_SETUP_CODE)
+    )
+      throw new HttpException("공간 개설 코드를 확인해 주세요.", 403);
+    if (!process.env.DATABASE_URL && viaCloudflare && path === "/rooms")
+      throw new HttpException("같은 Wi-Fi에서 처음 공간을 만들어 주세요.", 403);
+    // The local simulator can restart in development mode while a tunnel is running.
+    if (path.startsWith("/dev/") && (!this.development || viaCloudflare))
+      throw new HttpException("찾을 수 없는 요청이에요.", 404);
+    const token = /^Bearer +([^\s]+)$/i.exec(
+      request.headers.authorization ?? "",
+    )?.[1];
+    const body =
+      path === "/letters/search"
+        ? { query: request.query.q }
+        : (request.body ?? {});
     if (typeof body !== "object" || Array.isArray(body))
       throw new HttpException("잘못된 입력이에요.", 400);
-    return this.service.handle(request.method, path, token, body);
+    const result = await this.service.handle(method, path, token, body);
+    if (
+      method !== "GET" &&
+      (path.startsWith("/itineraries") || path === "/place-picks/course")
+    ) {
+      const id = result?.id || path.split("/")[2];
+      if (id) this.live.changed((await this.viewer(request)).room, id);
+    }
+    return result;
   }
 
   onApplicationShutdown() {
     clearInterval(this.timer);
-    this.service.close();
+    this.live.close();
+    return this.service.close();
   }
 }
 
@@ -101,19 +169,24 @@ class CoupleController {
   constructor(private readonly store: CoupleStore) {}
 
   @Get("health")
-  health() {
+  health(@Res({ passthrough: true }) res: Response) {
+    res.setHeader("X-BeHappy-Build", buildId);
+    res.setHeader(
+      "X-BeHappy-Mode",
+      this.store.development ? "development" : "public",
+    );
     return "behappy-api";
   }
 
   @Get("regions")
-  regions(@Req() req: Request) {
-    this.store.handle(req, "/me");
+  async regions(@Req() req: Request) {
+    await this.store.viewer(req);
     return searchRegions(req.query.query, process.env.KAKAO_REST_KEY);
   }
 
   @Get("places")
-  places(@Req() req: Request) {
-    this.store.handle(req, "/me");
+  async places(@Req() req: Request) {
+    await this.store.viewer(req);
     return searchPlaces(
       req.query.query,
       { lat: Number(req.query.lat), lng: Number(req.query.lng) },
@@ -122,8 +195,8 @@ class CoupleController {
   }
 
   @Get("nearby")
-  nearby(@Req() req: Request) {
-    this.store.handle(req, "/me");
+  async nearby(@Req() req: Request) {
+    await this.store.viewer(req);
     return nearbyCourse(
       Number(req.query.lat),
       Number(req.query.lng),
@@ -141,6 +214,98 @@ class CoupleController {
   @HttpCode(200)
   join(@Req() req: Request) {
     return this.store.handle(req, "/join");
+  }
+
+  @Post("recover")
+  @HttpCode(200)
+  recover(@Req() req: Request) {
+    return this.store.handle(req, "/recover");
+  }
+
+  @Post("me/recovery")
+  @HttpCode(200)
+  recovery(@Req() req: Request) {
+    return this.store.handle(req, "/me/recovery");
+  }
+
+  @Put("comfort")
+  comfort(@Req() req: Request) {
+    return this.store.handle(req, "/comfort");
+  }
+
+  @Put("place-picks")
+  picks(@Req() req: Request) {
+    return this.store.handle(req, "/place-picks");
+  }
+
+  @Post("place-picks/course")
+  @HttpCode(200)
+  pickCourse(@Req() req: Request) {
+    return this.store.handle(req, "/place-picks/course");
+  }
+
+  @Get("letters/search")
+  searchLetters(@Req() req: Request) {
+    return this.store.handle(req, "/letters/search");
+  }
+
+  @Get("letters/:id/content")
+  content(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/letters/" + id + "/content");
+  }
+
+  @Put("letters/:id/bookmark")
+  bookmark(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/letters/" + id + "/bookmark");
+  }
+
+  @Delete("letters/:id/bookmark")
+  unbookmark(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/letters/" + id + "/bookmark");
+  }
+
+  @Get("state/summary")
+  async summary(@Req() req: Request, @Res() response: Response) {
+    const json = JSON.stringify(await this.store.handle(req, "/state/summary"));
+    const tag =
+      '"' + createHash("sha256").update(json).digest("base64url") + '"';
+    response.setHeader("ETag", tag);
+    if (req.headers["if-none-match"] === tag) return response.status(304).end();
+    return response.type("json").send(json);
+  }
+  @Get("itineraries/draft")
+  draft(@Req() req: Request) {
+    return this.store.handle(req, "/itineraries/draft");
+  }
+
+  @Get("itineraries/:id")
+  async getCourse(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/itineraries/" + id);
+  }
+
+  @Get("itineraries/:id/events")
+  async stream(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Res() res: Response,
+  ) {
+    this.store.live.open(await this.store.viewer(req, id), id, res);
+  }
+  @Post("itineraries/:id/presence")
+  @HttpCode(200)
+  async heartbeat(@Req() req: Request, @Param("id") id: string) {
+    this.store.live.touch(await this.store.viewer(req, id), id);
+    return { ok: true };
+  }
+
+  @Post("internal/reminders")
+  @HttpCode(200)
+  async reminders(@Req() req: Request) {
+    const key = process.env.BEHAPPY_CRON_SECRET;
+    if (!key || req.headers.authorization !== "Bearer " + key)
+      throw new HttpException("연결 정보를 확인해 주세요.", 401);
+    await this.store.tick();
+    return { ok: true };
   }
 
   @Get("state")
@@ -293,12 +458,15 @@ class CoupleController {
   }
 
   @Get("photos/:id")
-  photo(
+  async photo(
     @Req() req: Request,
     @Param("id") id: string,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const photo = this.store.handle(req, "/photos/" + id);
+    const photo = await this.store.handle(
+      req,
+      "/photos/" + id + (req.query.size === "small" ? "/thumbnail" : ""),
+    );
     if (!("bytes" in photo) || !photo.bytes)
       throw new HttpException("사진을 찾을 수 없어요.", 404);
     res.type(photo.mime);

@@ -5,6 +5,7 @@ ios/
 android/
 .data/
 .env.local
+.env.production
 
 # local secrets
 .env

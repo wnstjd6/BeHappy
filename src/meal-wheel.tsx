@@ -135,8 +135,10 @@ export function MealWheel({ options }: { options: string[] }) {
                 >
                   <Text
                     maxFontSizeMultiplier={1.35}
+                    // One line: shrink a long name, then cut it, never break mid-word.
                     adjustsFontSizeToFit
-                    numberOfLines={3}
+                    minimumFontScale={0.7}
+                    numberOfLines={1}
                     style={wheel.labelText}
                   >
                     {options.length > 4 ? i + 1 : name}

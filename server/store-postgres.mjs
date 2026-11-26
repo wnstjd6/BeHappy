@@ -1,5 +1,20 @@
 import postgres from "postgres";
 import { createHash } from "node:crypto";
+import { getCACertificates } from "node:tls";
+import supabaseCA from "./supabase-ca.json" with { type: "json" };
+
+export function databaseTLS(url) {
+  const { hostname } = new URL(url);
+  if (
+    hostname.endsWith(".pooler.supabase.com") ||
+    /^db\.[a-z0-9]+\.supabase\.co$/.test(hostname)
+  )
+    return {
+      rejectUnauthorized: true,
+      ca: [...getCACertificates("default"), supabaseCA.pem],
+    };
+  return "verify-full";
+}
 
 export function runtimeDatabaseUrl(value) {
   const url = new URL(value);
@@ -92,6 +107,15 @@ export function supabasePhotos(url, key, accessToken) {
     return response;
   }
   return {
+    async checkAccess() {
+      const response = await call(
+        "list/behappy-photos",
+        "POST",
+        JSON.stringify({ prefix: ".behappy-readiness/", limit: 1 }),
+        { "Content-Type": "application/json" },
+      );
+      await response.arrayBuffer();
+    },
     async upload(room, author, request, bytes, mime) {
       const hash = createHash("sha256")
         .update(JSON.stringify([author, request]))
@@ -161,7 +185,7 @@ export function postgresStore(
   url,
   files,
   sql = postgres(url, {
-    ssl: "verify-full",
+    ssl: databaseTLS(url),
     prepare: false,
     max: 3,
     onnotice() {},

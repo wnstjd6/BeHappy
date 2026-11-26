@@ -8,6 +8,7 @@ import {
   Injectable,
   Module,
   OnApplicationShutdown,
+  OnModuleInit,
   Param,
   Post,
   Put,
@@ -48,10 +49,11 @@ async function sendPush(messages: object[]) {
 }
 
 @Injectable()
-export class CoupleStore implements OnApplicationShutdown {
+export class CoupleStore implements OnApplicationShutdown, OnModuleInit {
   readonly live = new ItineraryLive();
   private service: ReturnType<typeof createService>;
-  private timer: NodeJS.Timeout;
+  private timer?: NodeJS.Timeout;
+  private checkCloud?: () => Promise<void>;
   readonly development =
     process.env.BEHAPPY_DEV === "1" && process.env.NODE_ENV !== "production";
 
@@ -62,25 +64,50 @@ export class CoupleStore implements OnApplicationShutdown {
     );
     if (process.env.RENDER && !process.env.DATABASE_URL)
       throw Error("Render에는 영구 DB 연결이 필요해요.");
-    if (!process.env.DATABASE_URL)
+    let store: string | ReturnType<typeof postgresStore>;
+    if (process.env.DATABASE_URL) {
+      const files = runtimePhotos(
+        process.env.SUPABASE_URL,
+        process.env.SUPABASE_PUBLISHABLE_KEY,
+        process.env.BEHAPPY_STORAGE_EMAIL,
+        process.env.BEHAPPY_STORAGE_PASSWORD,
+      );
+      const db = postgresStore(
+        runtimeDatabaseUrl(process.env.DATABASE_URL),
+        files,
+      );
+      store = db;
+      this.checkCloud = async () => {
+        try {
+          await db.transaction(
+            ({ all }: { all: (sql: string) => Promise<unknown> }) =>
+              all("SELECT id FROM rooms LIMIT 0"),
+          );
+        } catch (error) {
+          const code =
+            error instanceof Error && "code" in error ? String(error.code) : "";
+          throw Error(
+            "BeHappy DB 연결 확인 실패 " +
+              (/^[A-Z0-9_]{1,64}$/.test(code) ? code : ""),
+          );
+        }
+        await files.checkAccess();
+      };
+    } else {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
+      store = resolve(directory, "twocut.sqlite");
+    }
     this.service = createService(
-      process.env.DATABASE_URL
-        ? postgresStore(
-            runtimeDatabaseUrl(process.env.DATABASE_URL),
-            runtimePhotos(
-              process.env.SUPABASE_URL,
-              process.env.SUPABASE_PUBLISHABLE_KEY,
-              process.env.BEHAPPY_STORAGE_EMAIL,
-              process.env.BEHAPPY_STORAGE_PASSWORD,
-            ),
-          )
-        : resolve(directory, "twocut.sqlite"),
+      store,
       undefined,
       sendPush,
       this.development,
       true,
     );
+  }
+
+  async onModuleInit() {
+    if (this.checkCloud) await this.checkCloud();
     const tick = () =>
       void this.tick().catch(() =>
         console.error("예약 알림 점검을 다시 시도해요."),

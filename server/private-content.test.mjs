@@ -9,7 +9,27 @@ import {
   createDecipheriv,
 } from "node:crypto";
 import { createService } from "./service.mjs";
-import { runtimeDatabaseUrl, runtimePhotos } from "./store-postgres.mjs";
+import {
+  databaseTLS,
+  runtimeDatabaseUrl,
+  runtimePhotos,
+} from "./store-postgres.mjs";
+import { X509Certificate } from "node:crypto";
+
+test("Supabase DB connections verify the peer with the project's production CA", () => {
+  const options = databaseTLS(
+    "postgres://fixture@aws-1-ap-northeast-2.pooler.supabase.com/postgres",
+  );
+  assert.equal(options.rejectUnauthorized, true);
+  assert.equal(
+    new X509Certificate(options.ca.at(-1)).fingerprint256,
+    "80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA",
+  );
+  assert.equal(
+    databaseTLS("postgres://fixture@db.example.test/postgres"),
+    "verify-full",
+  );
+});
 
 test("cloud storage uses the scoped login and shares one session across simultaneous uploads", async (t) => {
   const scoped =
@@ -32,6 +52,7 @@ test("cloud storage uses the scoped login and shares one session across simultan
       : new Response(null, { status: 200 });
   });
   const photos = runtimePhotos(url, pub, email, "fixture");
+  await photos.checkAccess();
   await Promise.all(
     ["one", "two"].map((id) =>
       photos.upload(
@@ -43,12 +64,14 @@ test("cloud storage uses the scoped login and shares one session across simultan
       ),
     ),
   );
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 4);
   assert.deepEqual(JSON.parse(requests[0].body), {
     email,
     password: "fixture",
   });
-  for (const request of requests.slice(1)) {
+  assert.equal(requests[1].path, "/storage/v1/object/list/behappy-photos");
+  assert.equal(requests[1].headers.Authorization, "Bearer fixture-session");
+  for (const request of requests.slice(2)) {
     assert.ok(
       request.path.startsWith("/storage/v1/object/behappy-photos/room/"),
     );

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import postgres from "postgres";
-import { supabasePhotos } from "./store-postgres.mjs";
+import { databaseTLS, supabasePhotos } from "./store-postgres.mjs";
 
 const tables = [
   "rooms",
@@ -71,7 +71,7 @@ try {
     if (!DATABASE_URL) throw Error("DATABASE_URL을 설정해 주세요.");
     const files = supabasePhotos(SUPABASE_URL, SUPABASE_SECRET_KEY);
     sql = postgres(DATABASE_URL, {
-      ssl: "verify-full",
+      ssl: databaseTLS(DATABASE_URL),
       max: 1,
       prepare: false,
       onnotice() {},

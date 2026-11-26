@@ -4,17 +4,20 @@ import { useRoom } from "./data";
 import { deviceKey, keepKey, newPrivateKey } from "./private-content";
 import { Button, Card, Entry, H, Hint, useSubmit } from "./ui";
 import { Text } from "./typography";
+import { KeyQr, KeyScanner } from "./key-qr";
 
 export function PrivacySettings() {
   const { data, token, write } = useRoom();
   const [reveal, setReveal] = useState(false);
   const [entered, setEntered] = useState("");
+  const [scanning, setScanning] = useState(false);
   const { busy, run } = useSubmit();
   useEffect(() => {
     const s = AppState.addEventListener("change", (v) => {
       if (v !== "active") {
         setReveal(false);
         setEntered("");
+        setScanning(false);
       }
     });
     return () => s.remove();
@@ -38,18 +41,37 @@ export function PrivacySettings() {
             onPress={() => setReveal(!reveal)}
           />
           {reveal && (
-            <View>
-              <Text selectable>{deviceKey(token)}</Text>
+            <View style={{ gap: 8 }}>
+              <KeyQr value={deviceKey(token)!} />
               <Hint>
-                상대에게 직접 보여 주세요. 두 기기를 모두 잃어버릴 때를 대비해
-                암호 관리자에도 보관해 주세요.
+                상대 기기의 설정에서 "카메라로 열쇠 찍기"를 눌러 이 QR을 찍어
+                주세요. 두 기기를 모두 잃어버릴 때를 대비해 아래 글자를 암호
+                관리자에도 보관해 주세요.
               </Hint>
+              <Text selectable>{deviceKey(token)}</Text>
             </View>
           )}
         </>
       ) : data.privacy.fingerprint ? (
         <>
-          <Hint>상대 기기의 설정에서 열쇠를 확인해 입력해 주세요.</Hint>
+          <Hint>
+            상대 기기의 설정에서 열쇠 QR을 띄우고 이 기기로 찍어 주세요.
+          </Hint>
+          <Button
+            secondary
+            title={scanning ? "카메라 닫기" : "카메라로 열쇠 찍기"}
+            onPress={() => setScanning(!scanning)}
+          />
+          {scanning && (
+            <KeyScanner
+              onScan={(key) =>
+                void run(async () => {
+                  setScanning(false);
+                  await install(key);
+                })
+              }
+            />
+          )}
           <Entry
             label="우리 공간의 열쇠"
             value={entered}

@@ -24,10 +24,18 @@
       "expo-secure-store",
       "expo-notifications",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "오늘의 사진을 찍고, 상대 기기의 열쇠 QR을 읽습니다.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "두 사람이 함께 볼 사진을 선택합니다.",
-          "cameraPermission": "두 사람이 함께 볼 오늘의 사진을 촬영합니다.",
+          "cameraPermission": "오늘의 사진을 찍고, 상대 기기의 열쇠 QR을 읽습니다.",
           "microphonePermission": false
         }
       ],

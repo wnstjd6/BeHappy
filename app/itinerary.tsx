@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Alert, Linking, Pressable, ScrollView, View } from "react-native";
+import { Alert, Linking, Pressable, View } from "react-native";
 import { Text } from "../src/typography";
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
@@ -95,6 +95,7 @@ export default function ItineraryScreen() {
     found?.stops ?? [{ ...blank, time: "13:00" }],
   );
   const [request] = useState(keyForWrite);
+  const [allAreas, setAllAreas] = useState(false);
   const { busy, run } = useSubmit();
   if (!data) return null;
   const current = base
@@ -223,12 +224,15 @@ export default function ItineraryScreen() {
         />
         {/* Tight on its chips, like the labelled fields above. */}
         <Text style={[styles.bold, { marginBottom: -10 }]}>지역</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8 }}
-        >
-          {areas.map((a) => (
+        {/* Wrapped, not scrolled sideways, so every choice is in view. */}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {(allAreas
+            ? areas
+            : [
+                ...areas.slice(0, 8),
+                ...(areas.indexOf(area) >= 8 ? [area] : []),
+              ]
+          ).map((a) => (
             <Chip
               key={a}
               label={a}
@@ -239,7 +243,14 @@ export default function ItineraryScreen() {
               }}
             />
           ))}
-        </ScrollView>
+          {!allAreas && (
+            <Chip
+              label={"더 보기 +" + (areas.length - 8)}
+              on={false}
+              onPress={() => setAllAreas(true)}
+            />
+          )}
+        </View>
         <View style={[styles.row, { gap: 8 }]}>
           <View style={{ flex: 1 }}>
             <Entry

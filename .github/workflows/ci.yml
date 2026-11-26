@@ -5,10 +5,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [develop, main, feat/behappy-private-deployment, qa/itinerary-networks]
-
-permissions:
-  contents: read
+    branches: [develop, main]
 
 permissions:
   contents: read

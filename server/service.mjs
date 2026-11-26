@@ -221,6 +221,28 @@ function itineraryFields(body, today) {
     stops: JSON.stringify(stops),
   };
 }
+// What changed between two saves of a course, in a line a person reads.
+export function courseChanges(before, after) {
+  const notes = [];
+  if (before.title !== after.title) notes.push(`제목 → ${after.title}`);
+  if (before.day !== after.day) notes.push(`날짜 → ${after.day}`);
+  if (before.area !== after.area)
+    notes.push(after.area ? `동네 → ${after.area}` : "동네 지움");
+  const old = JSON.parse(before.stops),
+    next = JSON.parse(after.stops);
+  for (let i = 0; i < Math.max(old.length, next.length); i++) {
+    const [o, n, nth] = [old[i], next[i], `${i + 1}번째`];
+    if (!o) notes.push(`${nth} 장소 추가 → ${n.place}`);
+    else if (!n) notes.push(`${nth} 장소 빼기 → ${o.place}`);
+    else {
+      if (o.time !== n.time)
+        notes.push(n.time ? `${nth} 시간 → ${n.time}` : `${nth} 시간 지움`);
+      if (o.place !== n.place) notes.push(`${nth} 장소 → ${n.place}`);
+      if (o.note !== n.note) notes.push(`${nth} 메모 고침`);
+    }
+  }
+  return notes.join(", ");
+}
 function copula(word) {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
   return code >= 0 && code < 11172 && code % 28 === 0 ? "예요" : "이에요";
@@ -251,6 +273,7 @@ export function createService(
     CREATE TABLE IF NOT EXISTS marks (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, yearly INTEGER NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS quiz (room TEXT NOT NULL REFERENCES rooms, item INTEGER NOT NULL, author TEXT NOT NULL REFERENCES members, self INTEGER NOT NULL, guess INTEGER NOT NULL, PRIMARY KEY(room,item,author));
     CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, day TEXT NOT NULL, first TEXT NOT NULL, second TEXT NOT NULL, area TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
+    CREATE TABLE IF NOT EXISTS itinerary_logs (itinerary TEXT NOT NULL, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, at TEXT NOT NULL, note TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS itineraries (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, area TEXT NOT NULL, stops TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS meets (member TEXT PRIMARY KEY REFERENCES members, room TEXT NOT NULL REFERENCES rooms, lat REAL NOT NULL, lng REAL NOT NULL, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS nudges (room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, at TEXT NOT NULL);
@@ -677,7 +700,15 @@ export function createService(
         itineraries: all(
           "SELECT id,author,title,day,area,stops,revision FROM itineraries WHERE room=? ORDER BY day,rowid",
           me.room,
-        ).map((i) => ({ ...i, stops: JSON.parse(i.stops) })),
+        ).map((i) => ({
+          ...i,
+          stops: JSON.parse(i.stops),
+          // The last few saves, newest first.
+          log: all(
+            "SELECT author,at,note FROM itinerary_logs WHERE itinerary=? ORDER BY at DESC,rowid DESC LIMIT 5",
+            i.id,
+          ),
+        })),
         marks: marksOf(me.room),
         upcoming: upcoming(room.since, today, marksOf(me.room)),
         foods: all(
@@ -1002,10 +1033,11 @@ export function createService(
     }
     const parts = path.split("/");
     if (path === "/itineraries" && method === "POST") {
-      const f = itineraryFields(body, today);
+      const f = itineraryFields(body, today),
+        id = randomUUID();
       const saved = run(
         "INSERT INTO itineraries(id,room,author,title,day,area,stops,request) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
-        randomUUID(),
+        id,
         me.room,
         me.id,
         f.title,
@@ -1014,6 +1046,15 @@ export function createService(
         f.stops,
         clean(body.request, 100),
       );
+      if (saved.changes)
+        run(
+          "INSERT INTO itinerary_logs VALUES(?,?,?,?,?)",
+          id,
+          me.room,
+          me.id,
+          stamp,
+          "코스를 만들었어요",
+        );
       if (saved.changes)
         tell(
           `${me.name}님이 데이트 코스를 짰어요`,
@@ -1029,7 +1070,7 @@ export function createService(
     ) {
       return transaction(() => {
         const entry = get(
-          "SELECT revision FROM itineraries WHERE id=? AND room=?",
+          "SELECT revision,title,day,area,stops FROM itineraries WHERE id=? AND room=?",
           parts[2],
           me.room,
         );
@@ -1039,13 +1080,14 @@ export function createService(
         }
         if (body.revision !== entry.revision)
           fail(409, "상대가 이 코스를 고쳤어요. 최신 코스를 확인해 주세요.");
-        if (method === "DELETE")
+        if (method === "DELETE") {
           run(
             "DELETE FROM itineraries WHERE id=? AND room=?",
             parts[2],
             me.room,
           );
-        else {
+          run("DELETE FROM itinerary_logs WHERE itinerary=?", parts[2]);
+        } else {
           const f = itineraryFields(body, today);
           run(
             "UPDATE itineraries SET title=?,day=?,area=?,stops=?,revision=revision+1 WHERE id=? AND room=?",
@@ -1056,6 +1098,18 @@ export function createService(
             parts[2],
             me.room,
           );
+          const note = courseChanges(entry, f);
+          if (note) {
+            run(
+              "INSERT INTO itinerary_logs VALUES(?,?,?,?,?)",
+              parts[2],
+              me.room,
+              me.id,
+              stamp,
+              note,
+            );
+            tell(`${me.name}님이 데이트 코스를 고쳤어요`, note, "/date");
+          }
         }
         return { ok: true };
       });

@@ -6,7 +6,8 @@
   "overrides": {
     "@nestjs/platform-express": {
       "multer": "2.5.0"
-    }
+    },
+    "glob@13": "14.0.6"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

@@ -243,13 +243,11 @@ export default function ItineraryScreen() {
               }}
             />
           ))}
-          {!allAreas && (
-            <Chip
-              label={"더 보기 +" + (areas.length - 8)}
-              on={false}
-              onPress={() => setAllAreas(true)}
-            />
-          )}
+          <Chip
+            label={allAreas ? "접기" : "더 보기 +" + (areas.length - 8)}
+            on={false}
+            onPress={() => setAllAreas(!allAreas)}
+          />
         </View>
         <View style={[styles.row, { gap: 8 }]}>
           <View style={{ flex: 1 }}>

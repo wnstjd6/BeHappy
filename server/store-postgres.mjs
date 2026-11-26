@@ -1,18 +1,76 @@
 import postgres from "postgres";
 import { createHash } from "node:crypto";
 
-export function supabasePhotos(url, key) {
+export function runtimeDatabaseUrl(value) {
+  const url = new URL(value);
+  if (
+    !["postgres:", "postgresql:"].includes(url.protocol) ||
+    !/^behappy_runtime(?:\.[a-z0-9]+)?$/.test(url.username) ||
+    url.searchParams.has("user") ||
+    url.searchParams.has("username")
+  )
+    throw Error("BeHappy 전용 DB 계정으로 연결해 주세요.");
+  return value;
+}
+
+// The runtime signs in as a dedicated Storage user. Its JWT is constrained by
+// the bucket's RLS policies. Project admin keys are only used by manage-cloud.
+export function runtimePhotos(url, publishableKey, email, password) {
+  if (
+    !publishableKey?.startsWith("sb_publishable_") ||
+    email !== "storage-bot@behappy.invalid" ||
+    !password
+  )
+    throw Error("사진 저장소 전용 계정 설정을 확인해 주세요.");
+  let session;
+  let signingIn;
+  async function signIn() {
+    const response = await fetch(
+      new URL("/auth/v1/token?grant_type=password", url),
+      {
+        method: "POST",
+        headers: { apikey: publishableKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+        signal: AbortSignal.timeout(20000),
+      },
+    );
+    if (!response.ok)
+      throw Error("사진 저장소 전용 계정에 로그인하지 못했어요.");
+    const data = await response.json();
+    if (!data.access_token || !(data.expires_in > 0))
+      throw Error("사진 저장소 인증 응답을 확인해 주세요.");
+    session = {
+      token: data.access_token,
+      expires: Date.now() + data.expires_in * 1000,
+    };
+    return session.token;
+  }
+  return supabasePhotos(url, publishableKey, async () => {
+    if (session && session.expires > Date.now() + 60000) return session.token;
+    signingIn ??= signIn().finally(() => {
+      signingIn = undefined;
+    });
+    return signingIn;
+  });
+}
+
+export function supabasePhotos(url, key, accessToken) {
   if (!url || !key || new URL(url).protocol !== "https:")
     throw Error("Supabase HTTPS 주소와 서버 키를 확인해 주세요.");
   const root = new URL("/storage/v1/object/", url);
   async function call(path, method, body, headers = {}) {
+    const token = accessToken
+      ? await accessToken()
+      : key.startsWith("eyJ")
+        ? key
+        : null;
     const response = await fetch(new URL(path, root), {
       method,
       body,
       signal: AbortSignal.timeout(20000),
       headers: {
         apikey: key,
-        ...(key.startsWith("eyJ") && { Authorization: "Bearer " + key }),
+        ...(token && { Authorization: "Bearer " + token }),
         ...headers,
       },
     });

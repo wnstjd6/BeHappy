@@ -1,7 +1,7 @@
+import { RoomPhoto } from "./room-photo";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
-  Image,
   Keyboard,
   Modal,
   Platform,
@@ -17,7 +17,7 @@ import {
 import { Text, TextInput } from "./typography";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
-import { memberName, photoSource, useRoom, type Photo } from "./data";
+import { memberName, useRoom, type Photo } from "./data";
 export const color = {
   green: "#476443",
   mint: "#E6F0D7",
@@ -356,8 +356,9 @@ export function Pic({
         style,
       ]}
     >
-      <Image
-        source={photoSource(photo.id, token)}
+      <RoomPhoto
+        id={photo.id}
+        token={token}
         accessibilityLabel={photo.caption || "공유한 사진"}
         resizeMode={resizeMode}
         style={StyleSheet.absoluteFill}

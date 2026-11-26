@@ -1,11 +1,6 @@
+import { RoomPhoto } from "../../src/room-photo";
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  Image,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Text } from "../../src/typography";
 import { ReviewLine } from "../../src/home-records";
 import { router, useLocalSearchParams } from "expo-router";
@@ -15,7 +10,6 @@ import {
   dateKey,
   dayDiff,
   memberName,
-  photoSource,
   useRoom,
   type DateLog,
   type Letter,
@@ -305,8 +299,10 @@ export default function Calendar() {
                   <View style={[cal.box, chosen && cal.boxChosen]}>
                     {dayPhotos.length > 0 && (
                       // A day with photos fills its cell with the cover, plus how many more.
-                      <Image
-                        source={photoSource(dayPhotos[0].id, token, true)}
+                      <RoomPhoto
+                        id={dayPhotos[0].id}
+                        token={token}
+                        small
                         style={StyleSheet.absoluteFill}
                       />
                     )}

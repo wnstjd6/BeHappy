@@ -1,0 +1,260 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import {
+  randomBytes,
+  randomUUID,
+  createHash,
+  createCipheriv,
+  createDecipheriv,
+} from "node:crypto";
+import { createService } from "./service.mjs";
+import { runtimeDatabaseUrl, runtimePhotos } from "./store-postgres.mjs";
+
+test("cloud storage uses the scoped login and shares one session across simultaneous uploads", async (t) => {
+  const scoped =
+    "postgresql://behappy_runtime.project:fixture@pool.example.test:5432/postgres";
+  assert.equal(runtimeDatabaseUrl(scoped), scoped);
+  assert.throws(() =>
+    runtimeDatabaseUrl(scoped.replace("behappy_runtime", "postgres")),
+  );
+  assert.throws(() => runtimeDatabaseUrl(scoped + "?user=postgres"));
+  const url = "https://example.test",
+    pub = "sb_publishable_test",
+    email = "storage-bot@behappy.invalid";
+  assert.throws(() => runtimePhotos(url, "sb_secret_test", email, "fixture"));
+  assert.throws(() => runtimePhotos(url, pub, "owner@example.test", "fixture"));
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    requests.push({ path: path.pathname, ...options });
+    return path.pathname.startsWith("/auth/")
+      ? Response.json({ access_token: "fixture-session", expires_in: 3600 })
+      : new Response(null, { status: 200 });
+  });
+  const photos = runtimePhotos(url, pub, email, "fixture");
+  await Promise.all(
+    ["one", "two"].map((id) =>
+      photos.upload(
+        "room",
+        "author",
+        id,
+        Buffer.from(id),
+        "application/octet-stream",
+      ),
+    ),
+  );
+  assert.equal(requests.length, 3);
+  assert.deepEqual(JSON.parse(requests[0].body), {
+    email,
+    password: "fixture",
+  });
+  for (const request of requests.slice(1)) {
+    assert.ok(
+      request.path.startsWith("/storage/v1/object/behappy-photos/room/"),
+    );
+    assert.equal(request.headers.Authorization, "Bearer fixture-session");
+    assert.equal(request.headers.apikey, pub);
+  }
+});
+
+// Exercise the same mobile transport against the service. Node's AES-GCM uses
+// the native modules' nonce || ciphertext || tag wire format.
+const memory = new Map();
+const native = {
+  newId: randomUUID,
+  newKey: () => randomBytes(32).toString("base64"),
+  fingerprint: (k) =>
+    createHash("sha256").update(Buffer.from(k, "base64")).digest("hex"),
+  async seal(k, input, aad, binary) {
+    const nonce = randomBytes(12),
+      c = createCipheriv("aes-256-gcm", Buffer.from(k, "base64"), nonce);
+    c.setAAD(Buffer.from(aad));
+    return Buffer.concat([
+      nonce,
+      c.update(Buffer.from(input, binary ? "base64" : "utf8")),
+      c.final(),
+      c.getAuthTag(),
+    ]).toString("base64");
+  },
+  async open(k, input, aad, binary) {
+    const box = Buffer.from(input, "base64"),
+      d = createDecipheriv(
+        "aes-256-gcm",
+        Buffer.from(k, "base64"),
+        box.subarray(0, 12),
+      );
+    d.setAAD(Buffer.from(aad));
+    d.setAuthTag(box.subarray(-16));
+    return Buffer.concat([d.update(box.subarray(12, -16)), d.final()]).toString(
+      binary ? "base64" : "utf8",
+    );
+  },
+};
+globalThis.mobileTestCrypto = native;
+globalThis.mobileTestKeys = memory;
+const modules = {
+  expo: "export function requireOptionalNativeModule(){return globalThis.mobileTestCrypto}",
+  "expo-secure-store":
+    "export const WHEN_UNLOCKED_THIS_DEVICE_ONLY=1; export const getItemAsync=async k=>globalThis.mobileTestKeys.get(k); export const setItemAsync=async(k,v)=>globalThis.mobileTestKeys.set(k,v);",
+};
+const hooks = registerHooks({
+  resolve(name, ctx, next) {
+    if (Object.hasOwn(modules, name))
+      return {
+        url: "data:text/javascript," + encodeURIComponent(modules[name]),
+        shortCircuit: true,
+      };
+    return next(name, ctx);
+  },
+});
+const { openState, protectWrite, keepKey, unseal, newPrivateKey } =
+  await import("../src/private-content.ts");
+hooks.deregister();
+
+test("two devices open encrypted letters and photos while storage, previews and pushes contain no plaintext", async (t) => {
+  const pushes = [];
+  let now = new Date("2026-11-25T10:00:00Z");
+  const s = createService(
+    ":memory:",
+    () => now,
+    async (m) => {
+      pushes.push(...m);
+      return [];
+    },
+  );
+  t.after(() => s.close());
+  const r = (method, path, token, body) => s.handle(method, path, token, body);
+  const { token: a } = await r("POST", "/rooms", null, {
+    name: "A",
+    since: "2025-01-01",
+  });
+  const first = await r("GET", "/state", a);
+  const { token: b } = await r("POST", "/join", null, {
+    name: "B",
+    invite: first.invite,
+  });
+  await r("PUT", "/push-token", b, { token: "ExpoPushToken[privateTest]" });
+  await openState(a, first, false);
+  const key = newPrivateKey(),
+    fingerprint = await keepKey(a, key);
+  await r("PUT", "/room/privacy", a, { fingerprint });
+  const bound = await openState(a, await r("GET", "/state", a), false);
+  await openState(b, await r("GET", "/state", b), false);
+  await assert.rejects(() => keepKey(b, newPrivateKey()));
+  await assert.rejects(() =>
+    r("PUT", "/room/privacy", b, { fingerprint: "a".repeat(64) }),
+  );
+  await assert.rejects(() =>
+    protectWrite(b, "/letters", "POST", { body: "NO" }, true),
+  );
+  await keepKey(b, key);
+  await assert.rejects(() =>
+    r("POST", "/photos", a, { request: "plain", image: "raw" }),
+  );
+  const privateText = "정말 소중한 비밀",
+    privateTitle = "너에게만",
+    caption = "우리 추억",
+    pixels = Buffer.from("private image bytes").toString("base64");
+  const upload = await protectWrite(
+    a,
+    "/photos",
+    "POST",
+    { request: "photo1", kind: "letter", image: pixels },
+    true,
+  );
+  const photo = await r("POST", "/photos", a, upload);
+  const strokes = [
+    {
+      c: "ink",
+      w: 1,
+      p: [
+        [0, 0, 0],
+        [1, 1, 30],
+      ],
+    },
+  ];
+  const write = await protectWrite(
+    a,
+    "/letters",
+    "POST",
+    {
+      request: "letter",
+      body: privateText,
+      title: privateTitle,
+      opensOn: "2026-11-26",
+      photo: photo.id,
+      strokes,
+    },
+    true,
+  );
+  await r("POST", "/letters", a, write);
+  assert.deepEqual(await r("POST", "/letters", a, write), { ok: true });
+  let wire = await r("GET", "/state/summary", b);
+  for (const plain of [privateText, privateTitle, key])
+    assert.ok(!JSON.stringify(wire).includes(plain));
+  let locked = await openState(b, wire, true);
+  assert.equal(locked.letters[0].title, privateTitle);
+  assert.equal(locked.letters[0].body, null);
+  await assert.rejects(() => r("GET", "/photos/" + photo.id + "/thumbnail", b));
+  await assert.rejects(() => r("GET", "/letters/" + write.id + "/content", b));
+  now = new Date("2026-11-26T10:00:00Z");
+  wire = await r("GET", "/state/summary", b);
+  assert.equal((await openState(b, wire, true)).letters[0].body, privateText);
+  const detail = await r("GET", "/letters/" + write.id + "/content", b);
+  assert.equal(await unseal(b, write.id + "/body", detail.body), privateText);
+  await assert.rejects(() => unseal(b, write.id + "/title", detail.body));
+  const ink = await r("GET", "/letters/" + write.id + "/strokes", b);
+  assert.deepEqual(
+    JSON.parse(await unseal(b, write.id + "/strokes", ink.sealedStrokes)),
+    strokes,
+  );
+  const file = await r("GET", "/photos/" + photo.id + "/thumbnail", b);
+  assert.notEqual(file.bytes.toString("base64"), pixels);
+  assert.equal(
+    await unseal(
+      b,
+      photo.id + "/photo",
+      "bh1." + file.bytes.toString("base64"),
+      true,
+    ),
+    pixels,
+  );
+  const bad = Buffer.from(file.bytes);
+  bad[15] ^= 1;
+  await assert.rejects(() =>
+    unseal(b, photo.id + "/photo", "bh1." + bad.toString("base64"), true),
+  );
+  const daily = await protectWrite(
+    a,
+    "/photos",
+    "POST",
+    { request: "daily", caption, image: pixels },
+    true,
+  );
+  await r("POST", "/photos", a, daily);
+  const state = await r("GET", "/state", b);
+  assert.ok(!JSON.stringify(state).includes(caption));
+  assert.equal((await openState(b, state, false)).photos[0].caption, caption);
+  const path = "/letters/" + write.id + "/bookmark";
+  await r(
+    "PUT",
+    path,
+    b,
+    await protectWrite(b, path, "PUT", { quote: privateText }, true),
+  );
+  assert.equal(
+    (await openState(b, await r("GET", "/state", b), false)).bookmarks[0].quote,
+    privateText,
+  );
+  await r(
+    "DELETE",
+    path,
+    b,
+    await protectWrite(b, path, "DELETE", { quote: privateText }, true),
+  );
+  assert.equal((await r("GET", "/state", b)).bookmarks.length, 0);
+  assert.ok(pushes.some((message) => message.data.path === "/"));
+  for (const plain of [caption, privateText, privateTitle, key])
+    assert.ok(!JSON.stringify(pushes).includes(plain));
+  assert.ok(bound.privacy.required);
+});

@@ -18,7 +18,11 @@ import {
 import type { ArgumentsHost, ExceptionFilter } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { createHash } from "node:crypto";
-import { postgresStore, supabasePhotos } from "./store-postgres.mjs";
+import {
+  postgresStore,
+  runtimeDatabaseUrl,
+  runtimePhotos,
+} from "./store-postgres.mjs";
 import { buildId } from "./build-id.mjs";
 import { ItineraryLive } from "./itinerary-live.js";
 import { mkdirSync } from "node:fs";
@@ -63,10 +67,12 @@ export class CoupleStore implements OnApplicationShutdown {
     this.service = createService(
       process.env.DATABASE_URL
         ? postgresStore(
-            process.env.DATABASE_URL,
-            supabasePhotos(
+            runtimeDatabaseUrl(process.env.DATABASE_URL),
+            runtimePhotos(
               process.env.SUPABASE_URL,
-              process.env.SUPABASE_SECRET_KEY,
+              process.env.SUPABASE_PUBLISHABLE_KEY,
+              process.env.BEHAPPY_STORAGE_EMAIL,
+              process.env.BEHAPPY_STORAGE_PASSWORD,
             ),
           )
         : resolve(directory, "twocut.sqlite"),
@@ -226,6 +232,11 @@ class CoupleController {
   @HttpCode(200)
   recovery(@Req() req: Request) {
     return this.store.handle(req, "/me/recovery");
+  }
+
+  @Put("room/privacy")
+  privacy(@Req() req: Request) {
+    return this.store.handle(req, "/room/privacy");
   }
 
   @Put("comfort")

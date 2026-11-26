@@ -1,10 +1,10 @@
+import { RoomPhoto } from "./room-photo";
 import React, { useEffect, useState } from "react";
-import { Alert, Image, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "./typography";
 import {
   asDate,
   memberName,
-  photoSource,
   request as api,
   unread,
   useRoom,
@@ -157,8 +157,9 @@ export function OpenLetter({
         <ThreadLink letter={parent} answered onPress={() => setId(parent.id)} />
       )}
       {current.photo && (
-        <Image
-          source={photoSource(current.photo, token)}
+        <RoomPhoto
+          id={current.photo}
+          token={token}
           accessibilityLabel="편지에 담긴 사진"
           resizeMode="cover"
           style={read.photo}

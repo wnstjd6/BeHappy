@@ -18,8 +18,14 @@ services:
         sync: false
       - key: SUPABASE_URL
         sync: false
-      - key: SUPABASE_SECRET_KEY
+      - key: SUPABASE_PUBLISHABLE_KEY
         sync: false
+      - key: BEHAPPY_STORAGE_EMAIL
+        sync: false
+      - key: BEHAPPY_STORAGE_PASSWORD
+        sync: false
+      - key: BEHAPPY_REQUIRE_E2EE
+        value: "1"
       - key: BEHAPPY_SETUP_CODE
         generateValue: true
       - key: BEHAPPY_CRON_SECRET

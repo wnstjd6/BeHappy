@@ -1,7 +1,7 @@
+import { RoomPhoto } from "./room-photo";
 import React, { useState } from "react";
 import {
   Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 import { Text } from "./typography";
-import { photoSource, useRoom, type Photo, type Question } from "./data";
+import { useRoom, type Photo, type Question } from "./data";
 import {
   Button,
   Entry,
@@ -90,10 +90,7 @@ export function DayLog({
                       accessibilityLabel={`${m.name}의 사진${set.length > 1 ? ` ${n + 1} / ${set.length}` : ""}`}
                       onPress={() => open(p)}
                     >
-                      <Image
-                        source={photoSource(p.id, token)}
-                        style={log.photo}
-                      />
+                      <RoomPhoto id={p.id} token={token} style={log.photo} />
                       {set.length > 1 && (
                         <Text style={log.count}>
                           {n + 1}/{set.length}

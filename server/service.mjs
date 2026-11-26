@@ -18,6 +18,36 @@ const clean = (value, limit, required = true) => {
     fail(400, "입력한 내용의 길이를 확인해 주세요.");
   return text;
 };
+const encryptedMime = "application/vnd.behappy.encrypted";
+function envelope(value, maxBytes, optional = false) {
+  if (optional && (value === "" || value == null)) return "";
+  if (
+    typeof value !== "string" ||
+    !value.startsWith("bh1.") ||
+    value.length > 4 + 4 * Math.ceil((maxBytes + 28) / 3)
+  )
+    fail(400, "암호화한 내용의 형식을 확인해 주세요.");
+  const encoded = value.slice(4),
+    bytes = Buffer.from(encoded, "base64");
+  if (
+    bytes.length < 28 ||
+    bytes.length > maxBytes + 28 ||
+    bytes.toString("base64") !== encoded
+  )
+    fail(400, "암호화한 내용의 형식을 확인해 주세요.");
+  return value;
+}
+function privateId(value, kind) {
+  if (
+    typeof value !== "string" ||
+    !value.startsWith(kind + "-") ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
+      value.slice(kind.length + 1),
+    )
+  )
+    fail(400, "암호화한 기록 번호를 확인해 주세요.");
+  return value;
+}
 // A stroke is { c: colour, w: size 1-3, p: [[x, y, ms], ...] } with x and y
 // in canvas widths. A bare point list is an early stroke: ink, medium.
 const MAX_POINTS = 60000;
@@ -513,6 +543,35 @@ function actions({ get, all, run, files }, clock, messages, dev) {
     if (!me) fail(401, "연결 정보를 다시 확인해 주세요.");
     const room = await get("SELECT * FROM rooms WHERE id=?", me.room),
       today = calendarDay(now, room.zone);
+    const protectedRoom =
+      !!room.room_key_hash || process.env.BEHAPPY_REQUIRE_E2EE === "1";
+    if (path === "/room/privacy" && method === "PUT") {
+      if (!/^[a-f0-9]{64}$/.test(body.fingerprint ?? ""))
+        fail(400, "열쇠를 다시 확인해 주세요.");
+      if (room.room_key_hash && room.room_key_hash !== body.fingerprint)
+        fail(409, "상대의 열쇠를 입력해 주세요.");
+      await run(
+        "UPDATE rooms SET room_key_hash=? WHERE id=? AND room_key_hash IS NULL",
+        body.fingerprint,
+        me.room,
+      );
+      return { ok: true };
+    }
+    const sealedWrite =
+      body.privateVersion === 1 &&
+      !!room.room_key_hash &&
+      body.fingerprint === room.room_key_hash;
+    const sensitiveWrite =
+      (method === "POST" && ["/photos", "/letters"].includes(path)) ||
+      (method === "PUT" &&
+        (/^\/letters\/[^/]+(?:\/bookmark)?$/.test(path) ||
+          /^\/posts\/[^/]+$/.test(path)));
+    if (
+      sensitiveWrite &&
+      (protectedRoom || body.privateVersion) &&
+      !sealedWrite
+    )
+      fail(409, "두 기기의 암호화 열쇠를 연결한 뒤 다시 보내 주세요.");
     const tell = async (title, body, path) =>
       await pushTo(me.room, me.id, title, body, path);
     // Shared positions last an hour; only the straight-line midpoint leaves the server.
@@ -781,7 +840,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
     const bookmark = /^\/letters\/([^/]+)\/(bookmark|content)$/.exec(path);
     if (bookmark) {
       const entry = await get(
-        "SELECT author,body,CAST(strokes<>'' AS INTEGER) AS hand FROM letters WHERE id=? AND room=? AND (author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)))",
+        "SELECT author,body,private_preview,CAST(strokes<>'' AS INTEGER) AS hand FROM letters WHERE id=? AND room=? AND (author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)))",
         bookmark[1],
         me.room,
         me.id,
@@ -789,14 +848,24 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       );
       if (!entry) fail(404, "편지를 열 수 없어요.");
       if (method === "GET" && bookmark[2] === "content")
-        return { body: entry.body };
+        return entry.private_preview
+          ? { body: entry.body, sealed: true }
+          : { body: entry.body };
       if (bookmark[2] === "bookmark" && entry.author !== me.id) {
         // Empty quotes are reserved for a reference to the whole handwritten letter.
         const whole = body.kind === "hand";
-        const quote = whole ? "" : clean(body.quote, 6000);
+        const quote = whole
+          ? ""
+          : body.quote?.startsWith("bh1.")
+            ? envelope(body.quote, 24000)
+            : clean(body.quote, 6000);
         if (
           method === "PUT" &&
-          (whole ? entry.hand : entry.body.includes(quote))
+          (whole
+            ? entry.hand
+            : sealedWrite
+              ? !!envelope(quote, 24000)
+              : entry.body.includes(quote))
         )
           await run(
             "INSERT INTO letter_bookmarks(member,letter,quote) VALUES(?,?,?) ON CONFLICT DO NOTHING",
@@ -873,6 +942,11 @@ function actions({ get, all, run, files }, clock, messages, dev) {
           me.room,
           today,
         ),
+        privacy: {
+          room: me.room,
+          fingerprint: room.room_key_hash,
+          required: protectedRoom,
+        },
         supportsHandBookmarks: true,
         bookmarks: await all(
           "SELECT b.letter,b.quote,CASE WHEN b.quote='' THEN 'hand' ELSE 'quote' END AS kind FROM letter_bookmarks b JOIN letters l ON l.id=b.letter WHERE b.member=? AND l.room=? AND l.opensOn<=? AND (l.lock='' OR l.openedAt IS NOT NULL) ORDER BY l.createdAt DESC",
@@ -969,7 +1043,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         ),
         meet: await meetState(),
         letters: await all(
-          `SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,replyTo,paper,content_version AS version,CAST(strokes<>'' AS INTEGER) AS hand,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN ${path === "/state/summary" ? "substr(body,1,65)" : "body"} ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC`,
+          `SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,replyTo,paper,CAST(private_preview<>'' AS INTEGER) AS sealed,content_version AS version,CAST(strokes<>'' AS INTEGER) AS hand,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN ${path === "/state/summary" ? "CASE WHEN private_preview<>'' THEN private_preview ELSE substr(body,1,65) END" : "body"} ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC`,
           me.id,
           today,
           me.id,
@@ -1474,7 +1548,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         today,
       );
       if (!photo) fail(404, "사진을 찾지 못했어요.");
-      if (thumb) {
+      if (thumb && photo.mime !== encryptedMime) {
         const cached = await get(
           files
             ? "SELECT object_key FROM photo_thumbnails WHERE photo=?"
@@ -1496,7 +1570,8 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       const bytes = files
         ? await files.read(row.object_key)
         : Buffer.from(row.bytes);
-      if (!thumb) return { bytes, mime: photo.mime };
+      if (!thumb || photo.mime === encryptedMime)
+        return { bytes, mime: photo.mime };
       const small = await sharp(bytes, { limitInputPixels: 64000000 })
         .rotate()
         .resize({
@@ -1551,8 +1626,16 @@ function actions({ get, all, run, files }, clock, messages, dev) {
           me.id,
           post,
         ));
-      const { bytes, mime } = imageData(body.image),
-        id = randomUUID();
+      const { bytes, mime } = sealedWrite
+        ? {
+            bytes: Buffer.from(
+              envelope(body.image, 8 * 1024 * 1024).slice(4),
+              "base64",
+            ),
+            mime: encryptedMime,
+          }
+        : imageData(body.image);
+      const id = sealedWrite ? privateId(body.id, "bhp1") : randomUUID();
       const storageColumn = files ? "object_key" : "bytes";
       const stored = files
         ? await files.upload(me.room, me.id, request, bytes, mime)
@@ -1564,8 +1647,12 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         me.id,
         day,
         stamp,
-        clean(body.caption, 200, false),
-        clean(body.place, 80, false),
+        sealedWrite
+          ? envelope(body.caption, 800, true)
+          : clean(body.caption, 200, false),
+        sealedWrite
+          ? envelope(body.place, 320, true)
+          : clean(body.place, 80, false),
         stored,
         mime,
         request,
@@ -1577,7 +1664,8 @@ function actions({ get, all, run, files }, clock, messages, dev) {
           day === today
             ? `${me.name}님이 오늘의 일상을 남겼어요`
             : `${me.name}님이 ${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일의 일상을 남겼어요`,
-          clean(body.caption, 200, false) || "캘린더에서 확인해 보세요.",
+          (sealedWrite ? "" : clean(body.caption, 200, false)) ||
+            "캘린더에서 확인해 보세요.",
           day === today ? "/" : "/calendar?day=" + day,
         );
       return { id };
@@ -1591,8 +1679,12 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         const changed = (
           await run(
             `UPDATE photos SET caption=?,place=? WHERE ${mine}`,
-            clean(body.caption, 200, false),
-            clean(body.place, 80, false),
+            sealedWrite
+              ? envelope(body.caption, 800, true)
+              : clean(body.caption, 200, false),
+            sealedWrite
+              ? envelope(body.place, 320, true)
+              : clean(body.place, 80, false),
             ...args,
           )
         ).changes;
@@ -1643,8 +1735,12 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       )
         return { ok: true };
       // A handwritten letter may have no typed text.
-      const strokes = cleanStrokes(body.strokes),
-        text = clean(body.body, 6000, !strokes),
+      const strokes = sealedWrite
+          ? envelope(body.strokes, 5 * 1024 * 1024, true)
+          : cleanStrokes(body.strokes),
+        text = sealedWrite
+          ? envelope(body.body, 24000)
+          : clean(body.body, 6000, !strokes),
         day = body.opensOn || today,
         lock = body.lock || "",
         place = lock === "place" ? clean(body.place, 60) : "",
@@ -1672,7 +1768,12 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       )
         fail(404, "답장할 편지를 찾지 못했어요.");
       // Sealed until a day or a condition: the title is all the reader sees.
-      if ((day > today || lock) && !clean(body.title, 40, false))
+      if (
+        (day > today || lock) &&
+        !(sealedWrite
+          ? envelope(body.title, 160, true)
+          : clean(body.title, 40, false))
+      )
         fail(400, "봉투에 적을 제목을 써 주세요.");
       const photo = clean(body.photo, 80, false) || null;
       if (
@@ -1686,8 +1787,8 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       )
         fail(404, "사진을 찾지 못했어요.");
       const saved = await run(
-        "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title,lock,place,lat,lng,strokes,replyTo,paper) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
-        randomUUID(),
+        "INSERT INTO letters(id,room,author,photo,body,opensOn,createdAt,request,title,lock,place,lat,lng,strokes,replyTo,paper,private_preview) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        sealedWrite ? privateId(body.id, "bhl1") : randomUUID(),
         me.room,
         me.id,
         photo,
@@ -1695,7 +1796,9 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         day,
         stamp,
         request,
-        clean(body.title, 40, false),
+        sealedWrite
+          ? envelope(body.title, 160, true)
+          : clean(body.title, 40, false),
         lock,
         place,
         lat,
@@ -1703,6 +1806,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         strokes,
         replyTo,
         cleanPaper(body.paper),
+        sealedWrite ? envelope(body.preview, 260) : "",
       );
       if (saved.changes && lock)
         await tell(
@@ -1798,6 +1902,8 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         today,
       );
       if (!letter) fail(404, "편지를 찾지 못했어요.");
+      if (letter.strokes?.startsWith("bh1."))
+        return { sealedStrokes: letter.strokes };
       return {
         strokes: letter.strokes ? JSON.parse(letter.strokes).map(asStroke) : [],
       };
@@ -1850,18 +1956,32 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         ))
       )
         fail(404, "사진을 찾지 못했어요.");
-      if (day > today && !clean(body.title, 40, false))
+      if (
+        day > today &&
+        !(sealedWrite
+          ? envelope(body.title, 160, true)
+          : clean(body.title, 40, false))
+      )
         fail(400, "봉투에 적을 제목을 써 주세요.");
       const strokes =
-        "strokes" in body ? cleanStrokes(body.strokes) : letter.strokes;
+        "strokes" in body
+          ? sealedWrite
+            ? envelope(body.strokes, 5 * 1024 * 1024, true)
+            : cleanStrokes(body.strokes)
+          : letter.strokes;
       await run(
-        "UPDATE letters SET content_version=content_version+1,body=?,title=?,opensOn=?,photo=COALESCE(?,photo),strokes=?,paper=? WHERE id=?",
-        clean(body.body, 6000, !strokes),
-        clean(body.title, 40, false),
+        "UPDATE letters SET content_version=content_version+1,body=?,title=?,opensOn=?,photo=COALESCE(?,photo),strokes=?,paper=?,private_preview=? WHERE id=?",
+        sealedWrite
+          ? envelope(body.body, 24000)
+          : clean(body.body, 6000, !strokes),
+        sealedWrite
+          ? envelope(body.title, 160, true)
+          : clean(body.title, 40, false),
         day,
         photo ?? null,
         strokes,
         "paper" in body ? cleanPaper(body.paper) : letter.paper,
+        sealedWrite ? envelope(body.preview, 260) : "",
         parts[2],
       );
       if (photo === null)

@@ -230,8 +230,8 @@ export default function ItineraryScreen() {
           {(allAreas
             ? areas
             : [
-                ...areas.slice(0, 8),
-                ...(areas.indexOf(area) >= 8 ? [area] : []),
+                ...areas.slice(0, 9),
+                ...(areas.indexOf(area) >= 9 ? [area] : []),
               ]
           ).map((a) => (
             <Chip
@@ -248,7 +248,7 @@ export default function ItineraryScreen() {
         {/* A text link with a chevron, so it never reads as one of the areas. */}
         <Disclosure
           label={
-            allAreas ? "지역 접기" : `다른 지역 ${areas.length - 8}곳 더 보기`
+            allAreas ? "지역 접기" : `다른 지역 ${areas.length - 9}곳 더 보기`
           }
           expanded={allAreas}
           onPress={() => setAllAreas(!allAreas)}

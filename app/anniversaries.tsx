@@ -17,6 +17,8 @@ type Row = {
   days: number;
   note?: string;
   onPress?: () => void;
+  // The "today" line inside 우리 날, counting days together.
+  today?: boolean;
 };
 // TheDayBefore style: D-day ahead, D+ for days gone by.
 const dday = (days: number) =>
@@ -24,7 +26,7 @@ const dday = (days: number) =>
 
 function Rows({ rows }: { rows: Row[] }) {
   // The first day still ahead is the one to look at.
-  const next = rows.findIndex((r) => r.days >= 0);
+  const next = rows.findIndex((r) => r.days >= 0 && !r.today);
   return (
     <Card>
       {rows.map((r, i) => (
@@ -36,15 +38,19 @@ function Rows({ rows }: { rows: Row[] }) {
           style={[ui.row, i > 0 && ui.rule]}
         >
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[styles.bold, r.days < 0 && ui.past]}>{r.title}</Text>
+            <Text
+              style={[styles.bold, r.days < 0 && ui.past, r.today && ui.now]}
+            >
+              {r.title}
+            </Text>
             <Text style={styles.hint}>
-              {spoken(r.date) + (r.note ? ", " + r.note : "")}
+              {spoken(r.date) + (r.note && !r.today ? ", " + r.note : "")}
             </Text>
           </View>
           <Text
             style={[ui.days, r.days < 0 && ui.past, i === next && ui.nextDays]}
           >
-            {dday(r.days)}
+            {r.today ? r.note : dday(r.days)}
           </Text>
         </Pressable>
       ))}
@@ -52,15 +58,7 @@ function Rows({ rows }: { rows: Row[] }) {
   );
 }
 
-function Tabs({
-  tab,
-  onChange,
-  counts,
-}: {
-  tab: Tab;
-  onChange: (tab: Tab) => void;
-  counts: Record<Tab, number>;
-}) {
+function Tabs({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
   const tabs: { key: Tab; label: string }[] = [
     { key: "ours", label: "우리 날" },
     { key: "birthdays", label: "생일" },
@@ -78,7 +76,6 @@ function Tabs({
         >
           <Text style={[styles.bold, tab === t.key && { color: color.paper }]}>
             {t.label}
-            {t.key !== "ours" ? " " + counts[t.key] : ""}
           </Text>
         </Pressable>
       ))}
@@ -96,10 +93,26 @@ export default function Anniversaries() {
   if (!data) return null;
   const { today } = data;
   const together = between(today, data.since) + 1;
-  const ours: Row[] = milestones(data.since, today).map((m) => ({
-    key: m.title,
-    ...m,
-  }));
+  const ours = (
+    [
+      ...milestones(data.since, today).map((m) => ({
+        key: m.title,
+        ...m,
+        ...(m.date === data.since && {
+          note: "눌러서 바꿔요",
+          onPress: () => setSince(true),
+        }),
+      })),
+      {
+        key: "today",
+        title: "오늘",
+        date: today,
+        days: 0,
+        note: `${together}일째`,
+        today: true,
+      },
+    ] as Row[]
+  ).sort((a, b) => a.date.localeCompare(b.date) || (a.today ? -1 : 1));
   const birthdays: Row[] = data.members
     .filter((m) => m.birthday)
     .map((m) => {
@@ -134,23 +147,26 @@ export default function Anniversaries() {
     })
     .sort((a, b) => a.date.localeCompare(b.date));
   const rows = { ours, birthdays, marks }[tab];
+  // The nearest day still ahead across every tab.
+  const next = [...ours, ...birthdays, ...marks]
+    .filter((r) => r.days >= 0 && !r.today)
+    .sort((a, b) => a.days - b.days)[0];
   return (
     <Screen>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`만난 지 ${together}일째, 처음 만난 날 바꾸기`}
-        onPress={() => setSince(true)}
-        style={ui.hero}
-      >
-        <Text style={ui.heroLabel}>만난 지</Text>
-        <Text style={ui.heroDays}>{together}일째</Text>
-        <Text style={styles.text}>{spoken(data.since)}부터</Text>
-      </Pressable>
-      <Tabs
-        tab={tab}
-        onChange={setTab}
-        counts={{ ours: 0, birthdays: birthdays.length, marks: marks.length }}
-      />
+      {next && (
+        <Pressable
+          accessibilityRole={next.onPress ? "button" : undefined}
+          accessibilityLabel={`다가오는 날, ${next.title}, ${spoken(next.date)}, ${dday(next.days)}`}
+          onPress={next.onPress}
+          style={ui.hero}
+        >
+          <Text style={ui.heroLabel}>다가오는 날</Text>
+          <Text style={ui.heroDays}>{dday(next.days)}</Text>
+          <Text style={ui.heroTitle}>{next.title}</Text>
+          <Text style={styles.text}>{spoken(next.date)}</Text>
+        </Pressable>
+      )}
+      <Tabs tab={tab} onChange={setTab} />
       {rows.length > 0 && <Rows rows={rows} />}
       {tab === "birthdays" && (
         <Hint>
@@ -169,7 +185,7 @@ export default function Anniversaries() {
       )}
       <Hint>
         만난 날을 1일째로 세요. 기념일 전날과 당일 아침 9시에 두 사람에게 알려
-        드려요. 위 숫자를 누르면 처음 만난 날을 바꿀 수 있어요.
+        드려요.
       </Hint>
       {adding && <AddMark close={() => setAdding(false)} />}
       {changing && <AddMark mark={changing} close={() => setChanging(null)} />}
@@ -188,6 +204,7 @@ const ui = StyleSheet.create({
   },
   heroLabel: { fontSize: 15, color: color.ink, fontWeight: "600" },
   heroDays: { fontSize: 40, fontWeight: "700", color: color.ink },
+  heroTitle: { fontSize: 20, fontWeight: "700", color: color.ink },
   tabs: { flexDirection: "row", gap: 8 },
   tab: {
     flex: 1,
@@ -214,4 +231,5 @@ const ui = StyleSheet.create({
   days: { fontSize: 15, fontWeight: "700", color: color.ink },
   nextDays: { fontSize: 18, color: color.heart },
   past: { color: color.muted },
+  now: { color: color.green },
 });

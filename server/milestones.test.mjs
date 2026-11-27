@@ -16,6 +16,11 @@ test("milestones count the first day as day 1 and keep the past", () => {
     days: 58,
   });
   assert.equal(find("1주년").date, "2027-07-09");
+  assert.equal(find("처음 만난 날").days, -141);
+  assert.deepEqual(
+    [find("10일").date, find("50일").date],
+    ["2026-07-18", "2026-08-27"],
+  );
   // Three years ahead and no further.
   assert.ok(find("3주년") && !find("4주년"));
   assert.deepEqual(

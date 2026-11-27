@@ -14,10 +14,17 @@ export function inYear(s: string, year: number) {
   return day(new Date(Date.UTC(year, m - 1, Math.min(d, last))));
 }
 
-// Every 100 days to 1000, then every 500 to 10000, and each year to 30:
+// The first day, 10 and 50 days, every 100 days to 1000, then every 500 to 10000, and each year to 30:
 // all past ones, and the future up to three years ahead.
 export function milestones(since: string, today: string): Milestone[] {
-  const list: Milestone[] = [];
+  const list: Milestone[] = [
+    { title: "처음 만난 날", date: since, days: 0 },
+    ...[10, 50].map((n) => ({
+      title: `${n}일`,
+      date: shift(since, n - 1),
+      days: 0,
+    })),
+  ];
   for (let n = 100; n <= 10000; n += n < 1000 ? 100 : 500)
     list.push({ title: `${n}일`, date: shift(since, n - 1), days: 0 });
   const start = Number(since.slice(0, 4));

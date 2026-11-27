@@ -1,3 +1,4 @@
+import { predict, recordOf } from "../../src/cycle.ts";
 import { ComfortChoice } from "../../src/couple-extras";
 import { useDraftExists } from "../../src/letter-drafts";
 import React, { useEffect, useState } from "react";
@@ -87,6 +88,17 @@ export default function Today() {
   const justSent = lastSend?.member === data.me;
   const next = anniversary(data.since, data.today);
   // Member birthdays and hand-made "○○ 생일" marks both count.
+  // Shown only while the partner shares their cycle and it is underway.
+  const shared = data.cycles?.find((c) => c.member !== data.me);
+  const partnerDay = shared
+    ? predict(recordOf(shared.data), data.today)?.during
+    : 0;
+  const careFor = partnerDay
+    ? {
+        name: data.members.find((m) => m.id === shared!.member)?.name ?? "상대",
+        day: partnerDay,
+      }
+    : null;
   const cake = data.upcoming.find(
     (e) => e.days === 0 && e.title.endsWith(" 생일"),
   );
@@ -344,6 +356,14 @@ export default function Today() {
           />
         </View>
       </View>
+      {careFor && (
+        <Card>
+          <Text style={styles.bold}>
+            {careFor.name}님이 그날이에요 ({careFor.day}일째)
+          </Text>
+          <Hint>따뜻한 차 한 잔, 오늘은 일정을 조금 가볍게 잡아 보세요.</Hint>
+        </Card>
+      )}
       {memory && (
         <Card>
           <H>{memory.back}년 전 오늘</H>

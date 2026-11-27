@@ -3,11 +3,13 @@
     "name": "BeHappy",
     "slug": "behappy",
     "scheme": "behappy",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "com.behappy.couple",
+      "supportsTablet": true,
+      "requireFullScreen": true,
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "같은 Wi-Fi의 BeHappy 서버에 연결해 사진과 편지를 공유합니다.",
         "RCTMetroPort": "8431",
@@ -22,10 +24,18 @@
       "expo-secure-store",
       "expo-notifications",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "오늘의 사진을 찍고, 상대 기기의 열쇠 QR을 읽습니다.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "두 사람이 함께 볼 사진을 선택합니다.",
-          "cameraPermission": "두 사람이 함께 볼 오늘의 사진을 촬영합니다.",
+          "cameraPermission": "오늘의 사진을 찍고, 상대 기기의 열쇠 QR을 읽습니다.",
           "microphonePermission": false
         }
       ],

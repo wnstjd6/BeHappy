@@ -4,6 +4,12 @@ import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import { Provider, useRoom } from "../src/data";
 import { SpaceIconProvider } from "../src/space-icon";
+import { TypographyProvider } from "../src/typography";
+import { LogBox } from "react-native";
+
+// RN's native animation module reports the last value of animations that were
+// torn down (switching members remounts every tab); harmless dev-only notice.
+LogBox.ignoreLogs(["Sending `onAnimatedValueUpdate` with no listeners"]);
 
 function Navigation() {
   const { data } = useRoom();
@@ -15,7 +21,16 @@ function Navigation() {
   const connected = Boolean(data);
   useEffect(() => {
     const path = opened?.notification.request.content.data?.path;
-    if (connected && typeof path === "string") router.navigate(path as any);
+    if (
+      connected &&
+      typeof path === "string" &&
+      /^\/(?:|date|letters|quiz|recap|anniversaries|calendar)(?:\?(?:day=\d{4}-\d{2}-\d{2}|write=letter))?$/.test(
+        path,
+      )
+    ) {
+      router.navigate(path as any);
+      Notifications.clearLastNotificationResponse();
+    }
   }, [opened, connected]);
   return (
     <Stack screenOptions={{ headerShown: false }}>
@@ -96,9 +111,11 @@ function Navigation() {
 export default function Layout() {
   return (
     <Provider>
-      <SpaceIconProvider>
-        <Navigation />
-      </SpaceIconProvider>
+      <TypographyProvider>
+        <SpaceIconProvider>
+          <Navigation />
+        </SpaceIconProvider>
+      </TypographyProvider>
     </Provider>
   );
 }

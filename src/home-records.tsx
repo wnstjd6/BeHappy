@@ -1,5 +1,13 @@
+import { RoomPhoto } from "./room-photo";
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { Text } from "./typography";
 import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
@@ -8,6 +16,7 @@ import {
   keyForWrite,
   memberName,
   useRoom,
+  type Photo,
   type Space,
   type Review,
 } from "./data";
@@ -31,56 +40,114 @@ function openDay(day: string) {
 }
 
 export function WeekBlock({ data }: { data: Space }) {
-  const today = asDate(data.today);
-  const start = new Date(today);
-  start.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  const { token } = useRoom();
+  const { fontScale } = useWindowDimensions();
+  const start = asDate(data.today);
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  const album = new Map<string, { cover: Photo; count: number }>();
+  for (const photo of data.photos) {
+    const entry = album.get(photo.day);
+    if (entry) entry.count += 1;
+    else album.set(photo.day, { cover: photo, count: 1 });
+  }
   const marked = new Set([
-    ...data.photos.map((p) => p.day),
     ...data.dates.map((d) => d.day),
+    ...data.itineraries.map((i) => i.day),
     ...data.letters.map((l) => l.opensOn),
     ...data.questions.filter((q) => q.count > 0).map((q) => q.day),
   ]);
   return (
-    <Card>
-      <H>커플 캘린더</H>
-      <View style={{ flexDirection: "row" }}>
+    <View style={[styles.card, record.week]}>
+      <View style={styles.row}>
+        <H>커플 캘린더</H>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="커플 캘린더 전체 보기"
+          onPress={() => openDay(data.today)}
+          style={record.all}
+        >
+          <Text style={record.link}>전체 보기</Text>
+          <SymbolView
+            name={{ ios: "chevron.right", android: "chevron_right" }}
+            size={12}
+            tintColor={color.green}
+          />
+        </Pressable>
+      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={record.weekStrip}
+        contentContainerStyle={record.days}
+      >
         {["월", "화", "수", "목", "금", "토", "일"].map((weekday, i) => {
           const date = new Date(start);
           date.setDate(start.getDate() + i);
           const key = dateKey(date),
             current = key === data.today;
+          const photos = album.get(key);
+          const recorded = marked.has(key);
+          const size = Math.max(44, Math.ceil(20 * fontScale + 12));
           return (
             <Pressable
               key={key}
               accessibilityRole="button"
               accessibilityLabel={
-                key + (marked.has(key) ? " 기록 있음" : " 기록 보기")
+                key +
+                (current ? " 오늘" : "") +
+                (photos
+                  ? " 사진 " + photos.count + "장"
+                  : recorded
+                    ? " 기록 있음"
+                    : " 기록 보기")
               }
               onPress={() => openDay(key)}
-              style={[record.day, current && record.today]}
+              style={({ pressed }) => [
+                record.day,
+                { minWidth: size },
+                pressed && { opacity: 0.76 },
+              ]}
             >
-              <Text style={styles.hint}>{weekday}</Text>
-              <Text style={styles.bold}>{date.getDate()}</Text>
+              <Text style={[styles.hint, current && record.todayText]}>
+                {weekday}
+              </Text>
               <View
                 style={[
-                  record.dot,
-                  {
-                    backgroundColor: marked.has(key)
-                      ? color.green
-                      : "transparent",
-                  },
+                  record.tile,
+                  { minHeight: size },
+                  current && record.today,
+                  current && photos && record.todayPhoto,
                 ]}
-              />
+              >
+                {photos && (
+                  <>
+                    <RoomPhoto
+                      accessible={false}
+                      id={photos.cover.id}
+                      token={token}
+                      small
+                      resizeMode="cover"
+                      style={record.thumbnail}
+                    />
+                    <View style={record.shade} />
+                  </>
+                )}
+                <Text
+                  style={[
+                    record.number,
+                    current && record.todayText,
+                    photos && record.photoNumber,
+                  ]}
+                >
+                  {date.getDate()}
+                </Text>
+                {!photos && recorded && <View style={record.dot} />}
+              </View>
             </Pressable>
           );
         })}
-      </View>
-      <Button
-        secondary
-        title="월간 기록 보기"
-        onPress={() => openDay(data.today)}
-      />
-    </Card>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -94,7 +161,9 @@ function average(data: Space, dateId: string) {
 export function ReviewLine({ data, review }: { data: Space; review: Review }) {
   return (
     <View style={{ gap: 2 }}>
-      <View style={[styles.row, { justifyContent: "flex-start" }]}>
+      <View
+        style={[styles.row, { justifyContent: "flex-start", flexWrap: "wrap" }]}
+      >
         <Text style={styles.bold}>{memberName(data, review.author)}</Text>
         {review.stars > 0 && <Stars value={review.stars} size={14} />}
         <Text style={styles.text}>
@@ -126,8 +195,13 @@ export function PlacesBlock({ data }: { data: Space }) {
           <>
             <Text style={styles.bold}>{latest.first}</Text>
             {average(data, latest.id) > 0 && (
-              <View style={[styles.row, { justifyContent: "flex-start" }]}>
-                <Stars value={Math.round(average(data, latest.id))} />
+              <View
+                style={[
+                  styles.row,
+                  { justifyContent: "flex-start", flexWrap: "wrap" },
+                ]}
+              >
+                <Stars value={average(data, latest.id)} />
                 <Text style={styles.text}>
                   {average(data, latest.id).toFixed(1)}
                 </Text>
@@ -190,7 +264,12 @@ export function FoodsBlock({ data }: { data: Space }) {
     <Card>
       <H>맛집 기록장</H>
       {latest ? (
-        <View style={[styles.row, { justifyContent: "flex-start" }]}>
+        <View
+          style={[
+            styles.row,
+            { justifyContent: "flex-start", flexWrap: "wrap" },
+          ]}
+        >
           <Text style={styles.bold}>{latest.name}</Text>
           <Stars value={latest.stars} size={14} />
         </View>
@@ -308,18 +387,49 @@ export function WishesBlock({ data }: { data: Space }) {
   );
 }
 const record = StyleSheet.create({
-  day: {
-    flex: 1,
-    minHeight: 62,
+  week: { gap: 8, paddingTop: 10, paddingBottom: 14 },
+  all: {
+    minHeight: 44,
+    flexDirection: "row",
+    gap: 3,
+    alignItems: "center",
+    justifyContent: "flex-end",
+  },
+  link: { fontSize: 14, fontWeight: "600", color: color.green },
+  weekStrip: { marginHorizontal: -7 },
+  days: { flexGrow: 1, columnGap: 2 },
+  day: { flex: 1, alignItems: "center", gap: 4 },
+  tile: {
+    width: "100%",
+    borderRadius: radius.photo,
+    overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    gap: 2,
-    borderRadius: radius.control,
-    borderWidth: 1,
-    borderColor: "transparent",
   },
-  today: { borderColor: color.green },
-  dot: { width: 4, height: 4, borderRadius: 2 },
+  today: { backgroundColor: color.mint },
+  todayPhoto: { borderWidth: 2, borderColor: color.green },
+  todayText: { color: color.green, fontWeight: "700" },
+  number: { fontSize: 17, fontWeight: "600", color: color.ink },
+  thumbnail: { position: "absolute", width: "100%", height: "100%" },
+  shade: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "rgba(17,29,18,0.42)",
+  },
+  photoNumber: {
+    color: color.paper,
+    fontWeight: "700",
+    textShadowColor: "rgba(0,0,0,0.7)",
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
+  },
+  dot: {
+    position: "absolute",
+    bottom: 3,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: color.green,
+  },
   wish: {
     flexDirection: "row",
     gap: 12,

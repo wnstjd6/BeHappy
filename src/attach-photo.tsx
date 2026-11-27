@@ -1,14 +1,17 @@
+import { RoomPhoto } from "./room-photo";
 import React from "react";
-import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Text } from "./typography";
 import * as Picker from "expo-image-picker";
-import { keyForWrite, photoSource, useRoom } from "./data";
+import { keyForWrite, useRoom } from "./data";
 import { Button, color, radius, styles, useSubmit } from "./ui";
 
 export function AttachedPhoto({ id, label }: { id: string; label: string }) {
   const { token } = useRoom();
   return (
-    <Image
-      source={photoSource(id, token)}
+    <RoomPhoto
+      id={id}
+      token={token}
       accessibilityLabel={label}
       resizeMode="cover"
       style={attach.photo}

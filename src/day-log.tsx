@@ -1,14 +1,15 @@
+import { RoomPhoto } from "./room-photo";
 import React, { useState } from "react";
 import {
   Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
+  useWindowDimensions,
   View,
 } from "react-native";
-import { photoSource, useRoom, type Photo, type Question } from "./data";
+import { Text } from "./typography";
+import { useRoom, type Photo, type Question } from "./data";
 import {
   Button,
   Entry,
@@ -23,11 +24,14 @@ import {
 // A small initial badge: green for me, coral for my partner, everywhere.
 export function Who({ id }: { id: string }) {
   const { data } = useRoom();
+  const { fontScale } = useWindowDimensions();
+  const diameter = Math.max(26, Math.ceil(17 * fontScale + 6));
   const name = data!.members.find((m) => m.id === id)?.name ?? "?";
   return (
     <View
       style={[
         log.badge,
+        { width: diameter, height: diameter, borderRadius: diameter / 2 },
         { backgroundColor: id === data!.me ? color.green : color.heart },
       ]}
     >
@@ -86,10 +90,7 @@ export function DayLog({
                       accessibilityLabel={`${m.name}의 사진${set.length > 1 ? ` ${n + 1} / ${set.length}` : ""}`}
                       onPress={() => open(p)}
                     >
-                      <Image
-                        source={photoSource(p.id, token)}
-                        style={log.photo}
-                      />
+                      <RoomPhoto id={p.id} token={token} style={log.photo} />
                       {set.length > 1 && (
                         <Text style={log.count}>
                           {n + 1}/{set.length}
@@ -249,9 +250,6 @@ const log = StyleSheet.create({
   who: { fontFamily: hand, fontSize: 18, color: color.ink },
   person: { gap: 10 },
   badge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
   },

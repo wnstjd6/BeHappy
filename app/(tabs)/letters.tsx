@@ -1,7 +1,12 @@
-import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Bookmarks } from "../../src/couple-extras";
+import { useDraftExists } from "../../src/letter-drafts";
+import React, { useEffect, useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Text } from "../../src/typography";
+import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
+  request,
   asDate,
   memberName,
   unread,
@@ -32,11 +37,44 @@ const day = (key: string) =>
 const filters = ["전체", "받은 편지", "보낸 편지"] as const;
 
 export default function Letters() {
-  const { data } = useRoom();
+  const { data, token } = useRoom();
   const [mode, setMode] = useState<"night" | "special" | null>(null),
     [selected, setSelected] = useState<Letter | null>(null),
     [filter, setFilter] = useState<(typeof filters)[number]>("전체"),
     [query, setQuery] = useState("");
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  useEffect(() => {
+    if (!id || !data) return;
+    const requested = data.letters.find((l) => l.id === id);
+    if (requested) setSelected(requested);
+    router.setParams({ id: undefined });
+  }, [id, data]);
+  const nightDraft = useDraftExists(data?.me, "night");
+  const specialDraft = useDraftExists(data?.me, "scheduled");
+  const [results, setResults] = useState<{ q: string; ids: string[] } | null>(
+    null,
+  );
+  const q = query.trim().slice(0, 200);
+  useEffect(() => {
+    let live = true;
+    if (!q) {
+      setResults(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void request("/letters/search?q=" + encodeURIComponent(q), token)
+        .then((r) => {
+          if (live) setResults({ q, ids: r.ids });
+        })
+        .catch(() => {
+          if (live) setResults(null);
+        });
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [q, token, data?.letters]);
   if (!data) return null;
   const partner = data.members.find((m) => m.id !== data.me)?.name ?? "너";
   // Every word must appear in the title, the opened text or the writer's name.
@@ -48,12 +86,13 @@ export default function Letters() {
         : filter === "보낸 편지"
           ? l.author === data.me
           : true) &&
-      words.every((w) =>
-        [l.title, l.body ?? "", memberName(data, l.author)]
-          .join(" ")
-          .toLowerCase()
-          .includes(w),
-      ),
+      ((results?.q === q && results.ids.includes(l.id)) ||
+        words.every((w) =>
+          [l.title, l.body ?? "", memberName(data, l.author)]
+            .join(" ")
+            .toLowerCase()
+            .includes(w),
+        )),
   );
   const waits = (l: Letter) => l.opensOn > data.today || !!lockNote(l);
   const waiting = shown.filter(waits);
@@ -69,15 +108,18 @@ export default function Letters() {
       <Title>우리 편지함</Title>
       <Envelope
         note={"To. " + partner}
-        label="밤 편지지 꺼내기"
+        label={nightDraft ? "쓰던 밤 편지 이어 쓰기" : "밤 편지 쓰기"}
+        action={nightDraft ? "이어 쓰기" : "밤 편지 쓰기"}
         onPress={() => setMode("night")}
       />
-      <Button title="밤 편지 쓰기" onPress={() => setMode("night")} />
       <Button
         secondary
-        title="기념일에 열 편지 쓰기"
+        title={
+          specialDraft ? "쓰던 기념일 편지 이어 쓰기" : "기념일에 열 편지 쓰기"
+        }
         onPress={() => setMode("special")}
       />
+      <Bookmarks open={setSelected} />
       <H>주고받은 편지</H>
       {!data.letters.length ? (
         <View style={box.empty}>
@@ -193,6 +235,14 @@ function Row({
       <View style={{ flex: 1, gap: 2 }}>
         <View style={[styles.row, { justifyContent: "flex-start", gap: 6 }]}>
           {fresh && <View style={box.dot} />}
+          {!!l.replyTo && (
+            <SymbolView
+              name={{ ios: "arrowshape.turn.up.left", android: "reply" }}
+              size={13}
+              accessibilityLabel="답장"
+              tintColor={color.muted}
+            />
+          )}
           <Text style={[styles.bold, { flexShrink: 1 }]} numberOfLines={1}>
             {headline}
           </Text>

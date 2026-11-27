@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: behappy-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev --ignore-scripts --no-audit
+    startCommand: node dist/main.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 24
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: KAKAO_REST_KEY
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: BEHAPPY_STORAGE_EMAIL
+        sync: false
+      - key: BEHAPPY_STORAGE_PASSWORD
+        sync: false
+      - key: BEHAPPY_REQUIRE_E2EE
+        value: "1"
+      - key: BEHAPPY_SETUP_CODE
+        generateValue: true
+      - key: BEHAPPY_CRON_SECRET
+        generateValue: true

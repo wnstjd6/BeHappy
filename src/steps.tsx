@@ -1,15 +1,29 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { Text } from "./typography";
 import { color } from "./ui";
 
 // Numbered stops joined by a thin line, so the walking order reads at a glance.
 export function Steps({ children }: { children: React.ReactNode[] }) {
+  const { fontScale } = useWindowDimensions();
+  const diameter = Math.max(26, Math.ceil(20 * fontScale + 6));
   return (
     <View>
       {children.map((child, n) => (
         <View key={n} style={step.row}>
-          <View style={step.rail}>
-            <Text style={step.number}>{n + 1}</Text>
+          <View style={[step.rail, { width: diameter }]}>
+            <View
+              style={[
+                step.circle,
+                {
+                  width: diameter,
+                  height: diameter,
+                  borderRadius: diameter / 2,
+                },
+              ]}
+            >
+              <Text style={step.number}>{n + 1}</Text>
+            </View>
             {n < children.length - 1 && (
               // A column of dots: RN can't dash a single border side on iOS.
               <View style={step.line}>
@@ -31,20 +45,15 @@ export function Steps({ children }: { children: React.ReactNode[] }) {
 
 const step = StyleSheet.create({
   row: { flexDirection: "row", gap: 12 },
-  rail: { width: 26, alignItems: "center", paddingTop: 2 },
-  number: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+  rail: { alignItems: "center", paddingTop: 2 },
+  circle: {
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 1.5,
     borderColor: color.green,
     backgroundColor: color.paper,
-    color: color.green,
-    fontWeight: "700",
-    textAlign: "center",
-    lineHeight: 23,
-    overflow: "hidden",
   },
+  number: { color: color.green, fontWeight: "700", fontSize: 15 },
   line: { flex: 1, width: 2, overflow: "hidden", marginVertical: 4 },
   dots: { position: "absolute", top: 0, left: 0, gap: 3 },
   dot: { width: 2, height: 3, borderRadius: 1, backgroundColor: color.green },

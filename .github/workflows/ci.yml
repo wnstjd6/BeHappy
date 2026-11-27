@@ -7,9 +7,24 @@ on:
   push:
     branches: [develop, main]
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: behappy_ci
+          POSTGRES_DB: behappy_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      BEHAPPY_TEST_DATABASE_URL: postgres://postgres:behappy_ci@127.0.0.1:5432/behappy_ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,9 +38,29 @@ jobs:
         run: |
           npm ci
           npm ci --prefix server
+      - name: Expo Router 링크 디코딩
+        run: |
+          node - <<'NODE'
+          const assert = require('node:assert/strict');
+          const query = require('query-string');
+          assert.equal(query.parse('place=%EC%B9%B4%ED%8E%98').place, '카페');
+          assert.equal(query.parse('place=%broken+%EC%B9%B4%ED%8E%98').place, '%broken 카페');
+          NODE
       - name: 타입 검사
         run: npm run check
       - name: iOS 번들
         run: npx expo export --platform ios --output-dir /tmp/bundle
       - name: 서버 빌드와 테스트
         run: npm test
+      - name: PostgreSQL에서 기존 서비스 테스트 다시 실행
+        working-directory: server
+        run: BEHAPPY_SERVICE_TEST_DATABASE_URL="$BEHAPPY_TEST_DATABASE_URL" node --test service.test.mjs
+      - name: 서로 다른 두 네트워크에서 실시간 코스 편집
+        run: bash scripts/test-itinerary-networks.sh
+      - name: 앱과 서버 의존성 보안 검사
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          npm audit --audit-level=high || status=1
+          npm audit --prefix server --audit-level=high || status=1
+          exit "$status"

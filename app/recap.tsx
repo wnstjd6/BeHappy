@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { Text } from "../src/typography";
 import { SymbolView } from "expo-symbols";
 import { localDay, useRoom } from "../src/data";
 import { Card, H, Hint, Pic, Screen, color, radius, styles } from "../src/ui";

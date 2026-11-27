@@ -1,5 +1,7 @@
+import { RoomPhoto } from "../../src/room-photo";
 import React, { useEffect, useMemo, useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Text } from "../../src/typography";
 import { ReviewLine } from "../../src/home-records";
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView } from "expo-symbols";
@@ -8,7 +10,6 @@ import {
   dateKey,
   dayDiff,
   memberName,
-  photoSource,
   useRoom,
   type DateLog,
   type Letter,
@@ -61,7 +62,9 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
       <Hint>별점을 매겨 주세요.</Hint>
       <Stars value={stars} onChange={setStars} size={26} />
       <Hint>다시 가고 싶은 곳인가요?</Hint>
-      <View style={styles.row}>
+      <View
+        style={[styles.row, { justifyContent: "flex-start", flexWrap: "wrap" }]}
+      >
         <Button
           secondary={again !== true}
           title="또 갈래요"
@@ -100,6 +103,9 @@ function Review({ item, close }: { item: DateLog; close: () => void }) {
   );
 }
 export default function Calendar() {
+  const { fontScale, width } = useWindowDimensions();
+  const cell = [cal.cell, { height: Math.max(70, 55 * fontScale) }];
+  const narrowDate = (Math.min(width, 640) - 40) / 7 / fontScale < 39;
   const { data, token } = useRoom();
   const params = useLocalSearchParams<{ day?: string; review?: string }>();
   const [selected, setSelected] = useState(data!.today),
@@ -113,8 +119,10 @@ export default function Calendar() {
     [marking, setMarking] = useState(false);
   useEffect(() => {
     if (params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day)) {
+      setQuery("");
       setSelected(params.day);
       setMonth(params.day.slice(0, 7));
+      router.setParams({ day: "" });
     }
   }, [params.day]);
   // Coming back from "다녀왔어요": open the rating sheet right away.
@@ -269,7 +277,7 @@ export default function Calendar() {
               </Text>
             ))}
             {days.map((d, i) => {
-              if (!d) return <View key={i} style={cal.cell} />;
+              if (!d) return <View key={i} style={cell} />;
               const dayPhotos = photos.get(d) || [],
                 chosen = selected === d,
                 today = d === data!.today;
@@ -286,13 +294,15 @@ export default function Calendar() {
                   }
                   key={i}
                   onPress={() => setSelected(d)}
-                  style={cal.cell}
+                  style={cell}
                 >
                   <View style={[cal.box, chosen && cal.boxChosen]}>
                     {dayPhotos.length > 0 && (
                       // A day with photos fills its cell with the cover, plus how many more.
-                      <Image
-                        source={photoSource(dayPhotos[0].id, token)}
+                      <RoomPhoto
+                        id={dayPhotos[0].id}
+                        token={token}
+                        small
                         style={StyleSheet.absoluteFill}
                       />
                     )}
@@ -300,10 +310,25 @@ export default function Calendar() {
                       style={[
                         cal.label,
                         dayPhotos.length > 0 && cal.labelOnPhoto,
+                        narrowDate && {
+                          paddingHorizontal: 0,
+                          alignSelf: "center",
+                        },
                       ]}
                     >
-                      <Text style={cal.numberText}>{Number(d.slice(-2))}</Text>
-                      {today && <View style={cal.todayDot} />}
+                      <Text
+                        maxFontSizeMultiplier={Math.max(
+                          1,
+                          (Math.min(width, 640) - 40) / 7 / 25,
+                        )}
+                        style={[
+                          cal.numberText,
+                          today && { color: color.green },
+                        ]}
+                      >
+                        {Number(d.slice(-2))}
+                      </Text>
+                      {today && !narrowDate && <View style={cal.todayDot} />}
                     </View>
                     {dayPhotos.length > 1 && (
                       <Text style={cal.more}>+{dayPhotos.length - 1}</Text>
@@ -489,7 +514,7 @@ const cal = StyleSheet.create({
     fontSize: 14,
     paddingBottom: 6,
   },
-  cell: { width: "14.2857%", height: 70, padding: 2 },
+  cell: { width: "14.2857%", padding: 2 },
   // Selected day: the whole cell gets a dark green frame; today: a small green dot.
   box: {
     flex: 1,
@@ -507,9 +532,8 @@ const cal = StyleSheet.create({
   labelOnPhoto: {
     position: "absolute",
     top: 3,
-    left: 3,
-    paddingHorizontal: 6,
-    height: 22,
+    paddingHorizontal: 3,
+    minHeight: 22,
     borderRadius: 11,
     backgroundColor: color.paper,
   },

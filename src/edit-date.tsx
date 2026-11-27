@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Alert, Pressable, ScrollView, Text } from "react-native";
+import { Alert, Pressable, ScrollView } from "react-native";
+import { Text } from "./typography";
 import { useRoom, type DateLog } from "./data";
 import {
   Button,

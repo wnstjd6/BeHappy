@@ -5,6 +5,8 @@ name: DB
 on:
   push:
     branches: [main]
+  # Actions 탭에서 'Run workflow'로 직접 돌려 볼 수 있다.
+  workflow_dispatch:
 
 permissions:
   contents: read

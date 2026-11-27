@@ -181,7 +181,13 @@ export default function Dates() {
   const place = fromSaved ? saved[cursor % saved.length].place : course.first;
   return (
     <Screen scrollRef={scroll}>
-      <Title>일단 만나</Title>
+      <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+        <Title>데이트</Title>
+        <Button
+          title="함께 코스 짜기"
+          onPress={() => router.push("/itinerary")}
+        />
+      </View>
       <PlanStatus />
       {data.meet.partnerAsked && area !== MID && (
         <Hint>
@@ -363,21 +369,39 @@ export default function Dates() {
           </Text>
         </Pressable>
       </View>
-      <MealPicker />
       <View style={[styles.card, tk.note]}>
         <View style={tk.rings}>
           {Array.from({ length: 9 }, (_, i) => (
             <View key={i} style={tk.ring} />
           ))}
         </View>
-        <View style={[styles.row, { justifyContent: "flex-start", gap: 8 }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="공동 코스 노트 열기"
+          style={[styles.row, { minHeight: 44, gap: 8 }]}
+          onPress={() => router.push("/itinerary")}
+        >
+          <View
+            style={{
+              flex: 1,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <SymbolView
+              name={{ ios: "pencil.line", android: "edit" }}
+              size={20}
+              tintColor={color.green}
+            />
+            <H>함께 짜는 코스</H>
+          </View>
           <SymbolView
-            name={{ ios: "pencil.line", android: "edit" }}
-            size={20}
+            name={{ ios: "chevron.right", android: "chevron_right" }}
+            size={15}
             tintColor={color.green}
           />
-          <H>함께 짜는 코스</H>
-        </View>
+        </Pressable>
         <PlacePicks />
         {upcoming.length ? (
           upcoming.map((i) => (
@@ -399,12 +423,8 @@ export default function Dates() {
         ) : (
           <Hint>가고 싶은 곳을 하나씩 보태서 둘만의 코스를 만들어요.</Hint>
         )}
-        <Button
-          secondary
-          title="함께 코스 짜기"
-          onPress={() => router.push("/itinerary")}
-        />
       </View>
+      <MealPicker />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`우리 데이트 지도, 다녀온 동네 ${pins.length}곳`}

@@ -1424,13 +1424,17 @@ test("a letter can wait for a place or a hard day, and only the partner can open
     async () => await open(a, place.id, cafe),
     (e) => e.status === 404,
   );
-  // About 1km away is too far; ~100m is close enough.
+  // One metre on either side of the 200 m boundary.
+  const northOfCafe = (metres) => ({
+    lat: cafe.lat + (metres / 6_371_000) * (180 / Math.PI),
+    lng: cafe.lng,
+  });
   await assert.rejects(
-    async () => await open(b, place.id, { lat: 37.5653, lng: 126.9236 }),
+    async () => await open(b, place.id, northOfCafe(201)),
     (e) => e.status === 403,
   );
   assert.equal((await state(b)).letters[1].body, null);
-  await open(b, place.id, { lat: 37.5572, lng: 126.9236 });
+  await open(b, place.id, northOfCafe(199));
   await open(b, hard.id, {});
   const [h2, p2] = (await state(b)).letters;
   assert.deepEqual([p2.body, h2.body], ["여기서 처음 만났지", "힘내"]);

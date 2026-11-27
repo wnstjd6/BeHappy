@@ -1047,6 +1047,10 @@ function actions({ get, all, run, files }, clock, messages, dev) {
           log: courseLogs.get(i.id) ?? [],
         })),
         marks,
+        likes: await all(
+          "SELECT id,text,createdAt FROM likes WHERE author=? ORDER BY createdAt DESC",
+          me.id,
+        ),
         upcoming: upcoming(room.since, today, await datesOf(me.room)),
         foods: await all(
           "SELECT id,author,name,note,stars,day,photo FROM foods WHERE room=? ORDER BY day DESC,rowid DESC",
@@ -1133,8 +1137,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         blood = body.blood ?? "";
       if (birthday !== "" && !(validDay(birthday) && birthday <= today))
         fail(400, "생일 날짜를 확인해 주세요.");
-      if (!/^((A|B|O|AB)-?)?$/.test(blood))
-        fail(400, "혈액형을 골라 주세요.");
+      if (!/^((A|B|O|AB)-?)?$/.test(blood)) fail(400, "혈액형을 골라 주세요.");
       await run(
         "UPDATE members SET birthday=?,blood=? WHERE id=?",
         birthday,
@@ -1333,13 +1336,66 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         );
       return { ok: true, sent: result.sent, retryAfterMs: result.retryAfterMs };
     }
-    if (method === "POST" && path === "/marks") {
+    const [, kind, itemId, extra] = path.split("/");
+    const markDay = () => {
       const day = body.day;
       if (!validDay(day)) fail(400, "기념일 날짜를 확인해 주세요.");
       if (typeof body.yearly !== "boolean")
         fail(400, "매년 반복할지 선택해 주세요.");
       if (!body.yearly && day < today)
         fail(400, "지난 날짜는 매년 반복으로 남겨 주세요.");
+      return day;
+    };
+    if (method === "PUT" && kind === "marks" && itemId && extra === undefined) {
+      const day = markDay();
+      const changed = await run(
+        "UPDATE marks SET title=?,day=?,yearly=? WHERE id=? AND room=?",
+        clean(body.title, 30),
+        day,
+        Number(body.yearly),
+        itemId,
+        me.room,
+      );
+      if (!changed.changes) fail(404, "기념일을 찾지 못했어요.");
+      return { ok: true };
+    }
+    // Notes on what the partner likes stay with their writer, so gifts can be a surprise.
+    if (method === "POST" && path === "/likes") {
+      await run(
+        "INSERT INTO likes VALUES(?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        randomUUID(),
+        me.room,
+        me.id,
+        clean(body.text, 200),
+        new Date(+clock()).toISOString(),
+        clean(body.request, 100),
+      );
+      return { ok: true };
+    }
+    if (
+      (method === "PUT" || method === "DELETE") &&
+      kind === "likes" &&
+      itemId &&
+      extra === undefined
+    ) {
+      const changed =
+        method === "PUT"
+          ? await run(
+              "UPDATE likes SET text=? WHERE id=? AND author=?",
+              clean(body.text, 200),
+              itemId,
+              me.id,
+            )
+          : await run(
+              "DELETE FROM likes WHERE id=? AND author=?",
+              itemId,
+              me.id,
+            );
+      if (!changed.changes) fail(404, "메모를 찾지 못했어요.");
+      return { ok: true };
+    }
+    if (method === "POST" && path === "/marks") {
+      const day = markDay();
       await run(
         "INSERT INTO marks VALUES(?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),

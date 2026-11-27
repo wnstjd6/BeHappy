@@ -747,6 +747,66 @@ test("each partner keeps a birthday and blood type; the partner hears a week ahe
     ),
   );
 });
+test("anniversaries can be edited, and notes on what a partner likes stay private", async (t) => {
+  const service = createService(
+    ":memory:",
+    () => new Date("2026-06-02T01:00:00Z"),
+  );
+  t.after(async () => await service.close());
+  const r = service.handle;
+  const a = (await r("POST", "/rooms", null, create)).token;
+  const b = (
+    await r("POST", "/join", null, {
+      invite: (await r("GET", "/state", a)).invite,
+      name: "이든",
+    })
+  ).token;
+  await r("POST", "/marks", a, {
+    title: "첫 여행",
+    day: "2026-07-01",
+    yearly: false,
+    request: "m",
+  });
+  const [mark] = (await r("GET", "/state", b)).marks;
+  await r("PUT", "/marks/" + mark.id, b, {
+    title: "첫 제주 여행",
+    day: "2025-07-02",
+    yearly: true,
+  });
+  assert.deepEqual(
+    (await r("GET", "/state", a)).upcoming.find((e) => e.id === mark.id),
+    { id: mark.id, title: "첫 제주 여행", date: "2026-07-02", days: 30 },
+  );
+  await assert.rejects(
+    async () =>
+      await r("PUT", "/marks/" + mark.id, a, {
+        title: "x",
+        day: "2025-01-01",
+        yearly: false,
+      }),
+    (e) => e.status === 400,
+  );
+  await r("POST", "/likes", a, { text: "딸기 케이크", request: "l" });
+  await r("POST", "/likes", a, { text: "딸기 케이크", request: "l" });
+  const [like] = (await r("GET", "/state", a)).likes;
+  assert.equal((await r("GET", "/state", a)).likes.length, 1);
+  assert.deepEqual((await r("GET", "/state", b)).likes, []);
+  for (const [method, body] of [
+    ["PUT", { text: "x" }],
+    ["DELETE", {}],
+  ])
+    await assert.rejects(
+      async () => await r(method, "/likes/" + like.id, b, body),
+      (e) => e.status === 404,
+    );
+  await r("PUT", "/likes/" + like.id, a, { text: "딸기 생크림 케이크" });
+  assert.equal(
+    (await r("GET", "/state", a)).likes[0].text,
+    "딸기 생크림 케이크",
+  );
+  await r("DELETE", "/likes/" + like.id, a, {});
+  assert.deepEqual((await r("GET", "/state", a)).likes, []);
+});
 test("streak counts consecutive days both partners answered, keeping yesterday's run until today ends", async (t) => {
   const { a, b, r, state, move } = await fixture(t);
   const answer = async (token) =>

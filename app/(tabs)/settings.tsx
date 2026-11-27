@@ -105,6 +105,11 @@ export default function Settings() {
               <Text style={styles.bold}>함께하는 사람</Text>
               <Text style={styles.text}>{m.name}</Text>
               <Text style={styles.hint}>{profileLine(m)}</Text>
+              <Button
+                secondary
+                title={m.name + "님이 좋아하는 것 메모"}
+                onPress={() => router.push("/likes")}
+              />
             </View>
           ))}
       </Card>

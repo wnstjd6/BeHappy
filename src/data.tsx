@@ -180,6 +180,8 @@ export type Space = {
     day: string;
     yearly: number;
   }[];
+  // Only my own notes; the server never sends the partner's.
+  likes: { id: string; text: string; createdAt: string }[];
   upcoming: { id: string | null; title: string; date: string; days: number }[];
   questions: Question[];
   streak: number;
@@ -461,6 +463,7 @@ export function Provider({ children }: { children: React.ReactNode }) {
               wishes: state.wishes ?? [],
               foods: state.foods ?? [],
               marks: state.marks ?? [],
+              likes: state.likes ?? [],
               streak: state.streak ?? 0,
               nudge: state.nudge ?? null,
               plans: state.plans ?? [],

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Alert, View } from "react-native";
 import { Text } from "../src/typography";
-import { useRoom } from "../src/data";
+import { useRoom, type Space } from "../src/data";
 import { EditSince } from "../src/edit-since";
 import { AddMark } from "../src/add-mark";
 import {
@@ -19,6 +19,7 @@ export default function Anniversaries() {
   const { data, write } = useRoom();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [changing, setChanging] = useState<Space["marks"][number] | null>(null);
   const { busy, run } = useSubmit();
   if (!data) return null;
   function remove(id: string, title: string) {
@@ -59,17 +60,39 @@ export default function Anniversaries() {
               {event.days ? "D−" + event.days : "D-DAY"}
             </Text>
           </View>
-          {event.id && (
-            <Button
-              secondary
-              title="지우기"
-              disabled={busy}
-              onPress={() => remove(event.id!, event.title)}
-            />
+          {event.id ? (
+            <View style={[styles.row, { gap: 8 }]}>
+              <View style={{ flex: 1 }}>
+                <Button
+                  secondary
+                  title="고치기"
+                  onPress={() =>
+                    setChanging(
+                      data.marks.find((m) => m.id === event.id) ?? null,
+                    )
+                  }
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button
+                  secondary
+                  title="지우기"
+                  disabled={busy}
+                  onPress={() => remove(event.id!, event.title)}
+                />
+              </View>
+            </View>
+          ) : (
+            event.title.endsWith(" 생일") && (
+              <Hint>
+                생일은 설정의 &apos;내 생일과 혈액형&apos;에서 바꿔요.
+              </Hint>
+            )
           )}
         </Card>
       ))}
       {adding && <AddMark close={() => setAdding(false)} />}
+      {changing && <AddMark mark={changing} close={() => setChanging(null)} />}
       {editing && <EditSince close={() => setEditing(false)} />}
     </Screen>
   );

@@ -366,6 +366,11 @@ class CoupleController {
     return this.store.handle(req, "/me/name");
   }
 
+  @Put("me/profile")
+  editProfile(@Req() req: Request) {
+    return this.store.handle(req, "/me/profile");
+  }
+
   @Put("room/since")
   since(@Req() req: Request) {
     return this.store.handle(req, "/room/since");

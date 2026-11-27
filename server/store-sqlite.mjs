@@ -41,6 +41,8 @@ export function sqliteStore(path) {
   addColumn("letters", "private_preview", "TEXT NOT NULL DEFAULT ''");
   addColumn("rooms", "notified", "TEXT");
   addColumn("members", "push", "TEXT");
+  addColumn("members", "birthday", "TEXT NOT NULL DEFAULT ''");
+  addColumn("members", "blood", "TEXT NOT NULL DEFAULT ''");
   addColumn("dates", "area", "TEXT NOT NULL DEFAULT ''");
   addColumn("reviews", "stars", "INTEGER NOT NULL DEFAULT 0");
   addColumn("reviews", "photo", "TEXT");

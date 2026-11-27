@@ -193,7 +193,7 @@ export type Space = {
   zone: string;
   since: string;
   invite: string | null;
-  members: { id: string; name: string }[];
+  members: { id: string; name: string; birthday: string; blood: string }[];
   photos: Photo[];
   letters: Letter[];
   // Only the midpoint of both shared positions, never the partner's own.

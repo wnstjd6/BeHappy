@@ -395,6 +395,21 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       "SELECT id,author,title,day,yearly FROM marks WHERE room=? ORDER BY day",
       room,
     );
+  // Birthdays ride along as yearly marks with no id, so they cannot be deleted.
+  const datesOf = async (room) => [
+    ...(await marksOf(room)),
+    ...(
+      await all(
+        "SELECT name,birthday FROM members WHERE room=? AND birthday<>'' ORDER BY rowid",
+        room,
+      )
+    ).map((m) => ({
+      id: null,
+      title: m.name + " 생일",
+      day: m.birthday,
+      yearly: 1,
+    })),
+  ];
   // Morning reminders: once per room-local day, from 9 a.m.
   async function tick() {
     const now = clock();
@@ -422,7 +437,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
           "한 달 동안 함께 남긴 것들을 모아 봤어요.",
           "/recap",
         );
-      for (const e of upcoming(room.since, today, await marksOf(room.id))) {
+      for (const e of upcoming(room.since, today, await datesOf(room.id))) {
         if (e.date === today)
           await pushTo(
             room.id,
@@ -440,6 +455,19 @@ function actions({ get, all, run, files }, clock, messages, dev) {
             "/anniversaries",
           );
       }
+      // A week ahead, only the partner hears about it, so a gift can stay a surprise.
+      for (const m of await all(
+        "SELECT id,name,birthday FROM members WHERE room=? AND birthday<>''",
+        room.id,
+      ))
+        if (nextYearly(m.birthday, today) === shiftDay(today, 7))
+          await pushTo(
+            room.id,
+            m.id,
+            `일주일 뒤는 ${m.name}님 생일이에요`,
+            "선물이나 편지를 미리 준비해 볼까요?",
+            "/anniversaries",
+          );
       if (
         await get(
           "SELECT 1 FROM plans WHERE room=? AND day=? AND status='accepted'",
@@ -1019,7 +1047,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
           log: courseLogs.get(i.id) ?? [],
         })),
         marks,
-        upcoming: upcoming(room.since, today, marks),
+        upcoming: upcoming(room.since, today, await datesOf(me.room)),
         foods: await all(
           "SELECT id,author,name,note,stars,day,photo FROM foods WHERE room=? ORDER BY day DESC,rowid DESC",
           me.room,
@@ -1035,7 +1063,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         since: room.since,
         invite: room.invite,
         members: await all(
-          "SELECT id,name FROM members WHERE room=? ORDER BY rowid",
+          "SELECT id,name,birthday,blood FROM members WHERE room=? ORDER BY rowid",
           me.room,
         ),
         photos: await all(
@@ -1096,6 +1124,21 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       await run(
         "UPDATE members SET name=? WHERE id=?",
         clean(body.name, 24),
+        me.id,
+      );
+      return { ok: true };
+    }
+    if (method === "PUT" && path === "/me/profile") {
+      const birthday = body.birthday ?? "",
+        blood = body.blood ?? "";
+      if (birthday !== "" && !(validDay(birthday) && birthday <= today))
+        fail(400, "생일 날짜를 확인해 주세요.");
+      if (!["", "A", "B", "O", "AB"].includes(blood))
+        fail(400, "혈액형을 골라 주세요.");
+      await run(
+        "UPDATE members SET birthday=?,blood=? WHERE id=?",
+        birthday,
+        blood,
         me.id,
       );
       return { ok: true };

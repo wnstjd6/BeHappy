@@ -86,6 +86,10 @@ export default function Today() {
   if (!data) return null;
   const justSent = lastSend?.member === data.me;
   const next = anniversary(data.since, data.today);
+  // Member birthdays and hand-made "○○ 생일" marks both count.
+  const cake = data.upcoming.find(
+    (e) => e.days === 0 && e.title.endsWith(" 생일"),
+  );
   const todayPhotos = data.photos.filter((photo) => photo.day === data.today);
   const nightAction = nightDraft ? "쓰던 밤 편지 이어 쓰기" : "밤 편지 쓰기";
   const other = data.members.find((m) => m.id !== data.me);
@@ -263,7 +267,12 @@ export default function Today() {
   };
   return (
     <Screen>
-      <View style={[homeStyles.cover, { backgroundColor: cover.cover }]}>
+      <View
+        style={[
+          homeStyles.cover,
+          { backgroundColor: cake ? color.peach : cover.cover },
+        ]}
+      >
         <View style={styles.row}>
           <View>
             <SpaceIcon size={48} />
@@ -299,6 +308,13 @@ export default function Today() {
           </Pressable>
         </View>
         <View style={[styles.row, homeStyles.message]}>
+          {cake && !justSent && !missed && (
+            <SymbolView
+              name={{ ios: "birthday.cake.fill", android: "cake" }}
+              size={30}
+              tintColor={color.heart}
+            />
+          )}
           <View style={{ flex: 1, gap: 3 }}>
             {!justSent && missed && (
               <Text style={homeStyles.stamp}>{missed}</Text>
@@ -313,7 +329,9 @@ export default function Today() {
                   : "마음을 남겼어요"
                 : missed
                   ? `${other?.name ?? "상대"}님이 보고 싶대요`
-                  : `${next.count}주년까지 ${dayDiff(next.date, data.today)}일`}
+                  : cake
+                    ? `오늘은 ${cake.title}이에요`
+                    : `${next.count}주년까지 ${dayDiff(next.date, data.today)}일`}
             </Text>
           </View>
           <MissYouButton

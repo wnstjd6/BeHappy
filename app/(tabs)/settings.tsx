@@ -7,7 +7,12 @@ import { version } from "../../package.json";
 import { PrivacySettings } from "../../src/privacy-settings";
 import { NightReminder } from "../../src/night-reminder";
 import { request, useRoom } from "../../src/data";
-import { RenameMe, RenameSpace } from "../../src/rename-space";
+import {
+  EditProfile,
+  RenameMe,
+  RenameSpace,
+  profileLine,
+} from "../../src/rename-space";
 import { EditSince } from "../../src/edit-since";
 import { exportRecords } from "../../src/export";
 import { HomeEditor } from "../../src/home-editor";
@@ -48,9 +53,9 @@ function Row({
 export default function Settings() {
   const { data, token, pushStatus, registerPush, write, switchToPartner } =
     useRoom();
-  const [sheet, setSheet] = useState<"name" | "me" | "since" | "home" | null>(
-    null,
-  );
+  const [sheet, setSheet] = useState<
+    "name" | "me" | "profile" | "since" | "home" | null
+  >(null);
   const [recovery, setRecovery] = useState("");
   if (!data) return null;
   return (
@@ -87,12 +92,19 @@ export default function Settings() {
           action="바꾸기"
           onPress={() => setSheet("me")}
         />
+        <Row
+          label="내 생일과 혈액형"
+          value={profileLine(data.members.find((m) => m.id === data.me)!)}
+          action="바꾸기"
+          onPress={() => setSheet("profile")}
+        />
         {data.members
           .filter((m) => m.id !== data.me)
           .map((m) => (
             <View key={m.id} style={{ gap: 2 }}>
               <Text style={styles.bold}>함께하는 사람</Text>
               <Text style={styles.text}>{m.name}</Text>
+              <Text style={styles.hint}>{profileLine(m)}</Text>
             </View>
           ))}
       </Card>
@@ -188,6 +200,7 @@ export default function Settings() {
       )}
       {sheet === "name" && <RenameSpace close={() => setSheet(null)} />}
       {sheet === "me" && <RenameMe close={() => setSheet(null)} />}
+      {sheet === "profile" && <EditProfile close={() => setSheet(null)} />}
     </Screen>
   );
 }

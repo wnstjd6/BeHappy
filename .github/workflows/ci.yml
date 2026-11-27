@@ -55,6 +55,11 @@ jobs:
       - name: PostgreSQL에서 기존 서비스 테스트 다시 실행
         working-directory: server
         run: BEHAPPY_SERVICE_TEST_DATABASE_URL="$BEHAPPY_TEST_DATABASE_URL" node --test service.test.mjs
+      - name: DB 변경 적용을 두 번 해도 안전한지
+        working-directory: server
+        run: |
+          MIGRATE_DATABASE_URL="$BEHAPPY_TEST_DATABASE_URL" node migrate.mjs
+          MIGRATE_DATABASE_URL="$BEHAPPY_TEST_DATABASE_URL" node migrate.mjs
       - name: 서로 다른 두 네트워크에서 실시간 코스 편집
         run: bash scripts/test-itinerary-networks.sh
       - name: 앱과 서버 의존성 보안 검사

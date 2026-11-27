@@ -11,6 +11,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "migrate": "node migrate.mjs",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "test": "npm run build --silent && node --test *.test.mjs"

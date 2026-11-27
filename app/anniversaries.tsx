@@ -35,12 +35,13 @@ export default function Anniversaries() {
   const note = (e: Event) => {
     const mark = e.id && data.marks.find((m) => m.id === e.id);
     if (mark) return mark.yearly ? "매년" : "한 번";
-    return birthday(e) ? "생일, 설정에서 바꿔요" : "";
+    return birthday(e) ? "설정에서 바꿔요" : "";
   };
-  // Birthdays first, then the counted days, each nearest first.
-  const [next, ...rest] = [
-    ...data.upcoming.filter(birthday),
-    ...data.upcoming.filter((e) => !birthday(e)),
+  // The nearest day leads; below it, birthdays come before the counted days.
+  const [next, ...later] = data.upcoming;
+  const rest = [
+    ...later.filter(birthday),
+    ...later.filter((e) => !birthday(e)),
   ];
   return (
     <Screen>
@@ -51,9 +52,7 @@ export default function Anniversaries() {
           onPress={open(next)}
           style={ui.next}
         >
-          <Text style={ui.nextLabel}>
-            {birthday(next) ? "생일" : "다가오는 날"}
-          </Text>
+          <Text style={ui.nextLabel}>다가오는 날</Text>
           <Text style={ui.nextDays}>{dday(next.days)}</Text>
           <Text style={ui.nextTitle}>{next.title}</Text>
           <Text style={styles.text}>{spoken(next.date)}</Text>

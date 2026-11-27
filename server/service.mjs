@@ -102,7 +102,7 @@ const cleanPaper = (value) => {
   if (!PAPERS.includes(value)) fail(400, "편지지를 다시 골라 주세요.");
   return value;
 };
-const OPEN_RADIUS = 50;
+const OPEN_RADIUS = 100;
 // Haversine; NaN (missing or bad coordinates) never counts as near.
 function metersBetween(a, b) {
   const rad = Math.PI / 180,

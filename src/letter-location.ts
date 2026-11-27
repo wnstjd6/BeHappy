@@ -18,7 +18,7 @@ export async function locateForLetter() {
   const { latitude, longitude, accuracy } = position.coords;
   if (!(age >= 0 && age <= 30_000))
     throw new Error("최근 위치를 확인하지 못했어요. 다시 시도해 주세요.");
-  if (!(accuracy !== null && accuracy >= 0 && accuracy <= 50))
+  if (!(accuracy !== null && accuracy >= 0 && accuracy <= 100))
     throw new Error(
       "위치가 정확하지 않아요. 위치 설정을 확인하고 다시 시도해 주세요.",
     );

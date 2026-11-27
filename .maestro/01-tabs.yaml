@@ -1,0 +1,17 @@
+appId: com.behappy.couple
+name: 다섯 탭이 모두 열린다
+---
+- launchApp
+# Another installed build shares the behappy:// link, so iOS may ask which app opens it.
+- tapOn:
+    text: "취소"
+    optional: true
+- tapOn: "오늘"
+- assertVisible: ".*하루 마무리.*"
+- tapOn: "데이트"
+- assertVisible: ".*내 주변.*"
+- tapOn: "기록"
+- tapOn: "편지함"
+- assertVisible: ".*주고받은 편지.*"
+- tapOn: "설정"
+- assertVisible: "생일과 혈액형.*"

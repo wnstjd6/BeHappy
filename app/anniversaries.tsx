@@ -5,7 +5,6 @@ import { Text } from "../src/typography";
 import { useRoom, type Space } from "../src/data";
 import { EditSince } from "../src/edit-since";
 import { AddMark } from "../src/add-mark";
-import { EditProfile } from "../src/rename-space";
 import { spoken } from "../src/date-field";
 import {
   Button,
@@ -25,24 +24,24 @@ export default function Anniversaries() {
   const { data } = useRoom();
   const [adding, setAdding] = useState(false);
   const [since, setSince] = useState(false);
-  const [profile, setProfile] = useState(false);
   const [changing, setChanging] = useState<Space["marks"][number] | null>(null);
   if (!data) return null;
-  const me = data.members.find((m) => m.id === data.me)?.name;
-  // Own marks open their sheet; my birthday opens the profile; the rest are fixed.
+  // Birthdays from settings have no id: they are changed there, not here.
+  const birthday = (e: Event) => !e.id && e.title.endsWith(" 생일");
   const open = (e: Event) => {
     const mark = e.id && data.marks.find((m) => m.id === e.id);
-    if (mark) return () => setChanging(mark);
-    if (!e.id && e.title === me + " 생일") return () => setProfile(true);
-    return undefined;
+    return mark ? () => setChanging(mark) : undefined;
   };
   const note = (e: Event) => {
     const mark = e.id && data.marks.find((m) => m.id === e.id);
     if (mark) return mark.yearly ? "매년" : "한 번";
-    if (e.title.endsWith(" 생일")) return "생일";
-    return "";
+    return birthday(e) ? "생일, 설정에서 바꿔요" : "";
   };
-  const [next, ...rest] = data.upcoming;
+  // Birthdays first, then the counted days, each nearest first.
+  const [next, ...rest] = [
+    ...data.upcoming.filter(birthday),
+    ...data.upcoming.filter((e) => !birthday(e)),
+  ];
   return (
     <Screen>
       {next && (
@@ -52,7 +51,9 @@ export default function Anniversaries() {
           onPress={open(next)}
           style={ui.next}
         >
-          <Text style={ui.nextLabel}>다가오는 날</Text>
+          <Text style={ui.nextLabel}>
+            {birthday(next) ? "생일" : "다가오는 날"}
+          </Text>
           <Text style={ui.nextDays}>{dday(next.days)}</Text>
           <Text style={ui.nextTitle}>{next.title}</Text>
           <Text style={styles.text}>{spoken(next.date)}</Text>
@@ -106,7 +107,6 @@ export default function Anniversaries() {
       {adding && <AddMark close={() => setAdding(false)} />}
       {changing && <AddMark mark={changing} close={() => setChanging(null)} />}
       {since && <EditSince close={() => setSince(false)} />}
-      {profile && <EditProfile close={() => setProfile(false)} />}
     </Screen>
   );
 }

@@ -28,6 +28,7 @@ import {
   styles,
   useSubmit,
 } from "../src/ui";
+import { DateField } from "../src/date-field";
 import courses from "../src/courses.json";
 import { lookupRegions, type Region } from "../src/nearby";
 import areaCenters from "../src/areas.json";
@@ -446,14 +447,11 @@ export default function ItineraryScreen() {
               value={title}
               onChangeText={setTitle}
             />
-            <Entry
+            <DateField
               label="날짜"
-              accessibilityLabel="데이트 날짜"
-              placeholder="2026-11-28"
-              keyboardType="numbers-and-punctuation"
-              maxLength={10}
               value={day}
-              onChangeText={setDay}
+              onChange={setDay}
+              min={data?.today}
             />
             {/* Tight on its chips, like the labelled fields above. */}
             <Text style={[styles.bold, { marginBottom: -10 }]}>지역</Text>

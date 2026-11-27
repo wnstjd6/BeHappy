@@ -697,6 +697,127 @@ test("morning tick reminds both partners once a day and opens scheduled letters"
   await r("DELETE", "/marks/" + id, b);
   assert.deepEqual((await r("GET", "/state", a)).marks, []);
 });
+test("each partner keeps a birthday and blood type; the partner hears a week ahead", async (t) => {
+  const sent = [];
+  let now = new Date("2026-06-02T01:00:00Z");
+  const service = createService(
+    ":memory:",
+    () => now,
+    (m) => sent.push(...m),
+  );
+  t.after(async () => await service.close());
+  const r = service.handle;
+  const a = (
+    await r("POST", "/rooms", null, { ...create, since: "2026-03-01" })
+  ).token;
+  const b = (
+    await r("POST", "/join", null, {
+      invite: (await r("GET", "/state", a)).invite,
+      name: "이든",
+    })
+  ).token;
+  await r("PUT", "/push-token", a, { token: "ExpoPushToken[a]" });
+  await r("PUT", "/push-token", b, { token: "ExpoPushToken[b]" });
+  for (const bad of [
+    { birthday: "2030-01-01", blood: "A" },
+    { birthday: "1999-02-30", blood: "A" },
+    { birthday: "1999-06-09", blood: "C" },
+    { birthday: "1999-06-09", blood: "A+" },
+  ])
+    await assert.rejects(
+      async () => await r("PUT", "/me/profile", b, bad),
+      (e) => e.status === 400,
+    );
+  await r("PUT", "/me/profile", b, { birthday: "1999-06-09", blood: "AB-" });
+  const state = await r("GET", "/state", a);
+  const eden = state.members.find((m) => m.name === "이든");
+  assert.deepEqual([eden.birthday, eden.blood], ["1999-06-09", "AB-"]);
+  const cake = state.upcoming.find((e) => e.title === "이든 생일");
+  assert.deepEqual([cake.id, cake.date, cake.days], [null, "2026-06-09", 7]);
+  sent.length = 0;
+  await service.tick();
+  assert.deepEqual(
+    sent.map((m) => [m.to, m.title]),
+    [["ExpoPushToken[a]", "일주일 뒤는 이든님 생일이에요"]],
+  );
+  await r("PUT", "/me/profile", b, { birthday: "", blood: "" });
+  assert.ok(
+    !(await r("GET", "/state", a)).upcoming.some(
+      (e) => e.title === "이든 생일",
+    ),
+  );
+});
+test("anniversaries can be edited, and notes on what a partner likes stay private", async (t) => {
+  const service = createService(
+    ":memory:",
+    () => new Date("2026-06-02T01:00:00Z"),
+  );
+  t.after(async () => await service.close());
+  const r = service.handle;
+  const a = (await r("POST", "/rooms", null, create)).token;
+  const b = (
+    await r("POST", "/join", null, {
+      invite: (await r("GET", "/state", a)).invite,
+      name: "이든",
+    })
+  ).token;
+  await r("POST", "/marks", a, {
+    title: "첫 여행",
+    day: "2026-07-01",
+    yearly: false,
+    request: "m",
+  });
+  const [mark] = (await r("GET", "/state", b)).marks;
+  await r("PUT", "/marks/" + mark.id, b, {
+    title: "첫 제주 여행",
+    day: "2025-07-02",
+    yearly: true,
+  });
+  assert.deepEqual(
+    (await r("GET", "/state", a)).upcoming.find((e) => e.id === mark.id),
+    { id: mark.id, title: "첫 제주 여행", date: "2026-07-02", days: 30 },
+  );
+  await assert.rejects(
+    async () =>
+      await r("PUT", "/marks/" + mark.id, a, {
+        title: "x",
+        day: "2025-01-01",
+        yearly: false,
+      }),
+    (e) => e.status === 400,
+  );
+  await assert.rejects(
+    async () =>
+      await r("POST", "/likes", a, { text: "x", kind: "car", request: "x" }),
+    (e) => e.status === 400,
+  );
+  const cake = { text: "딸기 케이크", kind: "food", request: "l" };
+  await r("POST", "/likes", a, cake);
+  await r("POST", "/likes", a, cake);
+  const [like] = (await r("GET", "/state", a)).likes;
+  assert.equal((await r("GET", "/state", a)).likes.length, 1);
+  assert.deepEqual((await r("GET", "/state", b)).likes, []);
+  for (const [method, body] of [
+    ["PUT", { text: "x", kind: "food" }],
+    ["DELETE", {}],
+  ])
+    await assert.rejects(
+      async () => await r(method, "/likes/" + like.id, b, body),
+      (e) => e.status === 404,
+    );
+  await r("PUT", "/likes/" + like.id, a, {
+    text: "딸기 생크림 케이크",
+    kind: "gift",
+    done: true,
+  });
+  const [edited] = (await r("GET", "/state", a)).likes;
+  assert.deepEqual(
+    [edited.text, edited.kind, edited.done],
+    ["딸기 생크림 케이크", "gift", 1],
+  );
+  await r("DELETE", "/likes/" + like.id, a, {});
+  assert.deepEqual((await r("GET", "/state", a)).likes, []);
+});
 test("streak counts consecutive days both partners answered, keeping yesterday's run until today ends", async (t) => {
   const { a, b, r, state, move } = await fixture(t);
   const answer = async (token) =>
@@ -1001,7 +1122,9 @@ test("each course summary keeps its own five latest edits, including same-time s
     ids.push(id);
     for (let revision = 0; revision < 7; revision++)
       await r("PUT", "/itineraries/" + id, b, {
-        ...course, title: request + revision, revision,
+        ...course,
+        title: request + revision,
+        revision,
       });
   }
   for (const path of ["/state", "/state/summary"]) {
@@ -1010,7 +1133,10 @@ test("each course summary keeps its own five latest edits, including same-time s
       const summary = snapshot.itineraries.find((item) => item.id === id);
       const detail = await r("GET", "/itineraries/" + id, b);
       assert.equal(summary.log.length, 5);
-      assert.deepEqual(summary.log, detail.course.log.map((row) => ({ ...row })));
+      assert.deepEqual(
+        summary.log,
+        detail.course.log.map((row) => ({ ...row })),
+      );
     }
   }
 });

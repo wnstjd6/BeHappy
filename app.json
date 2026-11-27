@@ -54,7 +54,8 @@
         {
           "locationWhenInUsePermission": "내 주변에서 갈 만한 데이트 코스를 찾을 때 현재 위치를 씁니다."
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "icon": "./assets/icons/letter.png"
   }

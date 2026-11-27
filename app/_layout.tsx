@@ -53,6 +53,14 @@ function Navigation() {
           }}
         />
         <Stack.Screen
+          name="likes"
+          options={{
+            headerShown: true,
+            title: "좋아하는 것 메모",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
           name="dictionary"
           options={{
             headerShown: true,

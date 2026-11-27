@@ -38,7 +38,7 @@ test("place letters require permission and a recent, accurate foreground fix", a
   assert.equal(device.previous.mock.callCount(), 0);
   device.measure = async () => yesterday;
   await assert.rejects(locateForLetter(), /최근 위치/);
-  for (const accuracy of [null, -1, 201]) {
+  for (const accuracy of [null, -1, 51]) {
     device.measure = async () => ({
       coords: { ...coords, accuracy },
       timestamp: Date.now(),

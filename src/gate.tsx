@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { API, dateKey, useRoom } from "./data";
+import { Choices } from "./letter-lock";
+import { DateField } from "./date-field";
 import { SpaceIcon } from "./space-icon";
 import {
   Button,
@@ -74,6 +76,16 @@ export function Gate({
           </View>
           <SpaceIcon size={98} />
         </View>
+        {!recover && (
+          <Choices
+            value={join ? "join" : "create"}
+            options={[
+              ["create", "새 공간 만들기"],
+              ["join", "초대 코드로 참여"],
+            ]}
+            onChange={(mode) => setJoin(mode === "join")}
+          />
+        )}
         {recover ? (
           <Card>
             <H>기존 공간으로 돌아가기</H>
@@ -95,7 +107,6 @@ export function Gate({
           </Card>
         ) : (
           <Card>
-            <H>{join ? "초대 코드로 연결" : "둘만의 공간 만들기"}</H>
             {!join && (
               <>
                 {API.startsWith("https://") && (
@@ -124,15 +135,23 @@ export function Gate({
               value={name}
               onChangeText={setName}
             />
-            <Hint>{join ? "상대가 보내준 초대 코드" : "처음 만난 날짜"}</Hint>
-            <Entry
-              accessibilityLabel={join ? "초대 코드" : "처음 만난 날짜"}
-              value={join ? code : since}
-              onChangeText={join ? setCode : setSince}
-              placeholder={join ? "12자리 초대 코드" : "YYYY-MM-DD"}
-              autoCapitalize="characters"
-              autoCorrect={false}
-            />
+            {join ? (
+              <Entry
+                label="상대가 보내준 초대 코드"
+                value={code}
+                onChangeText={setCode}
+                placeholder="12자리 초대 코드"
+                autoCapitalize="characters"
+                autoCorrect={false}
+              />
+            ) : (
+              <DateField
+                label="처음 만난 날짜"
+                value={since}
+                onChange={setSince}
+                max={dateKey(new Date())}
+              />
+            )}
             {!join && (
               <Button
                 secondary
@@ -141,8 +160,8 @@ export function Gate({
               />
             )}
             <Button
-              disabled={busy || !name.trim()}
-              title={busy ? "연결하는 중…" : join ? "연결하기" : "시작하기"}
+              disabled={busy || !name.trim() || (join && !code.trim())}
+              title={busy ? "연결하는 중…" : join ? "참여하기" : "공간 만들기"}
               onPress={() =>
                 void run(async () => {
                   await connect(
@@ -170,13 +189,6 @@ export function Gate({
           title={recover ? "처음 연결로 돌아가기" : "기존 공간 복구"}
           onPress={() => setRecover(!recover)}
         />
-        {!recover && (
-          <Button
-            secondary
-            title={join ? "새 공간 만들기" : "초대 코드가 있어요"}
-            onPress={() => setJoin(!join)}
-          />
-        )}
         {editingHome && (
           <HomeEditor
             current={home}

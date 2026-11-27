@@ -1,3 +1,5 @@
+import { Platform, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { color } from "../../src/ui";
 import { unread, useRoom } from "../../src/data";
@@ -6,6 +8,7 @@ import { CycleReminder } from "../../src/cycle-reminder";
 // Icons are SF Symbols pre-rendered a bit smaller by scripts/tab-icons.swift.
 export default function TabsLayout() {
   const { data } = useRoom();
+  const { top } = useSafeAreaInsets();
   const fresh = data
     ? data.letters.filter((l) => unread(l, data.me)).length
     : 0;
@@ -69,6 +72,20 @@ export default function TabsLayout() {
           />
         </NativeTabs.Trigger>
       </NativeTabs>
+      {Platform.OS === "ios" && top > 0 && (
+        <View
+          pointerEvents="none"
+          accessible={false}
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: top,
+            backgroundColor: color.canvas,
+          }}
+        />
+      )}
     </>
   );
 }

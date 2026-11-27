@@ -28,7 +28,7 @@ import {
   styles,
   useSubmit,
 } from "../src/ui";
-import { DateField } from "../src/date-field";
+import { DateField, TimeField } from "../src/date-field";
 import courses from "../src/courses.json";
 import { lookupRegions, type Region } from "../src/nearby";
 import areaCenters from "../src/areas.json";
@@ -551,13 +551,9 @@ export default function ItineraryScreen() {
                     value={stop.place}
                     onChangeText={(v) => change(i, "place", v)}
                   />
-                  <Entry
-                    accessibilityLabel={i + 1 + "번째 시간"}
-                    placeholder="시간 (선택) 14:30"
-                    keyboardType="numbers-and-punctuation"
-                    maxLength={5}
+                  <TimeField
                     value={stop.time}
-                    onChangeText={(v) => change(i, "time", v)}
+                    onChange={(v) => change(i, "time", v)}
                   />
                   <Entry
                     accessibilityLabel={i + 1 + "번째 메모"}

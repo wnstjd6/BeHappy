@@ -18,8 +18,8 @@ export class ItineraryLive {
     const here = [...this.streams].filter(
       (s) => s.course === course && s.viewer.room === room,
     );
-    for (const stream of here)
-      this.send(stream, "presence", [...new Set(here.map((s) => s.viewer.id))]);
+    const viewers = [...new Set(here.map((s) => s.viewer.id))];
+    for (const stream of here) this.send(stream, "presence", viewers);
   }
   open(viewer: Viewer, course: string, response: Response) {
     response

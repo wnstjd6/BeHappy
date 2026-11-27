@@ -71,10 +71,88 @@ export function DateField({
           themeVariant="light"
           minimumDate={min ? toDate(min) : undefined}
           maximumDate={max ? toDate(max) : undefined}
-          onChange={(event, date) => {
+          onDismiss={() => setOpen(false)}
+          onValueChange={(_, date) => {
             // Android shows a dialog that closes itself; iOS stays inline.
             if (Platform.OS !== "ios") setOpen(false);
-            if (event.type === "set" && date) onChange(toDay(date));
+            onChange(toDay(date));
+          }}
+        />
+      )}
+    </View>
+  );
+}
+
+// "14:30" strings; the wheel opens on a tap, and an optional time can be cleared.
+export function TimeField({
+  label,
+  value,
+  onChange,
+  placeholder = "시간 고르기 (선택)",
+}: {
+  label?: string;
+  value: string;
+  onChange: (time: string) => void;
+  placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const shown = /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : "";
+  const at = new Date();
+  if (shown)
+    at.setHours(Number(shown.slice(0, 2)), Number(shown.slice(3)), 0, 0);
+  else at.setHours(12, 0, 0, 0);
+  return (
+    <View style={{ gap: 6 }}>
+      {!!label && <Text style={styles.bold}>{label}</Text>}
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={(label ?? "시간") + ", " + (shown || placeholder)}
+          accessibilityHint="눌러서 시간을 골라요"
+          onPress={() => setOpen(!open)}
+          style={[styles.input, { flex: 1, justifyContent: "center" }]}
+        >
+          <Text
+            style={{ fontSize: 16, color: shown ? color.ink : color.muted }}
+          >
+            {shown || placeholder}
+          </Text>
+        </Pressable>
+        {!!shown && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="시간 빼기"
+            onPress={() => {
+              setOpen(false);
+              onChange("");
+            }}
+            style={{
+              minWidth: 64,
+              minHeight: 48,
+              justifyContent: "center",
+              alignItems: "center",
+            }}
+          >
+            <Text style={{ fontSize: 15, color: color.muted }}>빼기</Text>
+          </Pressable>
+        )}
+      </View>
+      {open && (
+        <DateTimePicker
+          value={at}
+          mode="time"
+          display={Platform.OS === "ios" ? "spinner" : "default"}
+          locale="ko-KR"
+          minuteInterval={5}
+          themeVariant="light"
+          onChange={(event, date) => {
+            if (Platform.OS !== "ios") setOpen(false);
+            if (event.type === "set" && date)
+              onChange(
+                String(date.getHours()).padStart(2, "0") +
+                  ":" +
+                  String(date.getMinutes()).padStart(2, "0"),
+              );
           }}
         />
       )}

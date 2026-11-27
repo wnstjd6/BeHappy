@@ -1,3 +1,4 @@
+import { privateLetterSearch } from "./letter-search";
 import React, {
   createContext,
   useCallback,
@@ -8,6 +9,7 @@ import React, {
 } from "react";
 import { AppState, Platform } from "react-native";
 import Constants from "expo-constants";
+import { requireOptionalNativeModule } from "expo";
 import {
   forgetSession,
   isProtected,
@@ -80,8 +82,15 @@ export type Letter = {
   paper: "plain" | "lined" | "grid" | "dots";
 };
 // The couple's calendar day of a stored UTC timestamp (YYYY-MM-DD).
-export const localDay = (iso: string, zone: string) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date(iso));
+let localCalendar: { zone: string; formatter: Intl.DateTimeFormat } | undefined;
+export function localDay(iso: string, zone: string) {
+  if (localCalendar?.zone !== zone)
+    localCalendar = {
+      zone,
+      formatter: new Intl.DateTimeFormat("en-CA", { timeZone: zone }),
+    };
+  return localCalendar.formatter.format(new Date(iso));
+}
 // A letter to me that I can read but have not opened yet.
 export const unread = (l: Letter, me: string) =>
   l.author !== me && l.body !== null && !l.readAt;
@@ -220,14 +229,24 @@ const host = metroAddress
 export const API = (
   process.env.EXPO_PUBLIC_API_URL || "http://" + host + ":4318"
 ).replace(/\/$/, "");
-// A new hosted installation must not clear the local simulator login after a 401.
-const credentialKey = API.startsWith("https://")
+// Ad-hoc simulator builds can share the default Keychain access group.
+// Keep the original keys for installed BeHappy clients, and isolate other app IDs.
+const nativeId = requireOptionalNativeModule<{ applicationId?: string }>(
+  "ExpoApplication",
+)?.applicationId;
+const separateApp =
+  Platform.OS === "ios" &&
+  nativeId &&
+  nativeId !== "com.behappy.couple" &&
+  Constants.executionEnvironment !== "storeClient";
+const sessionKey = API.startsWith("https://")
   ? "behappy.session." + new URL(API).hostname
   : "twocut.session.v1";
-// Development builds remember every member signed in on this device.
-const devSessionsKey = API.startsWith("https://")
-  ? credentialKey + ".dev-members"
-  : "twocut.dev-sessions.v1";
+const credentialKey = separateApp ? nativeId + "." + sessionKey : sessionKey;
+const devSessionsKey =
+  separateApp || API.startsWith("https://")
+    ? credentialKey + ".dev-members"
+    : "twocut.dev-sessions.v1";
 async function devSessions(): Promise<Record<string, string>> {
   try {
     return JSON.parse((await SecureStore.getItemAsync(devSessionsKey)) || "{}");
@@ -281,6 +300,13 @@ export class ApiError extends Error {
     super(message);
   }
 }
+export function createLetterSearch(token: string) {
+  if (isProtected(token) || API.startsWith("https://"))
+    return privateLetterSearch(() => request("/state", token));
+  return async (query: string): Promise<string[]> =>
+    (await request("/letters/search?q=" + encodeURIComponent(query), token))
+      .ids;
+}
 export async function request(
   path: string,
   token?: string,
@@ -294,23 +320,8 @@ export async function request(
     path.startsWith("/letters/search?")
   ) {
     const query = new URLSearchParams(path.split("?")[1]).get("q") ?? "";
-    const words = query.trim().toLowerCase().split(/\s+/);
-    const state: Space = await request("/state", token);
     return {
-      ids: state.letters
-        .filter((l) =>
-          words.every((w) =>
-            [
-              l.title,
-              l.body ?? "",
-              state.members.find((m) => m.id === l.author)?.name ?? "",
-            ]
-              .join(" ")
-              .toLowerCase()
-              .includes(w),
-          ),
-        )
-        .map((l) => l.id),
+      ids: await privateLetterSearch(() => request("/state", token))(query),
     };
   }
   const payload = token
@@ -408,10 +419,11 @@ export function Provider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     SecureStore.getItemAsync(credentialKey)
       .then(async (v) => {
-        if (!v && credentialKey !== "twocut.session.v1") {
+        if (!v && !separateApp && credentialKey !== "twocut.session.v1") {
           v = await SecureStore.getItemAsync("twocut.session.v1");
           migratingToken.current = v ?? "";
         }
+        if (!v) setData(null);
         setToken(v ?? "");
       })
       .catch(() => setError("기기 연결 정보를 읽지 못했어요."))
@@ -538,6 +550,8 @@ export function Provider({ children }: { children: React.ReactNode }) {
   }, [registerPush]);
   useEffect(() => {
     if (!token) return;
+    // Rebind the device key after remount or Fast Refresh, even if the server state is unchanged.
+    cache.current.tag = "";
     void refresh();
     const id = setInterval(() => {
       if (AppState.currentState === "active") void refresh();

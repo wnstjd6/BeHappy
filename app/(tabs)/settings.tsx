@@ -1,3 +1,4 @@
+import { deviceKey } from "../../src/private-content";
 import React, { useEffect, useState } from "react";
 import { Alert, Linking, Pressable, StyleSheet, View } from "react-native";
 import { spoken } from "../../src/date-field";
@@ -88,13 +89,14 @@ export default function Settings() {
   const [recovery, setRecovery] = useState("");
   if (!data) return null;
   // Someone with their own cycle record finds it under 나; otherwise it's the partner's.
+  const keyConnected = !!data.privacy?.fingerprint && !!deviceKey(token);
   const tracking = data.cycles.some((c) => c.member === data.me);
   // The server only sends a partner's record while they share it.
   const shared = data.cycles.some((c) => c.member !== data.me);
   return (
     <Screen>
       <Title>설정</Title>
-      <PrivacySettings key={data.me} />
+      {!keyConnected && <PrivacySettings key={data.me} />}
       <Card>
         <H>우리</H>
         <View>
@@ -199,6 +201,7 @@ export default function Settings() {
           onPress={() => void Linking.openSettings()}
         />
       </Card>
+      {keyConnected && <PrivacySettings key={data.me} />}
       <Card>
         <H>기기 복구</H>
         <Hint>

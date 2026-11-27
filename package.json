@@ -1,6 +1,6 @@
 {
   "name": "behappy",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
@@ -12,6 +12,7 @@
     "tunnel": "bash scripts/tunnel.sh",
     "check": "tsc --noEmit",
     "test": "npm --prefix server test",
+    "test:ui": "PATH=\"/opt/homebrew/opt/openjdk@17/bin:$HOME/.maestro/bin:$PATH\" MAESTRO_CLI_NO_ANALYTICS=1 maestro test .maestro",
     "start:dev": "npm --prefix server run start:dev",
     "prestart": "node scripts/metro.mjs --require-free",
     "preios": "node scripts/metro.mjs --allow-own"

@@ -1,3 +1,4 @@
+import { groupRecords } from "./group-records.ts";
 import type { Space } from "./data";
 
 export type Hit = {
@@ -31,10 +32,9 @@ export function searchRecords(data: Space, query: string): Hit[] {
         day: p.day,
         text: [p.caption, p.place].filter(Boolean).join(", "),
       });
+  const reviews = groupRecords(data.reviews, (r) => r.dateId);
   for (const d of data.dates) {
-    const notes = data.reviews
-      .filter((r) => r.dateId === d.id)
-      .map((r) => r.note);
+    const notes = (reviews.get(d.id) ?? []).map((r) => r.note);
     if (match(d.first, d.second, d.area, ...notes))
       hits.push({
         key: "d" + d.id,

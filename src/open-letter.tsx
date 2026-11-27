@@ -25,7 +25,7 @@ import { Compose } from "./moments";
 import { lockNote } from "./letter-lock";
 import { HandReplay, HandView, type Stroke } from "./handwriting";
 import { BookmarkPicker } from "./couple-extras";
-import { locate } from "./nearby";
+import { locateForLetter } from "./letter-location";
 
 // Reading stays calm: the same cream sheet, no motion.
 export function OpenLetter({
@@ -223,9 +223,8 @@ export function OpenLetter({
           disabled={busy}
           onPress={() =>
             void run(async () => {
-              const here = current.lock === "place" ? await locate() : {};
-              if (!here)
-                throw new Error("위치 권한을 허용해야 이 편지를 열 수 있어요.");
+              const here =
+                current.lock === "place" ? await locateForLetter() : {};
               await write(`/letters/${current.id}/open`, here);
             })
           }

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { View } from "react-native";
 import { Text } from "./typography";
 import { keyForWrite, useRoom } from "./data";
+import { DateField } from "./date-field";
 import { Button, Entry, Sheet, styles, useSubmit } from "./ui";
 
 export function AddMark({
@@ -28,15 +29,7 @@ export function AddMark({
         value={title}
         onChangeText={setTitle}
       />
-      <Entry
-        label="날짜"
-        accessibilityLabel="기념일 날짜"
-        placeholder="2026-12-24"
-        keyboardType="numbers-and-punctuation"
-        maxLength={10}
-        value={day}
-        onChangeText={setDay}
-      />
+      <DateField label="날짜" value={day} onChange={setDay} />
       <View style={[styles.row, { gap: 8 }]}>
         <View style={{ flex: 1 }}>
           <Button

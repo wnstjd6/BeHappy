@@ -722,15 +722,16 @@ test("each partner keeps a birthday and blood type; the partner hears a week ahe
     { birthday: "2030-01-01", blood: "A" },
     { birthday: "1999-02-30", blood: "A" },
     { birthday: "1999-06-09", blood: "C" },
+    { birthday: "1999-06-09", blood: "A+" },
   ])
     await assert.rejects(
       async () => await r("PUT", "/me/profile", b, bad),
       (e) => e.status === 400,
     );
-  await r("PUT", "/me/profile", b, { birthday: "1999-06-09", blood: "AB" });
+  await r("PUT", "/me/profile", b, { birthday: "1999-06-09", blood: "AB-" });
   const state = await r("GET", "/state", a);
   const eden = state.members.find((m) => m.name === "이든");
-  assert.deepEqual([eden.birthday, eden.blood], ["1999-06-09", "AB"]);
+  assert.deepEqual([eden.birthday, eden.blood], ["1999-06-09", "AB-"]);
   const cake = state.upcoming.find((e) => e.title === "이든 생일");
   assert.deepEqual([cake.id, cake.date, cake.days], [null, "2026-06-09", 7]);
   sent.length = 0;

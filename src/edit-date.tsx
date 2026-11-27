@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Alert, Pressable, ScrollView } from "react-native";
 import { Text } from "./typography";
 import { useRoom, type DateLog } from "./data";
+import { DateField } from "./date-field";
 import {
   Button,
   Entry,
@@ -61,14 +62,7 @@ export function EditDate({
         value={second}
         onChangeText={setSecond}
       />
-      <Entry
-        label="날짜"
-        accessibilityLabel="다녀온 날짜"
-        keyboardType="numbers-and-punctuation"
-        maxLength={10}
-        value={day}
-        onChangeText={setDay}
-      />
+      <DateField label="날짜" value={day} onChange={setDay} />
       <Text style={styles.bold}>동네</Text>
       <Hint>지도에 핀이 놓일 동네예요.</Hint>
       <ScrollView

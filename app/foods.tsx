@@ -15,6 +15,7 @@ import {
   styles,
   useSubmit,
 } from "../src/ui";
+import { DateField } from "../src/date-field";
 import { AttachPhoto, AttachedPhoto } from "../src/attach-photo";
 
 export default function Foods() {
@@ -65,14 +66,11 @@ function FoodLog({ data }: { data: Space }) {
         onChangeText={setNote}
         editable={!busy}
       />
-      <Entry
-        accessibilityLabel="다녀온 날짜"
-        placeholder={data.today}
-        keyboardType="numbers-and-punctuation"
-        maxLength={10}
+      <DateField
+        label="다녀온 날"
         value={day}
-        onChangeText={setDay}
-        editable={!busy}
+        onChange={setDay}
+        max={data.today}
       />
       <AttachPhoto kind="food" value={photo} onChange={setPhoto} />
       <Button

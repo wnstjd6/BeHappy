@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { useRoom } from "./data";
+import { Text } from "./typography";
+import { DateField } from "./date-field";
 import { View } from "react-native";
 import { Button, Entry, Hint, Sheet, styles, useSubmit } from "./ui";
 
@@ -76,7 +78,11 @@ export function RenameMe({ close }: { close: () => void }) {
   );
 }
 
-const bloods = ["A", "B", "O", "AB"];
+const types = ["A", "B", "O", "AB"];
+
+// Stored as ABO plus "-" for Rh negative: "AB-" reads "Rh- AB형".
+const bloodName = (blood: string) =>
+  blood.endsWith("-") ? `Rh- ${blood.slice(0, -1)}형` : blood + "형";
 
 // "1999-06-09", "AB" -> "6월 9일, AB형"; empty parts drop out.
 export function profileLine(m: { birthday?: string; blood?: string }) {
@@ -85,7 +91,7 @@ export function profileLine(m: { birthday?: string; blood?: string }) {
     blood = m.blood ?? "";
   const [, month, day] = birthday.split("-").map(Number);
   return (
-    [birthday && `${month}월 ${day}일`, blood && blood + "형"]
+    [birthday && `${month}월 ${day}일`, blood && bloodName(blood)]
       .filter(Boolean)
       .join(", ") || "아직 안 넣었어요"
   );
@@ -95,36 +101,55 @@ export function EditProfile({ close }: { close: () => void }) {
   const { data, write } = useRoom();
   const me = data?.members.find((m) => m.id === data.me);
   const [birthday, setBirthday] = useState(me?.birthday ?? "");
-  const [blood, setBlood] = useState(me?.blood ?? "");
+  const [type, setType] = useState((me?.blood ?? "").replace("-", ""));
+  const [negative, setNegative] = useState(!!me?.blood?.endsWith("-"));
   const { busy, run } = useSubmit();
+  const blood = type && type + (negative ? "-" : "");
   return (
     <Sheet title="내 생일과 혈액형" onClose={close}>
-      <Entry
+      <DateField
         label="생일"
-        accessibilityLabel="생일"
-        placeholder="1999-06-09"
-        keyboardType="numbers-and-punctuation"
-        maxLength={10}
         value={birthday}
-        onChangeText={setBirthday}
+        onChange={setBirthday}
+        max={data?.today}
+        wheel
+        start="2000-01-01"
+        placeholder="생일 고르기"
       />
       <Hint>생일은 기념일에 매년 뜨고, 일주일 전에 상대에게 알려 줘요.</Hint>
+      <Text style={styles.bold}>혈액형</Text>
       <View style={[styles.row, { gap: 8 }]}>
-        {bloods.map((b) => (
+        {types.map((b) => (
           <View key={b} style={{ flex: 1 }}>
             <Button
-              secondary={blood !== b}
+              secondary={type !== b}
               title={b + "형"}
-              onPress={() => setBlood(blood === b ? "" : b)}
+              onPress={() => setType(type === b ? "" : b)}
             />
           </View>
         ))}
       </View>
+      {!!type && (
+        <View style={[styles.row, { gap: 8 }]}>
+          <View style={{ flex: 1 }}>
+            <Button
+              secondary={negative}
+              title="Rh+ (대부분)"
+              onPress={() => setNegative(false)}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button
+              secondary={!negative}
+              title="Rh-"
+              onPress={() => setNegative(true)}
+            />
+          </View>
+        </View>
+      )}
       <Button
         title="저장"
-        disabled={
-          busy || !(birthday === "" || /^\d{4}-\d{2}-\d{2}$/.test(birthday))
-        }
+        disabled={busy}
         onPress={() =>
           void run(async () => {
             await write("/me/profile", { birthday, blood }, "PUT");

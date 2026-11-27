@@ -30,6 +30,7 @@ import {
   type Letter,
   type Photo,
 } from "./data";
+import { DateField } from "./date-field";
 import {
   Button,
   Card,
@@ -600,14 +601,11 @@ export function Compose({
       )}
       {dated && (
         <View style={{ gap: 6 }}>
-          <Entry
+          <DateField
             label="봉투를 열어볼 날"
-            accessibilityLabel="공개 날짜"
             value={day}
-            onChangeText={(day) => update({ day })}
-            placeholder="YYYY-MM-DD"
-            maxLength={10}
-            keyboardType="numbers-and-punctuation"
+            onChange={(day) => update({ day })}
+            min={data?.today}
           />
           <Hint>이날부터 상대가 편지를 읽을 수 있어요.</Hint>
         </View>
@@ -865,7 +863,13 @@ const photoNav = StyleSheet.create({
 
 const letter = StyleSheet.create({
   controls: { gap: 6 },
-  mode: { alignSelf: "flex-end", minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
+  mode: {
+    alignSelf: "flex-end",
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   options: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,

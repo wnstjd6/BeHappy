@@ -1133,7 +1133,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         blood = body.blood ?? "";
       if (birthday !== "" && !(validDay(birthday) && birthday <= today))
         fail(400, "생일 날짜를 확인해 주세요.");
-      if (!["", "A", "B", "O", "AB"].includes(blood))
+      if (!/^((A|B|O|AB)-?)?$/.test(blood))
         fail(400, "혈액형을 골라 주세요.");
       await run(
         "UPDATE members SET birthday=?,blood=? WHERE id=?",

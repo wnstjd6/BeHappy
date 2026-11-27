@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { SymbolView } from "expo-symbols";
 import { Text } from "../src/typography";
 import { useRoom, type Space } from "../src/data";
 import { EditSince } from "../src/edit-since";
@@ -77,13 +76,6 @@ export default function Anniversaries() {
                   </Text>
                 </View>
                 <Text style={ui.days}>{dday(e.days)}</Text>
-                {press && (
-                  <SymbolView
-                    name={{ ios: "chevron.right", android: "chevron_right" }}
-                    size={14}
-                    tintColor={color.muted}
-                  />
-                )}
               </Pressable>
             );
           })}

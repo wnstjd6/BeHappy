@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { AppState, View } from "react-native";
+import { AppState, Share, View } from "react-native";
+import * as SecureStore from "expo-secure-store";
 import { useRoom } from "./data";
 import { deviceKey, keepKey, newPrivateKey } from "./private-content";
-import { Button, Card, Entry, H, Hint, useSubmit } from "./ui";
+import { Button, Card, Entry, H, Hint, styles, useSubmit } from "./ui";
 import { Text } from "./typography";
 import { KeyQr, KeyScanner } from "./key-qr";
 
@@ -11,6 +12,13 @@ export function PrivacySettings() {
   const [reveal, setReveal] = useState(false);
   const [entered, setEntered] = useState("");
   const [scanning, setScanning] = useState(false);
+  // Whether this person confirmed keeping a copy; asked again on each new device.
+  const savedKey = data ? `keySaved.${data.privacy?.room}.${data.me}` : "";
+  const [saved, setSaved] = useState(true);
+  useEffect(() => {
+    if (savedKey)
+      void SecureStore.getItemAsync(savedKey).then((v) => setSaved(v === "1"));
+  }, [savedKey]);
   const { busy, run } = useSubmit();
   useEffect(() => {
     const s = AppState.addEventListener("change", (v) => {
@@ -35,6 +43,36 @@ export function PrivacySettings() {
       {connected ? (
         <>
           <Hint>이 기기에서 편지와 사진을 열 수 있어요.</Hint>
+          {!saved && (
+            <View style={{ gap: 8 }}>
+              <Text style={styles.bold}>
+                열쇠 사본을 아직 보관하지 않았어요
+              </Text>
+              <Hint>
+                두 기기와 사본을 모두 잃으면 예전 편지와 사진은 아무도 열 수
+                없어요. 서버도 대신 열어 줄 수 없어요. 아이폰 '암호' 앱이나 쓰는
+                암호 관리자에 넣어 두세요. 메시지로 보내지는 마세요.
+              </Hint>
+              <Button
+                secondary
+                title="열쇠 사본 저장하기"
+                onPress={() =>
+                  void Share.share({
+                    title: "BeHappy 암호화 열쇠",
+                    message: deviceKey(token)!,
+                  })
+                }
+              />
+              <Button
+                title="안전한 곳에 보관했어요"
+                onPress={() =>
+                  void SecureStore.setItemAsync(savedKey, "1").then(() =>
+                    setSaved(true),
+                  )
+                }
+              />
+            </View>
+          )}
           <Button
             secondary
             title={reveal ? "열쇠 숨기기" : "상대 기기에 연결할 열쇠 보기"}

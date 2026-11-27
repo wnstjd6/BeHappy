@@ -102,7 +102,7 @@ const cleanPaper = (value) => {
   if (!PAPERS.includes(value)) fail(400, "편지지를 다시 골라 주세요.");
   return value;
 };
-const OPEN_RADIUS = 200;
+const OPEN_RADIUS = 100;
 // Haversine; NaN (missing or bad coordinates) never counts as near.
 function metersBetween(a, b) {
   const rad = Math.PI / 180,
@@ -395,6 +395,21 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       "SELECT id,author,title,day,yearly FROM marks WHERE room=? ORDER BY day",
       room,
     );
+  // Birthdays ride along as yearly marks with no id, so they cannot be deleted.
+  const datesOf = async (room) => [
+    ...(await marksOf(room)),
+    ...(
+      await all(
+        "SELECT name,birthday FROM members WHERE room=? AND birthday<>'' ORDER BY rowid",
+        room,
+      )
+    ).map((m) => ({
+      id: null,
+      title: m.name + " 생일",
+      day: m.birthday,
+      yearly: 1,
+    })),
+  ];
   // Morning reminders: once per room-local day, from 9 a.m.
   async function tick() {
     const now = clock();
@@ -422,7 +437,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
           "한 달 동안 함께 남긴 것들을 모아 봤어요.",
           "/recap",
         );
-      for (const e of upcoming(room.since, today, await marksOf(room.id))) {
+      for (const e of upcoming(room.since, today, await datesOf(room.id))) {
         if (e.date === today)
           await pushTo(
             room.id,
@@ -440,6 +455,19 @@ function actions({ get, all, run, files }, clock, messages, dev) {
             "/anniversaries",
           );
       }
+      // A week ahead, only the partner hears about it, so a gift can stay a surprise.
+      for (const m of await all(
+        "SELECT id,name,birthday FROM members WHERE room=? AND birthday<>''",
+        room.id,
+      ))
+        if (nextYearly(m.birthday, today) === shiftDay(today, 7))
+          await pushTo(
+            room.id,
+            m.id,
+            `일주일 뒤는 ${m.name}님 생일이에요`,
+            "선물이나 편지를 미리 준비해 볼까요?",
+            "/anniversaries",
+          );
       if (
         await get(
           "SELECT 1 FROM plans WHERE room=? AND day=? AND status='accepted'",
@@ -580,7 +608,8 @@ function actions({ get, all, run, files }, clock, messages, dev) {
     const sensitiveWrite =
       (method === "POST" && ["/photos", "/letters"].includes(path)) ||
       (method === "PUT" &&
-        (/^\/letters\/[^/]+(?:\/bookmark)?$/.test(path) ||
+        (path === "/cycle" ||
+          /^\/letters\/[^/]+(?:\/bookmark)?$/.test(path) ||
           /^\/posts\/[^/]+$/.test(path)));
     if (
       sensitiveWrite &&
@@ -1019,7 +1048,16 @@ function actions({ get, all, run, files }, clock, messages, dev) {
           log: courseLogs.get(i.id) ?? [],
         })),
         marks,
-        upcoming: upcoming(room.since, today, marks),
+        cycles: await all(
+          "SELECT member,data,share FROM cycles WHERE room=? AND (member=? OR share=1)",
+          me.room,
+          me.id,
+        ),
+        likes: await all(
+          "SELECT id,text,kind,done,createdAt FROM likes WHERE author=? ORDER BY done,createdAt DESC",
+          me.id,
+        ),
+        upcoming: upcoming(room.since, today, await datesOf(me.room)),
         foods: await all(
           "SELECT id,author,name,note,stars,day,photo FROM foods WHERE room=? ORDER BY day DESC,rowid DESC",
           me.room,
@@ -1035,7 +1073,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         since: room.since,
         invite: room.invite,
         members: await all(
-          "SELECT id,name FROM members WHERE room=? ORDER BY rowid",
+          "SELECT id,name,birthday,blood FROM members WHERE room=? ORDER BY rowid",
           me.room,
         ),
         photos: await all(
@@ -1096,6 +1134,20 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       await run(
         "UPDATE members SET name=? WHERE id=?",
         clean(body.name, 24),
+        me.id,
+      );
+      return { ok: true };
+    }
+    if (method === "PUT" && path === "/me/profile") {
+      const birthday = body.birthday ?? "",
+        blood = body.blood ?? "";
+      if (birthday !== "" && !(validDay(birthday) && birthday <= today))
+        fail(400, "생일 날짜를 확인해 주세요.");
+      if (!/^((A|B|O|AB)-?)?$/.test(blood)) fail(400, "혈액형을 골라 주세요.");
+      await run(
+        "UPDATE members SET birthday=?,blood=? WHERE id=?",
+        birthday,
+        blood,
         me.id,
       );
       return { ok: true };
@@ -1290,13 +1342,89 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         );
       return { ok: true, sent: result.sent, retryAfterMs: result.retryAfterMs };
     }
-    if (method === "POST" && path === "/marks") {
+    const [, kind, itemId, extra] = path.split("/");
+    const markDay = () => {
       const day = body.day;
       if (!validDay(day)) fail(400, "기념일 날짜를 확인해 주세요.");
       if (typeof body.yearly !== "boolean")
         fail(400, "매년 반복할지 선택해 주세요.");
       if (!body.yearly && day < today)
         fail(400, "지난 날짜는 매년 반복으로 남겨 주세요.");
+      return day;
+    };
+    if (method === "PUT" && kind === "marks" && itemId && extra === undefined) {
+      const day = markDay();
+      const changed = await run(
+        "UPDATE marks SET title=?,day=?,yearly=? WHERE id=? AND room=?",
+        clean(body.title, 30),
+        day,
+        Number(body.yearly),
+        itemId,
+        me.room,
+      );
+      if (!changed.changes) fail(404, "기념일을 찾지 못했어요.");
+      return { ok: true };
+    }
+    // Notes on what the partner likes stay with their writer, so gifts can be a surprise.
+    const likeKind = () => {
+      if (!["food", "gift", "place", "taste", "dislike"].includes(body.kind))
+        fail(400, "메모 종류를 골라 주세요.");
+      return body.kind;
+    };
+    if (method === "POST" && path === "/likes") {
+      await run(
+        "INSERT INTO likes(id,room,author,text,createdAt,request,kind) VALUES(?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        randomUUID(),
+        me.room,
+        me.id,
+        clean(body.text, 200),
+        new Date(+clock()).toISOString(),
+        clean(body.request, 100),
+        likeKind(),
+      );
+      return { ok: true };
+    }
+    if (
+      (method === "PUT" || method === "DELETE") &&
+      kind === "likes" &&
+      itemId &&
+      extra === undefined
+    ) {
+      const changed =
+        method === "PUT"
+          ? await run(
+              "UPDATE likes SET text=?,kind=?,done=? WHERE id=? AND author=?",
+              clean(body.text, 200),
+              likeKind(),
+              Number(!!body.done),
+              itemId,
+              me.id,
+            )
+          : await run(
+              "DELETE FROM likes WHERE id=? AND author=?",
+              itemId,
+              me.id,
+            );
+      if (!changed.changes) fail(404, "메모를 찾지 못했어요.");
+      return { ok: true };
+    }
+    // Period starts arrive sealed by the phone; the server only keeps who may see them.
+    if (method === "PUT" && path === "/cycle") {
+      const data = typeof body.data === "string" ? body.data : "";
+      if (!data || data.length > 8000) fail(400, "기록을 확인해 주세요.");
+      if (typeof body.share !== "boolean")
+        fail(400, "상대에게 알릴지 골라 주세요.");
+      await run(
+        "INSERT INTO cycles VALUES(?,?,?,?) ON CONFLICT(member) DO UPDATE SET data=excluded.data,share=excluded.share",
+        me.id,
+        me.room,
+        data,
+        Number(body.share),
+      );
+      return { ok: true };
+    }
+    if (method === "POST" && path === "/marks") {
+      const day = markDay();
       await run(
         "INSERT INTO marks VALUES(?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),

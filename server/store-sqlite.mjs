@@ -18,6 +18,8 @@ export function sqliteStore(path) {
     CREATE TABLE IF NOT EXISTS wishes (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS expressions (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, term TEXT NOT NULL, meaning TEXT NOT NULL, origin TEXT NOT NULL, example TEXT NOT NULL, day TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS marks (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, title TEXT NOT NULL, day TEXT NOT NULL, yearly INTEGER NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
+    CREATE TABLE IF NOT EXISTS cycles (member TEXT PRIMARY KEY REFERENCES members, room TEXT NOT NULL REFERENCES rooms, data TEXT NOT NULL, share INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS likes (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, text TEXT NOT NULL, createdAt TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS quiz (room TEXT NOT NULL REFERENCES rooms, item INTEGER NOT NULL, author TEXT NOT NULL REFERENCES members, self INTEGER NOT NULL, guess INTEGER NOT NULL, PRIMARY KEY(room,item,author));
     CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, day TEXT NOT NULL, first TEXT NOT NULL, second TEXT NOT NULL, area TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL, UNIQUE(author,request));
     CREATE TABLE IF NOT EXISTS itinerary_logs (itinerary TEXT NOT NULL, room TEXT NOT NULL REFERENCES rooms, author TEXT NOT NULL REFERENCES members, at TEXT NOT NULL, note TEXT NOT NULL);
@@ -41,6 +43,10 @@ export function sqliteStore(path) {
   addColumn("letters", "private_preview", "TEXT NOT NULL DEFAULT ''");
   addColumn("rooms", "notified", "TEXT");
   addColumn("members", "push", "TEXT");
+  addColumn("members", "birthday", "TEXT NOT NULL DEFAULT ''");
+  addColumn("members", "blood", "TEXT NOT NULL DEFAULT ''");
+  addColumn("likes", "kind", "TEXT NOT NULL DEFAULT 'food'");
+  addColumn("likes", "done", "INTEGER NOT NULL DEFAULT 0");
   addColumn("dates", "area", "TEXT NOT NULL DEFAULT ''");
   addColumn("reviews", "stars", "INTEGER NOT NULL DEFAULT 0");
   addColumn("reviews", "photo", "TEXT");

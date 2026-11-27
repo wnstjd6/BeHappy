@@ -366,6 +366,11 @@ class CoupleController {
     return this.store.handle(req, "/me/name");
   }
 
+  @Put("me/profile")
+  editProfile(@Req() req: Request) {
+    return this.store.handle(req, "/me/profile");
+  }
+
   @Put("room/since")
   since(@Req() req: Request) {
     return this.store.handle(req, "/room/since");
@@ -434,6 +439,32 @@ class CoupleController {
   @HttpCode(200)
   addMark(@Req() req: Request) {
     return this.store.handle(req, "/marks");
+  }
+
+  @Put("marks/:id")
+  editMark(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/marks/" + id);
+  }
+
+  @Put("cycle")
+  saveCycle(@Req() req: Request) {
+    return this.store.handle(req, "/cycle");
+  }
+
+  @Post("likes")
+  @HttpCode(200)
+  addLike(@Req() req: Request) {
+    return this.store.handle(req, "/likes");
+  }
+
+  @Put("likes/:id")
+  editLike(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/likes/" + id);
+  }
+
+  @Delete("likes/:id")
+  removeLike(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/likes/" + id);
   }
 
   @Delete("marks/:id")

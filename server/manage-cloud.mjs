@@ -18,6 +18,8 @@ const tables = [
   "wishes",
   "expressions",
   "marks",
+  "likes",
+  "cycles",
   "quiz",
   "plans",
   "itineraries",

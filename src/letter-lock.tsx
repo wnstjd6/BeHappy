@@ -82,7 +82,7 @@ export function LockPicker({
       {value.lock === "place" &&
         (value.place ? (
           <View style={styles.row}>
-            <Hint>{value.place} 근처 200m 안에서 열 수 있어요.</Hint>
+            <Hint>{value.place} 근처 100m 안에서 열 수 있어요.</Hint>
             <Pressable
               accessibilityRole="button"
               hitSlop={12}

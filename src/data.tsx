@@ -180,6 +180,16 @@ export type Space = {
     day: string;
     yearly: number;
   }[];
+  // Mine always; the partner's only while they share. data is {"starts": [...]}.
+  cycles: { member: string; data: string; share: number }[];
+  // Only my own notes; the server never sends the partner's.
+  likes: {
+    id: string;
+    text: string;
+    kind: string;
+    done: number;
+    createdAt: string;
+  }[];
   upcoming: { id: string | null; title: string; date: string; days: number }[];
   questions: Question[];
   streak: number;
@@ -193,7 +203,7 @@ export type Space = {
   zone: string;
   since: string;
   invite: string | null;
-  members: { id: string; name: string }[];
+  members: { id: string; name: string; birthday: string; blood: string }[];
   photos: Photo[];
   letters: Letter[];
   // Only the midpoint of both shared positions, never the partner's own.
@@ -461,6 +471,8 @@ export function Provider({ children }: { children: React.ReactNode }) {
               wishes: state.wishes ?? [],
               foods: state.foods ?? [],
               marks: state.marks ?? [],
+              likes: state.likes ?? [],
+              cycles: state.cycles ?? [],
               streak: state.streak ?? 0,
               nudge: state.nudge ?? null,
               plans: state.plans ?? [],

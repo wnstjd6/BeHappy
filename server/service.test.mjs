@@ -697,6 +697,153 @@ test("morning tick reminds both partners once a day and opens scheduled letters"
   await r("DELETE", "/marks/" + id, b);
   assert.deepEqual((await r("GET", "/state", a)).marks, []);
 });
+test("each partner keeps a birthday and blood type; the partner hears a week ahead", async (t) => {
+  const sent = [];
+  let now = new Date("2026-06-02T01:00:00Z");
+  const service = createService(
+    ":memory:",
+    () => now,
+    (m) => sent.push(...m),
+  );
+  t.after(async () => await service.close());
+  const r = service.handle;
+  const a = (
+    await r("POST", "/rooms", null, { ...create, since: "2026-03-01" })
+  ).token;
+  const b = (
+    await r("POST", "/join", null, {
+      invite: (await r("GET", "/state", a)).invite,
+      name: "이든",
+    })
+  ).token;
+  await r("PUT", "/push-token", a, { token: "ExpoPushToken[a]" });
+  await r("PUT", "/push-token", b, { token: "ExpoPushToken[b]" });
+  for (const bad of [
+    { birthday: "2030-01-01", blood: "A" },
+    { birthday: "1999-02-30", blood: "A" },
+    { birthday: "1999-06-09", blood: "C" },
+    { birthday: "1999-06-09", blood: "A+" },
+  ])
+    await assert.rejects(
+      async () => await r("PUT", "/me/profile", b, bad),
+      (e) => e.status === 400,
+    );
+  await r("PUT", "/me/profile", b, { birthday: "1999-06-09", blood: "AB-" });
+  const state = await r("GET", "/state", a);
+  const eden = state.members.find((m) => m.name === "이든");
+  assert.deepEqual([eden.birthday, eden.blood], ["1999-06-09", "AB-"]);
+  const cake = state.upcoming.find((e) => e.title === "이든 생일");
+  assert.deepEqual([cake.id, cake.date, cake.days], [null, "2026-06-09", 7]);
+  sent.length = 0;
+  await service.tick();
+  assert.deepEqual(
+    sent.map((m) => [m.to, m.title]),
+    [["ExpoPushToken[a]", "일주일 뒤는 이든님 생일이에요"]],
+  );
+  await r("PUT", "/me/profile", b, { birthday: "", blood: "" });
+  assert.ok(
+    !(await r("GET", "/state", a)).upcoming.some(
+      (e) => e.title === "이든 생일",
+    ),
+  );
+});
+test("anniversaries can be edited, and notes on what a partner likes stay private", async (t) => {
+  const service = createService(
+    ":memory:",
+    () => new Date("2026-06-02T01:00:00Z"),
+  );
+  t.after(async () => await service.close());
+  const r = service.handle;
+  const a = (await r("POST", "/rooms", null, create)).token;
+  const b = (
+    await r("POST", "/join", null, {
+      invite: (await r("GET", "/state", a)).invite,
+      name: "이든",
+    })
+  ).token;
+  await r("POST", "/marks", a, {
+    title: "첫 여행",
+    day: "2026-07-01",
+    yearly: false,
+    request: "m",
+  });
+  const [mark] = (await r("GET", "/state", b)).marks;
+  await r("PUT", "/marks/" + mark.id, b, {
+    title: "첫 제주 여행",
+    day: "2025-07-02",
+    yearly: true,
+  });
+  assert.deepEqual(
+    (await r("GET", "/state", a)).upcoming.find((e) => e.id === mark.id),
+    { id: mark.id, title: "첫 제주 여행", date: "2026-07-02", days: 30 },
+  );
+  await assert.rejects(
+    async () =>
+      await r("PUT", "/marks/" + mark.id, a, {
+        title: "x",
+        day: "2025-01-01",
+        yearly: false,
+      }),
+    (e) => e.status === 400,
+  );
+  await assert.rejects(
+    async () =>
+      await r("POST", "/likes", a, { text: "x", kind: "car", request: "x" }),
+    (e) => e.status === 400,
+  );
+  const cake = { text: "딸기 케이크", kind: "food", request: "l" };
+  await r("POST", "/likes", a, cake);
+  await r("POST", "/likes", a, cake);
+  const [like] = (await r("GET", "/state", a)).likes;
+  assert.equal((await r("GET", "/state", a)).likes.length, 1);
+  assert.deepEqual((await r("GET", "/state", b)).likes, []);
+  for (const [method, body] of [
+    ["PUT", { text: "x", kind: "food" }],
+    ["DELETE", {}],
+  ])
+    await assert.rejects(
+      async () => await r(method, "/likes/" + like.id, b, body),
+      (e) => e.status === 404,
+    );
+  await r("PUT", "/likes/" + like.id, a, {
+    text: "딸기 생크림 케이크",
+    kind: "gift",
+    done: true,
+  });
+  const [edited] = (await r("GET", "/state", a)).likes;
+  assert.deepEqual(
+    [edited.text, edited.kind, edited.done],
+    ["딸기 생크림 케이크", "gift", 1],
+  );
+  await r("DELETE", "/likes/" + like.id, a, {});
+  assert.deepEqual((await r("GET", "/state", a)).likes, []);
+});
+test("a cycle record reaches the partner only while shared", async (t) => {
+  const service = createService(":memory:");
+  t.after(async () => await service.close());
+  const r = service.handle;
+  const a = (await r("POST", "/rooms", null, create)).token;
+  const b = (
+    await r("POST", "/join", null, {
+      invite: (await r("GET", "/state", a)).invite,
+      name: "이든",
+    })
+  ).token;
+  for (const bad of [
+    { data: "", share: false },
+    { data: "x", share: "yes" },
+  ])
+    await assert.rejects(
+      async () => await r("PUT", "/cycle", a, bad),
+      (e) => e.status === 400,
+    );
+  await r("PUT", "/cycle", a, { data: "bh1.secret", share: false });
+  assert.equal((await r("GET", "/state", a)).cycles[0].data, "bh1.secret");
+  assert.deepEqual((await r("GET", "/state", b)).cycles, []);
+  await r("PUT", "/cycle", a, { data: "bh1.next", share: true });
+  const [seen] = (await r("GET", "/state", b)).cycles;
+  assert.deepEqual([seen.data, seen.share], ["bh1.next", 1]);
+});
 test("streak counts consecutive days both partners answered, keeping yesterday's run until today ends", async (t) => {
   const { a, b, r, state, move } = await fixture(t);
   const answer = async (token) =>
@@ -1001,7 +1148,9 @@ test("each course summary keeps its own five latest edits, including same-time s
     ids.push(id);
     for (let revision = 0; revision < 7; revision++)
       await r("PUT", "/itineraries/" + id, b, {
-        ...course, title: request + revision, revision,
+        ...course,
+        title: request + revision,
+        revision,
       });
   }
   for (const path of ["/state", "/state/summary"]) {
@@ -1010,7 +1159,10 @@ test("each course summary keeps its own five latest edits, including same-time s
       const summary = snapshot.itineraries.find((item) => item.id === id);
       const detail = await r("GET", "/itineraries/" + id, b);
       assert.equal(summary.log.length, 5);
-      assert.deepEqual(summary.log, detail.course.log.map((row) => ({ ...row })));
+      assert.deepEqual(
+        summary.log,
+        detail.course.log.map((row) => ({ ...row })),
+      );
     }
   }
 });
@@ -1424,13 +1576,17 @@ test("a letter can wait for a place or a hard day, and only the partner can open
     async () => await open(a, place.id, cafe),
     (e) => e.status === 404,
   );
-  // About 1km away is too far; ~100m is close enough.
+  // One metre on either side of the 100 m boundary.
+  const northOfCafe = (metres) => ({
+    lat: cafe.lat + (metres / 6_371_000) * (180 / Math.PI),
+    lng: cafe.lng,
+  });
   await assert.rejects(
-    async () => await open(b, place.id, { lat: 37.5653, lng: 126.9236 }),
+    async () => await open(b, place.id, northOfCafe(101)),
     (e) => e.status === 403,
   );
   assert.equal((await state(b)).letters[1].body, null);
-  await open(b, place.id, { lat: 37.5572, lng: 126.9236 });
+  await open(b, place.id, northOfCafe(99));
   await open(b, hard.id, {});
   const [h2, p2] = (await state(b)).letters;
   assert.deepEqual([p2.body, h2.body], ["여기서 처음 만났지", "힘내"]);

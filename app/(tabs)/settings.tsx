@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Linking, Pressable, StyleSheet, View } from "react-native";
 import { spoken } from "../../src/date-field";
+import { SymbolView } from "expo-symbols";
 import { Text } from "../../src/typography";
 import { router } from "expo-router";
 // Read from the bundle, not the native build, so a version bump shows without rebuilding.
@@ -53,6 +54,12 @@ function Row({
       <Text style={[styles.text, row.value]} numberOfLines={2}>
         {value}
       </Text>
+      {/* Settings rows open a sheet, so they carry the iOS disclosure mark. */}
+      <SymbolView
+        name={{ ios: "chevron.right", android: "chevron_right" }}
+        size={13}
+        tintColor={color.muted}
+      />
     </Pressable>
   );
 }
@@ -80,6 +87,8 @@ export default function Settings() {
   >(null);
   const [recovery, setRecovery] = useState("");
   if (!data) return null;
+  // Someone with their own cycle record finds it under 나; otherwise it's the partner's.
+  const tracking = data.cycles.some((c) => c.member === data.me);
   return (
     <Screen>
       <Title>설정</Title>
@@ -125,11 +134,13 @@ export default function Settings() {
             )}
             onPress={() => setSheet("profile")}
           />
-          <Row
-            label="생리 주기"
-            value="기록하거나 알려 준 날 보기"
-            onPress={() => router.push("/cycle")}
-          />
+          {tracking && (
+            <Row
+              label="생리 주기"
+              value="내 기록"
+              onPress={() => router.push("/cycle")}
+            />
+          )}
         </View>
       </Card>
       {data.members
@@ -147,6 +158,17 @@ export default function Settings() {
                 value="나만 봐요"
                 onPress={() => router.push("/likes")}
               />
+              {!tracking && (
+                <Row
+                  label="생리 주기"
+                  value={
+                    data.cycles.some((c) => c.member === m.id)
+                      ? "알려 주는 중"
+                      : m.name + "님이 알려 주면 보여요"
+                  }
+                  onPress={() => router.push("/cycle")}
+                />
+              )}
             </View>
           </Card>
         ))}

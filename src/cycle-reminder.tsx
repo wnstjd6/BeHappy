@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import * as Notifications from "expo-notifications";
 import { useRoom } from "./data";
-import { predict, startsOf } from "./cycle.ts";
+import { predict, recordOf } from "./cycle.ts";
 import { shift } from "./milestones.ts";
 
 // Local, on-device reminders two days ahead at 9 a.m.; the server never sees the dates.
@@ -10,13 +10,13 @@ export function CycleReminder() {
   const plan = data
     ? data.cycles
         .map((c) => {
-          const p = predict(startsOf(c.data), data.today);
+          const p = predict(recordOf(c.data), data.today);
           if (!p) return null;
           const name = data.members.find((m) => m.id === c.member)?.name;
           const mine = c.member === data.me;
           return {
             id: mine ? "cycle-mine" : "cycle-partner",
-            day: shift(p.next, -2),
+            day: shift(p.from, -2),
             title: mine
               ? "이틀 뒤쯤 시작할 것 같아요"
               : `곧 ${name}님 그날이에요`,

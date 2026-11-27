@@ -5,11 +5,16 @@ import * as Notifications from "expo-notifications";
 import { Provider, useRoom } from "../src/data";
 import { SpaceIconProvider } from "../src/space-icon";
 import { TypographyProvider } from "../src/typography";
-import { LogBox } from "react-native";
+import { Alert, LogBox } from "react-native";
 
 // RN's native animation module reports the last value of animations that were
 // torn down (switching members remounts every tab); harmless dev-only notice.
 LogBox.ignoreLogs(["Sending `onAnimatedValueUpdate` with no listeners"]);
+
+// Alerts given no buttons show iOS's English "OK"; every such call gets "확인".
+const systemAlert = Alert.alert;
+Alert.alert = (title, message, buttons, options) =>
+  systemAlert(title, message, buttons ?? [{ text: "확인" }], options);
 
 function Navigation() {
   const { data } = useRoom();

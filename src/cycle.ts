@@ -1,9 +1,10 @@
 import { between, shift } from "./milestones.ts";
 
-export const PERIOD_DAYS = 5;
+export type CycleRecord = { starts: string[]; ends: string[] };
 
-// shortcut: average of the last six gaps (28 days until there are two starts); an estimate, not medical advice.
-export function predict(starts: string[], today: string) {
+// Like Clue: averages over the last six cycles; like Flo: a range when cycles vary.
+// shortcut: plain averages, no symptoms or temperature; an estimate, not medical advice.
+export function predict({ starts, ends }: CycleRecord, today: string) {
   const recent = [...new Set(starts)].sort().slice(-7);
   const last = recent.at(-1);
   if (!last) return null;
@@ -12,29 +13,50 @@ export function predict(starts: string[], today: string) {
     .slice(1)
     .map((d, i) => between(d, recent[i]))
     .filter((g) => g >= 15 && g <= 60);
-  const length = gaps.length
-    ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length)
-    : 28;
+  const mean = (xs: number[], fallback: number) =>
+    xs.length
+      ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length)
+      : fallback;
+  const length = mean(gaps, 28);
+  // A period lasts from its start to the first end logged before the next start.
+  const lasted = recent
+    .map((s, i) => {
+      const end = ends
+        .filter((e) => e >= s && (!recent[i + 1] || e < recent[i + 1]))
+        .sort()[0];
+      return end ? between(end, s) + 1 : 0;
+    })
+    .filter((n) => n >= 1 && n <= 10);
+  const periodLength = mean(lasted, 5);
+  // Over 7 days between the shortest and longest cycle counts as irregular.
+  const spread = gaps.length > 1 ? Math.max(...gaps) - Math.min(...gaps) : 0;
   const since = between(today, last);
-  if (since >= 0 && since < PERIOD_DAYS)
-    return {
-      length,
-      last,
-      next: shift(last, length),
-      during: since + 1,
-      days: 0,
-    };
+  const endedNow = ends.some((e) => e >= last);
   let next = shift(last, length);
   while (next < today) next = shift(next, length);
-  return { length, last, next, during: 0, days: between(next, today) };
+  const early = gaps.length > 1 ? length - Math.min(...gaps) : 0;
+  const late = gaps.length > 1 ? Math.max(...gaps) - length : 0;
+  return {
+    length,
+    periodLength,
+    last,
+    next,
+    // The window the next start may fall in; equal ends mean a single day.
+    from: shift(next, -early),
+    to: shift(next, late),
+    irregular: spread > 7,
+    during: since >= 0 && since < periodLength && !endedNow ? since + 1 : 0,
+    days: between(next, today),
+  };
 }
 
-// The sealed record opens to {"starts": [...]}; anything else reads as empty.
-export function startsOf(data?: string): string[] {
+// The sealed record opens to {"starts": [...], "ends": [...]}; anything else reads as empty.
+export function recordOf(data?: string): CycleRecord {
   try {
-    const starts = data ? JSON.parse(data).starts : [];
-    return Array.isArray(starts) ? starts : [];
+    const r = data ? JSON.parse(data) : {};
+    const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
+    return { starts: list(r.starts), ends: list(r.ends) };
   } catch {
-    return [];
+    return { starts: [], ends: [] };
   }
 }

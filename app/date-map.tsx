@@ -1,4 +1,5 @@
-import React, { useRef, useState } from "react";
+import { groupRecords } from "../src/group-records";
+import React, { useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "../src/typography";
 import MapView, { Marker } from "react-native-maps";
@@ -15,6 +16,14 @@ export default function DateMap() {
   const [focus, setFocus] = useState<string | null>(null);
   const [editing, setEditing] = useState<DateLog | null>(null);
   const mapRef = useRef<MapView>(null);
+  const photosByDay = useMemo(
+    () => groupRecords(data?.photos ?? [], (p) => p.day),
+    [data?.photos],
+  );
+  const reviewsByDate = useMemo(
+    () => groupRecords(data?.reviews ?? [], (r) => r.dateId),
+    [data?.reviews],
+  );
   if (!data) return null;
   const { pins, region } = datePins(data);
   const shown = focus ? data.dates.filter((d) => d.area === focus) : data.dates;
@@ -105,7 +114,7 @@ export default function DateMap() {
         </ScrollView>
       )}
       {shown.map((d) => {
-        const shots = data.photos.filter((p) => p.day === d.day);
+        const shots = photosByDay.get(d.day) ?? [];
         return (
           <Card key={d.id}>
             <View style={styles.row}>
@@ -144,11 +153,9 @@ export default function DateMap() {
                 ))}
               </ScrollView>
             )}
-            {data.reviews
-              .filter((v) => v.dateId === d.id)
-              .map((v) => (
-                <ReviewLine key={v.author} data={data} review={v} />
-              ))}
+            {(reviewsByDate.get(d.id) ?? []).map((v) => (
+              <ReviewLine key={v.author} data={data} review={v} />
+            ))}
           </Card>
         );
       })}

@@ -160,7 +160,13 @@ export function Stars({
                 n <= value ? "star" : half ? "star_half" : "star_outline",
             }}
             size={size}
-            tintColor={n <= value || half ? color.green : color.line}
+            tintColor={
+              n <= value || half
+                ? color.green
+                : onChange
+                  ? color.muted
+                  : color.line
+            }
           />
         );
         return onChange ? (
@@ -292,18 +298,13 @@ export function Sheet({
       <SafeAreaView style={{ flex: 1, backgroundColor: color.canvas }}>
         <View style={styles.sheetHeader}>
           <H>{title}</H>
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <View style={styles.sheetActions}>
             {keyboardOpen && (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="키보드 내리기"
                 onPress={() => Keyboard.dismiss()}
-                style={{
-                  minWidth: 44,
-                  minHeight: 44,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
+                style={styles.sheetAction}
               >
                 <SymbolView
                   name={{
@@ -315,21 +316,26 @@ export function Sheet({
                 />
               </Pressable>
             )}
-            <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8}>
-              <Text style={{ color: color.green, fontSize: 17, padding: 10 }}>
-                닫기
-              </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onClose}
+              style={styles.sheetAction}
+            >
+              <Text style={{ color: color.green, fontSize: 17 }}>닫기</Text>
             </Pressable>
           </View>
         </View>
-        <ScrollView
-          automaticallyAdjustKeyboardInsets
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.sheetBody}
-        >
-          {children}
-        </ScrollView>
+        <View style={styles.sheetViewport}>
+          <ScrollView
+            contentInsetAdjustmentBehavior="never"
+            automaticallyAdjustKeyboardInsets
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.sheetBody}
+          >
+            {children}
+          </ScrollView>
+        </View>
       </SafeAreaView>
     </Modal>
   );
@@ -546,12 +552,33 @@ export const styles = StyleSheet.create({
     rowGap: 18,
   },
   sheetHeader: {
+    flexShrink: 0,
+    minHeight: 72,
     paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 4,
+    paddingVertical: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    columnGap: 12,
+    backgroundColor: color.canvas,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: color.line,
+  },
+  sheetActions: {
+    flexDirection: "row",
+    flexShrink: 0,
+    alignItems: "center",
+  },
+  sheetAction: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sheetViewport: {
+    flex: 1,
+    marginTop: 8,
+    overflow: "hidden",
   },
   sheetBody: {
     padding: 22,

@@ -71,10 +71,11 @@ export function DateField({
           themeVariant="light"
           minimumDate={min ? toDate(min) : undefined}
           maximumDate={max ? toDate(max) : undefined}
-          onChange={(event, date) => {
+          onDismiss={() => setOpen(false)}
+          onValueChange={(_, date) => {
             // Android shows a dialog that closes itself; iOS stays inline.
             if (Platform.OS !== "ios") setOpen(false);
-            if (event.type === "set" && date) onChange(toDay(date));
+            onChange(toDay(date));
           }}
         />
       )}

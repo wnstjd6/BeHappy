@@ -120,13 +120,20 @@ function validDay(value) {
   const date = new Date(value + "T12:00:00Z");
   return !isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
+// Rooms normally keep one time zone across consecutive requests.
+let lastZone;
+let dayFormatter;
 export function calendarDay(now, zone) {
-  const parts = new Intl.DateTimeFormat("en", {
-    timeZone: zone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(now);
+  if (!dayFormatter || zone !== lastZone) {
+    dayFormatter = new Intl.DateTimeFormat("en", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    lastZone = zone;
+  }
+  const parts = dayFormatter.formatToParts(now);
   return ["year", "month", "day"]
     .map((key) => parts.find((p) => p.type === key).value)
     .join("-");
@@ -862,11 +869,10 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       );
       return {
         ids: rows
-          .filter((r) =>
-            words.every((w) =>
-              [r.title, r.name, r.body].join(" ").toLowerCase().includes(w),
-            ),
-          )
+          .filter((r) => {
+            const text = [r.title, r.name, r.body].join(" ").toLowerCase();
+            return words.every((word) => text.includes(word));
+          })
           .map((r) => r.id),
       };
     }

@@ -9,7 +9,6 @@ import {
   asDate,
   dateKey,
   dayDiff,
-  memberName,
   useRoom,
   type DateLog,
   type Letter,
@@ -38,7 +37,8 @@ import { OpenLetter } from "../../src/open-letter";
 import { PhotoDetail, Upload } from "../../src/moments";
 import { Bubbles, DayLog } from "../../src/day-log";
 
-import { QuestionCard } from "../../src/question";
+import { LetterRow } from "../../src/letter-row";
+import { groupRecords } from "../../src/group-records";
 function Review({ item, close }: { item: DateLog; close: () => void }) {
   const { data, write } = useRoom(),
     { busy, run } = useSubmit();
@@ -128,16 +128,19 @@ export default function Calendar() {
   // Coming back from "다녀왔어요": open the rating sheet right away.
   const reviewing = data!.dates.find((d) => d.id === params.review);
   useEffect(() => {
-    if (reviewing) setLog(reviewing);
-  }, [reviewing?.id]);
-  const photos = useMemo(() => {
-    const groups = new Map<string, Photo[]>();
-    for (const p of data!.photos) {
-      if (!groups.has(p.day)) groups.set(p.day, []);
-      groups.get(p.day)!.push(p);
+    if (reviewing) {
+      setLog(reviewing);
+      router.setParams({ review: undefined });
     }
-    return groups;
-  }, [data!.photos]);
+  }, [reviewing?.id]);
+  const photos = useMemo(
+    () => groupRecords(data!.photos, (p) => p.day),
+    [data!.photos],
+  );
+  const letters = useMemo(
+    () => groupRecords(data!.letters, (l) => l.opensOn),
+    [data!.letters],
+  );
   const start = asDate(month + "-01"),
     count = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate(),
     offset = start.getDay();
@@ -153,12 +156,15 @@ export default function Calendar() {
     // Only what was actually left that day shows on its page.
     answered = question && question.count > 0 ? question : undefined,
     dayPhotos = photos.get(selected) || [],
+    dayLetters = letters.get(selected) ?? [],
     empty =
       !dayPhotos.length &&
+      !dayLetters.length &&
       !answered &&
       !entries.length &&
       !data!.itineraries.some((i) => i.day === selected);
   const marked = new Set([
+    ...letters.keys(),
     ...data!.dates.map((d) => d.day),
     ...data!.itineraries.map((i) => i.day),
     ...data!.questions.filter((q) => q.count > 0).map((q) => q.day),
@@ -288,9 +294,12 @@ export default function Calendar() {
                   accessibilityLabel={
                     d +
                     (events.has(d) ? " " + events.get(d) : "") +
-                    " 사진 " +
-                    dayPhotos.length +
-                    "장"
+                    (today ? " 오늘" : "") +
+                    (dayPhotos.length
+                      ? " 사진 " + dayPhotos.length + "장"
+                      : marked.has(d)
+                        ? " 기록 있음"
+                        : "")
                   }
                   key={i}
                   onPress={() => setSelected(d)}
@@ -383,6 +392,13 @@ export default function Calendar() {
             {dayPhotos.length > 0 && (
               <DayLog photos={dayPhotos} open={setPic} />
             )}
+            {dayLetters.map((item) => (
+              <LetterRow
+                key={item.id}
+                letter={item}
+                onPress={() => setLetter(item)}
+              />
+            ))}
             {answered && <Bubbles question={answered} />}
             {selected <= data!.today &&
               (empty ? (

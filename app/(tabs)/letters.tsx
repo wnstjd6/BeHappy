@@ -1,15 +1,13 @@
+import { letterText } from "../../src/letter-search";
 import { Bookmarks } from "../../src/couple-extras";
 import { useDraftExists } from "../../src/letter-drafts";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "../../src/typography";
 import { router, useLocalSearchParams } from "expo-router";
-import { SymbolView } from "expo-symbols";
 import {
-  request,
-  asDate,
+  createLetterSearch,
   memberName,
-  unread,
   useRoom,
   type Letter,
 } from "../../src/data";
@@ -28,12 +26,11 @@ import {
 import { Compose } from "../../src/moments";
 import { OpenLetter } from "../../src/open-letter";
 import { Envelope } from "../../src/envelope";
-import { Who } from "../../src/day-log";
+import { LetterRow } from "../../src/letter-row";
+import { groupRecords } from "../../src/group-records";
 import { lockNote } from "../../src/letter-lock";
 import { Image } from "react-native";
 
-const day = (key: string) =>
-  asDate(key).toLocaleDateString("ko-KR", { month: "long", day: "numeric" });
 const filters = ["전체", "받은 편지", "보낸 편지"] as const;
 
 export default function Letters() {
@@ -51,58 +48,59 @@ export default function Letters() {
   }, [id, data]);
   const nightDraft = useDraftExists(data?.me, "night");
   const specialDraft = useDraftExists(data?.me, "scheduled");
-  const [results, setResults] = useState<{ q: string; ids: string[] } | null>(
-    null,
-  );
   const q = query.trim().slice(0, 200);
+  const searching = !!q;
+  const findLetters = useMemo(
+    () => (searching ? createLetterSearch(token) : null),
+    [searching, token, data?.letters, data?.members],
+  );
+  const [results, setResults] = useState<{
+    find: typeof findLetters;
+    q: string;
+    ids: Set<string>;
+    failed?: boolean;
+  } | null>(null);
   useEffect(() => {
     let live = true;
-    if (!q) {
+    if (!findLetters) {
       setResults(null);
       return;
     }
     const timer = setTimeout(() => {
-      void request("/letters/search?q=" + encodeURIComponent(q), token)
-        .then((r) => {
-          if (live) setResults({ q, ids: r.ids });
+      void findLetters(q)
+        .then((ids) => {
+          if (live) setResults({ find: findLetters, q, ids: new Set(ids) });
         })
         .catch(() => {
-          if (live) setResults(null);
+          if (live)
+            setResults({ find: findLetters, q, ids: new Set(), failed: true });
         });
     }, 250);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [q, token, data?.letters]);
+  }, [q, findLetters]);
   if (!data) return null;
   const partner = data.members.find((m) => m.id !== data.me)?.name ?? "너";
   // Every word must appear in the title, the opened text or the writer's name.
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = data.letters.filter(
-    (l) =>
-      (filter === "받은 편지"
-        ? l.author !== data.me
-        : filter === "보낸 편지"
-          ? l.author === data.me
-          : true) &&
-      ((results?.q === q && results.ids.includes(l.id)) ||
-        words.every((w) =>
-          [l.title, l.body ?? "", memberName(data, l.author)]
-            .join(" ")
-            .toLowerCase()
-            .includes(w),
-        )),
-  );
+  const result =
+    results?.find === findLetters && results.q === q ? results : null;
+  const shown = data.letters.filter((l) => {
+    if (filter === "받은 편지" && l.author === data.me) return false;
+    if (filter === "보낸 편지" && l.author !== data.me) return false;
+    if (!words.length || result?.ids.has(l.id)) return true;
+    const text = letterText(l, memberName(data, l.author));
+    return words.every((w) => text.includes(w));
+  });
   const waits = (l: Letter) => l.opensOn > data.today || !!lockNote(l);
   const waiting = shown.filter(waits);
   // Opened letters, newest first, grouped by month so a long history stays easy to scan.
-  const months = new Map<string, Letter[]>();
-  for (const l of shown.filter((l) => !waits(l)))
-    months.set(l.opensOn.slice(0, 7), [
-      ...(months.get(l.opensOn.slice(0, 7)) ?? []),
-      l,
-    ]);
+  const months = groupRecords(
+    shown.filter((l) => !waits(l)),
+    (l) => l.opensOn.slice(0, 7),
+  );
   return (
     <Screen>
       <Title>우리 편지함</Title>
@@ -164,17 +162,7 @@ export default function Letters() {
         <View style={box.group}>
           <Text style={box.month}>기다리는 편지</Text>
           {waiting.map((l) => (
-            <Row
-              key={l.id}
-              letter={l}
-              sealed
-              // A condition letter is opened from its own sheet by the partner.
-              onPress={
-                l.author === data.me || lockNote(l)
-                  ? () => setSelected(l)
-                  : undefined
-              }
-            />
+            <LetterRow key={l.id} letter={l} onPress={() => setSelected(l)} />
           ))}
         </View>
       )}
@@ -184,11 +172,15 @@ export default function Letters() {
             {Number(month.slice(0, 4))}년 {Number(month.slice(5))}월
           </Text>
           {list.map((l) => (
-            <Row key={l.id} letter={l} onPress={() => setSelected(l)} />
+            <LetterRow key={l.id} letter={l} onPress={() => setSelected(l)} />
           ))}
         </View>
       ))}
-      {!!data.letters.length && !shown.length && (
+      {q && result?.failed && (
+        <Hint>본문을 불러오지 못해 제목과 미리보기에서 찾았어요.</Hint>
+      )}
+      {q && !result && <Hint>편지 본문에서 찾고 있어요.</Hint>}
+      {!!data.letters.length && !shown.length && (!q || !!result) && (
         <Hint>
           {words.length
             ? `‘${query.trim()}’에 맞는 편지가 없어요.`
@@ -205,79 +197,7 @@ export default function Letters() {
   );
 }
 
-// One compact line per letter: who, title or first line, and the day.
-function Row({
-  letter: l,
-  sealed = false,
-  onPress,
-}: {
-  letter: Letter;
-  sealed?: boolean;
-  onPress?: () => void;
-}) {
-  const { data } = useRoom();
-  const from = memberName(data!, l.author);
-  const fresh = unread(l, data!.me);
-  const headline =
-    l.title ||
-    (sealed
-      ? "봉인된 편지"
-      : (l.body ?? "").split("\n")[0] || (l.hand ? "손글씨 편지" : ""));
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${fresh ? "읽지 않은 " : ""}${from}의 편지 ${headline}, ${sealed ? (lockNote(l) ?? day(l.opensOn) + "에 열려요") : day(l.opensOn)}`}
-      disabled={!onPress}
-      onPress={onPress}
-      style={({ pressed }) => [box.row, pressed && { opacity: 0.7 }]}
-    >
-      <Who id={l.author} />
-      <View style={{ flex: 1, gap: 2 }}>
-        <View style={[styles.row, { justifyContent: "flex-start", gap: 6 }]}>
-          {fresh && <View style={box.dot} />}
-          {!!l.replyTo && (
-            <SymbolView
-              name={{ ios: "arrowshape.turn.up.left", android: "reply" }}
-              size={13}
-              accessibilityLabel="답장"
-              tintColor={color.muted}
-            />
-          )}
-          <Text style={[styles.bold, { flexShrink: 1 }]} numberOfLines={1}>
-            {headline}
-          </Text>
-          {!!l.photo && (
-            <SymbolView
-              name={{ ios: "photo", android: "image" }}
-              size={14}
-              accessibilityLabel="사진 있음"
-              tintColor={color.muted}
-            />
-          )}
-        </View>
-        <Text style={styles.hint}>
-          {sealed
-            ? (lockNote(l) ?? `${day(l.opensOn)}에 열려요`)
-            : `From. ${from}`}
-        </Text>
-      </View>
-      {sealed ? (
-        <SymbolView
-          name={{ ios: "lock.fill", android: "lock" }}
-          size={15}
-          tintColor={color.green}
-        />
-      ) : (
-        <Text style={box.date}>
-          {Number(l.opensOn.slice(5, 7))}/{Number(l.opensOn.slice(8))}
-        </Text>
-      )}
-    </Pressable>
-  );
-}
-
 const box = StyleSheet.create({
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.heart },
   empty: { alignItems: "center", gap: 8, paddingVertical: 8 },
   waiting: { width: 240, height: 204 },
   tab: {
@@ -302,13 +222,4 @@ const box = StyleSheet.create({
     color: color.green,
     paddingVertical: 4,
   },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    minHeight: 60,
-    borderTopWidth: 1,
-    borderTopColor: color.line,
-  },
-  date: { fontFamily: hand, fontSize: 21, color: color.ink },
 });

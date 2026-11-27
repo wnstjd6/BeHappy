@@ -4,6 +4,7 @@ import { Text } from "../src/typography";
 import { useRoom, type Space } from "../src/data";
 import { EditSince } from "../src/edit-since";
 import { AddMark } from "../src/add-mark";
+import { EditProfile } from "../src/rename-space";
 import { spoken } from "../src/date-field";
 import {
   Button,
@@ -24,17 +25,21 @@ export default function Anniversaries() {
   const [adding, setAdding] = useState(false);
   const [since, setSince] = useState(false);
   const [changing, setChanging] = useState<Space["marks"][number] | null>(null);
+  const [profile, setProfile] = useState(false);
   if (!data) return null;
-  // Birthdays from settings have no id: they are changed there, not here.
+  const me = data.members.find((m) => m.id === data.me)?.name;
+  // Birthdays come from each person's profile (no id); only my own opens here.
   const birthday = (e: Event) => !e.id && e.title.endsWith(" 생일");
+  const mine = (e: Event) => birthday(e) && e.title === me + " 생일";
   const open = (e: Event) => {
     const mark = e.id && data.marks.find((m) => m.id === e.id);
-    return mark ? () => setChanging(mark) : undefined;
+    if (mark) return () => setChanging(mark);
+    return mine(e) ? () => setProfile(true) : undefined;
   };
   const note = (e: Event) => {
     const mark = e.id && data.marks.find((m) => m.id === e.id);
     if (mark) return mark.yearly ? "매년" : "한 번";
-    return birthday(e) ? "설정에서 바꿔요" : "";
+    return birthday(e) ? "생일" : "";
   };
   // The nearest day leads; below it, birthdays come before the counted days.
   const [next, ...later] = data.upcoming;
@@ -84,7 +89,7 @@ export default function Anniversaries() {
       <Button title="기념일 추가하기" onPress={() => setAdding(true)} />
       <Hint>
         기념일 전날과 당일 아침 9시에 두 사람에게 알려 드려요. 직접 넣은
-        기념일은 눌러서 고치거나 지울 수 있어요.
+        기념일과 내 생일은 눌러서 고칠 수 있어요.
       </Hint>
       <Card>
         <View style={styles.row}>
@@ -98,6 +103,7 @@ export default function Anniversaries() {
       {adding && <AddMark close={() => setAdding(false)} />}
       {changing && <AddMark mark={changing} close={() => setChanging(null)} />}
       {since && <EditSince close={() => setSince(false)} />}
+      {profile && <EditProfile close={() => setProfile(false)} />}
     </Screen>
   );
 }

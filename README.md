@@ -140,7 +140,10 @@ VS Code에서는 **F5**로 같은 일을 할 수 있습니다.
 ```sh
 npm run check   # 타입 검사
 npm test        # 서버 테스트 (SQLite)
+npm run test:ui # 화면 흐름 4개 (Maestro, 시뮬레이터가 켜져 있고 공간에 연결된 상태)
 ```
+
+화면 테스트는 `.maestro/`에 있어요. 처음 한 번 `brew install openjdk@17`과 Maestro(https://get.maestro.mobile.dev)를 설치해요. 시뮬레이터가 여러 대 켜져 있으면 `maestro --device <UDID> test .maestro`로 하나를 골라요.
 
 CI(GitHub Actions)는 PR과 `develop`, `main`에 올라온 변경마다 아래를 실행합니다.
 - 타입 검사

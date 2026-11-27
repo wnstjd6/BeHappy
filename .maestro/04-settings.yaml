@@ -1,0 +1,12 @@
+appId: com.behappy.couple
+name: 설정의 우리·나 카드와 생리 주기 화면
+---
+- launchApp
+# Another installed build shares the behappy:// link, so iOS may ask which app opens it.
+- tapOn:
+    text: "취소"
+    optional: true
+- tapOn: "설정"
+- assertVisible: "생일과 혈액형.*"
+- tapOn: "생리 주기.*"
+- assertVisible: ".*의료 판단.*"

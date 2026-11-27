@@ -1,0 +1,17 @@
+appId: com.behappy.couple
+name: 기념일은 다가오는 날과 세 탭을 보여 준다
+---
+- launchApp
+# Another installed build shares the behappy:// link, so iOS may ask which app opens it.
+- tapOn:
+    text: "취소"
+    optional: true
+- tapOn: "설정"
+- tapOn: "기념일.*"
+- assertVisible: ".*다가오는 날.*"
+- tapOn: "생일"
+- tapOn: "직접 넣은 날"
+- assertVisible: "기념일 추가하기"
+- tapOn: "기념일 추가하기"
+- assertVisible: "기념일 추가"
+- tapOn: "닫기"

@@ -89,7 +89,7 @@ export default function Today() {
   const next = anniversary(data.since, data.today);
   // Member birthdays and hand-made "○○ 생일" marks both count.
   // Shown only while the partner shares their cycle and it is underway.
-  const shared = data.cycles?.find((c) => c.member !== data.me);
+  const shared = data.cycles?.find((c) => c.member !== data.me && c.share);
   const partnerDay = shared
     ? predict(recordOf(shared.data), data.today)?.during
     : 0;

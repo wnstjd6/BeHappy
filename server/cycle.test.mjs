@@ -54,3 +54,13 @@ test("records that do not parse read as empty", () => {
     ends: [],
   });
 });
+
+test("a malformed shared entry leaves valid dates usable on the partner's home", () => {
+  const record = recordOf(JSON.stringify({
+    starts: ["2026-11-27", null, "unknown", "2026-02-30"],
+    ends: ["2026-02-29", {}, "2024-02-29"],
+  }));
+  assert.deepEqual(record, { starts: ["2026-11-27"], ends: ["2024-02-29"] });
+  assert.equal(predict(record, "2026-11-28").during, 2);
+  assert.equal(predict(record, "2026-12-25").next, "2026-12-25");
+});

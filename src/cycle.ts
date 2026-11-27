@@ -32,8 +32,7 @@ export function predict({ starts, ends }: CycleRecord, today: string) {
   const spread = gaps.length > 1 ? Math.max(...gaps) - Math.min(...gaps) : 0;
   const since = between(today, last);
   const endedNow = ends.some((e) => e >= last);
-  let next = shift(last, length);
-  while (next < today) next = shift(next, length);
+  const next = shift(last, Math.max(1, Math.ceil(since / length)) * length);
   const early = gaps.length > 1 ? length - Math.min(...gaps) : 0;
   const late = gaps.length > 1 ? Math.max(...gaps) - length : 0;
   return {
@@ -54,9 +53,18 @@ export function predict({ starts, ends }: CycleRecord, today: string) {
 export function recordOf(data?: string): CycleRecord {
   try {
     const r = data ? JSON.parse(data) : {};
-    const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
+    const list = (v: unknown): string[] =>
+      Array.isArray(v) ? v.filter(isCalendarDay) : [];
     return { starts: list(r.starts), ends: list(r.ends) };
   } catch {
     return { starts: [], ends: [] };
   }
+}
+
+function isCalendarDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value;
 }

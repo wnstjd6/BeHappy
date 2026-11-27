@@ -209,7 +209,8 @@ export default function Cycle() {
         <>
           {!t && (
             <Hint>
-              {partner}님이 생리 주기를 알려 주면 여기서 예정일을 볼 수 있어요.
+              생리 주기를 기록하는 사람이 알려 주면 여기서 예정일을 볼 수
+              있어요.
             </Hint>
           )}
           <Button

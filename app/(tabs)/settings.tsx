@@ -89,6 +89,8 @@ export default function Settings() {
   if (!data) return null;
   // Someone with their own cycle record finds it under 나; otherwise it's the partner's.
   const tracking = data.cycles.some((c) => c.member === data.me);
+  // The server only sends a partner's record while they share it.
+  const shared = data.cycles.some((c) => c.member !== data.me);
   return (
     <Screen>
       <Title>설정</Title>
@@ -116,6 +118,14 @@ export default function Settings() {
             }
             onPress={() => router.push("/anniversaries")}
           />
+          {/* Nobody is assumed to have a cycle until someone records one. */}
+          {!tracking && !shared && (
+            <Row
+              label="생리 주기"
+              value="필요한 사람이 기록해요"
+              onPress={() => router.push("/cycle")}
+            />
+          )}
         </View>
       </Card>
       <Card>
@@ -158,14 +168,10 @@ export default function Settings() {
                 value="나만 봐요"
                 onPress={() => router.push("/likes")}
               />
-              {!tracking && (
+              {shared && (
                 <Row
                   label="생리 주기"
-                  value={
-                    data.cycles.some((c) => c.member === m.id)
-                      ? "알려 주는 중"
-                      : m.name + "님이 알려 주면 보여요"
-                  }
+                  value="알려 주는 중"
                   onPress={() => router.push("/cycle")}
                 />
               )}

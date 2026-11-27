@@ -98,6 +98,12 @@ export default function Settings() {
           action="바꾸기"
           onPress={() => setSheet("profile")}
         />
+        <Row
+          label="생리 주기"
+          value="기록하면 다음 예정일을 알려 줘요"
+          action="열기"
+          onPress={() => router.push("/cycle")}
+        />
         {data.members
           .filter((m) => m.id !== data.me)
           .map((m) => (

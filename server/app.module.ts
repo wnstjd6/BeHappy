@@ -446,6 +446,11 @@ class CoupleController {
     return this.store.handle(req, "/marks/" + id);
   }
 
+  @Put("cycle")
+  saveCycle(@Req() req: Request) {
+    return this.store.handle(req, "/cycle");
+  }
+
   @Post("likes")
   @HttpCode(200)
   addLike(@Req() req: Request) {

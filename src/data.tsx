@@ -180,6 +180,8 @@ export type Space = {
     day: string;
     yearly: number;
   }[];
+  // Mine always; the partner's only while they share. data is {"starts": [...]}.
+  cycles: { member: string; data: string; share: number }[];
   // Only my own notes; the server never sends the partner's.
   likes: {
     id: string;
@@ -470,6 +472,7 @@ export function Provider({ children }: { children: React.ReactNode }) {
               foods: state.foods ?? [],
               marks: state.marks ?? [],
               likes: state.likes ?? [],
+              cycles: state.cycles ?? [],
               streak: state.streak ?? 0,
               nudge: state.nudge ?? null,
               plans: state.plans ?? [],

@@ -24,7 +24,7 @@ function Navigation() {
     if (
       connected &&
       typeof path === "string" &&
-      /^\/(?:|date|letters|quiz|recap|anniversaries|calendar)(?:\?(?:day=\d{4}-\d{2}-\d{2}|write=letter))?$/.test(
+      /^\/(?:|date|letters|quiz|recap|anniversaries|calendar|cycle)(?:\?(?:day=\d{4}-\d{2}-\d{2}|write=letter))?$/.test(
         path,
       )
     ) {
@@ -49,6 +49,14 @@ function Navigation() {
           options={{
             headerShown: true,
             title: "우리의 질문",
+            headerBackButtonDisplayMode: "minimal",
+          }}
+        />
+        <Stack.Screen
+          name="cycle"
+          options={{
+            headerShown: true,
+            title: "생리 주기",
             headerBackButtonDisplayMode: "minimal",
           }}
         />

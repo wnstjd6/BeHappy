@@ -147,22 +147,32 @@ export default function Anniversaries() {
     })
     .sort((a, b) => a.date.localeCompare(b.date));
   const rows = { ours, birthdays, marks }[tab];
-  // The nearest day still ahead across every tab.
-  const next = [...ours, ...birthdays, ...marks]
-    .filter((r) => r.days >= 0 && !r.today)
-    .sort((a, b) => a.days - b.days)[0];
+  // The nearest day still ahead across every tab; days that fall together all show.
+  const ahead = [...ours, ...birthdays, ...marks].filter(
+    (r) => r.days >= 0 && !r.today,
+  );
+  const soonest = Math.min(...ahead.map((r) => r.days));
+  const nexts = ahead.filter((r) => r.days === soonest);
+  const next = nexts[0];
+  const titles = [...new Set(nexts.map((r) => r.title))];
+  // One day opens its sheet; several together just show.
+  const press = nexts.length === 1 ? next.onPress : undefined;
   return (
     <Screen>
       {next && (
         <Pressable
-          accessibilityRole={next.onPress ? "button" : undefined}
-          accessibilityLabel={`다가오는 날, ${next.title}, ${spoken(next.date)}, ${dday(next.days)}`}
-          onPress={next.onPress}
+          accessibilityRole={press ? "button" : undefined}
+          accessibilityLabel={`다가오는 날, ${titles.join(", ")}, ${spoken(next.date)}, ${dday(next.days)}`}
+          onPress={press}
           style={ui.hero}
         >
           <Text style={ui.heroLabel}>다가오는 날</Text>
           <Text style={ui.heroDays}>{dday(next.days)}</Text>
-          <Text style={ui.heroTitle}>{next.title}</Text>
+          {titles.map((t) => (
+            <Text key={t} style={ui.heroTitle}>
+              {t}
+            </Text>
+          ))}
           <Text style={styles.text}>{spoken(next.date)}</Text>
         </Pressable>
       )}

@@ -608,7 +608,8 @@ function actions({ get, all, run, files }, clock, messages, dev) {
     const sensitiveWrite =
       (method === "POST" && ["/photos", "/letters"].includes(path)) ||
       (method === "PUT" &&
-        (/^\/letters\/[^/]+(?:\/bookmark)?$/.test(path) ||
+        (path === "/cycle" ||
+          /^\/letters\/[^/]+(?:\/bookmark)?$/.test(path) ||
           /^\/posts\/[^/]+$/.test(path)));
     if (
       sensitiveWrite &&
@@ -1047,6 +1048,11 @@ function actions({ get, all, run, files }, clock, messages, dev) {
           log: courseLogs.get(i.id) ?? [],
         })),
         marks,
+        cycles: await all(
+          "SELECT member,data,share FROM cycles WHERE room=? AND (member=? OR share=1)",
+          me.room,
+          me.id,
+        ),
         likes: await all(
           "SELECT id,text,kind,done,createdAt FROM likes WHERE author=? ORDER BY done,createdAt DESC",
           me.id,
@@ -1400,6 +1406,21 @@ function actions({ get, all, run, files }, clock, messages, dev) {
               me.id,
             );
       if (!changed.changes) fail(404, "메모를 찾지 못했어요.");
+      return { ok: true };
+    }
+    // Period starts arrive sealed by the phone; the server only keeps who may see them.
+    if (method === "PUT" && path === "/cycle") {
+      const data = typeof body.data === "string" ? body.data : "";
+      if (!data || data.length > 8000) fail(400, "기록을 확인해 주세요.");
+      if (typeof body.share !== "boolean")
+        fail(400, "상대에게 알릴지 골라 주세요.");
+      await run(
+        "INSERT INTO cycles VALUES(?,?,?,?) ON CONFLICT(member) DO UPDATE SET data=excluded.data,share=excluded.share",
+        me.id,
+        me.room,
+        data,
+        Number(body.share),
+      );
       return { ok: true };
     }
     if (method === "POST" && path === "/marks") {

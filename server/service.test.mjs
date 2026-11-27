@@ -818,6 +818,32 @@ test("anniversaries can be edited, and notes on what a partner likes stay privat
   await r("DELETE", "/likes/" + like.id, a, {});
   assert.deepEqual((await r("GET", "/state", a)).likes, []);
 });
+test("a cycle record reaches the partner only while shared", async (t) => {
+  const service = createService(":memory:");
+  t.after(async () => await service.close());
+  const r = service.handle;
+  const a = (await r("POST", "/rooms", null, create)).token;
+  const b = (
+    await r("POST", "/join", null, {
+      invite: (await r("GET", "/state", a)).invite,
+      name: "이든",
+    })
+  ).token;
+  for (const bad of [
+    { data: "", share: false },
+    { data: "x", share: "yes" },
+  ])
+    await assert.rejects(
+      async () => await r("PUT", "/cycle", a, bad),
+      (e) => e.status === 400,
+    );
+  await r("PUT", "/cycle", a, { data: "bh1.secret", share: false });
+  assert.equal((await r("GET", "/state", a)).cycles[0].data, "bh1.secret");
+  assert.deepEqual((await r("GET", "/state", b)).cycles, []);
+  await r("PUT", "/cycle", a, { data: "bh1.next", share: true });
+  const [seen] = (await r("GET", "/state", b)).cycles;
+  assert.deepEqual([seen.data, seen.share], ["bh1.next", 1]);
+});
 test("streak counts consecutive days both partners answered, keeping yesterday's run until today ends", async (t) => {
   const { a, b, r, state, move } = await fixture(t);
   const answer = async (token) =>

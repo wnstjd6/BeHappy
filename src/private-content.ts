@@ -140,7 +140,8 @@ export async function protectWrite(
   const bookmark =
     ["PUT", "DELETE"].includes(method) &&
     /^\/letters\/[^/]+\/bookmark$/.test(path);
-  if (!photo && !post && !letter && !bookmark) return payload;
+  const cycle = method === "PUT" && path === "/cycle";
+  if (!photo && !post && !letter && !bookmark && !cycle) return payload;
   if (!isProtected(token) && !hosted) return payload;
   const { fingerprint, member } = context(token);
   const out = { ...payload, privateVersion: 1, fingerprint };
@@ -181,6 +182,7 @@ export async function protectWrite(
       ? await seal(token, prefix + "/place", payload.place)
       : "";
   }
+  if (cycle) out.data = await seal(token, member + "/cycle", payload.data);
   if (bookmark && payload.kind !== "hand") {
     const id = path.split("/")[2];
     const lookup = JSON.stringify([id, payload.quote]);
@@ -230,6 +232,11 @@ export async function openState(token: string, state: Space, summary: boolean) {
           : "";
     }
   }
+  for (const c of state.cycles ?? [])
+    if (c.data.startsWith("bh1."))
+      c.data = canRead
+        ? await unseal(token, c.member + "/cycle", c.data)
+        : "";
   for (const b of state.bookmarks ?? []) {
     const wire = b.quote;
     if (wire.startsWith("bh1."))

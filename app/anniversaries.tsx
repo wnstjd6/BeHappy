@@ -17,6 +17,8 @@ type Row = {
   days: number;
   note?: string;
   onPress?: () => void;
+  // Replaces the date line, e.g. a birthday shows the birth date itself.
+  line?: string;
   // The "today" line inside 우리 날, counting days together.
   today?: boolean;
 };
@@ -44,7 +46,8 @@ function Rows({ rows }: { rows: Row[] }) {
               {r.title}
             </Text>
             <Text style={styles.hint}>
-              {spoken(r.date) + (r.note && !r.today ? ", " + r.note : "")}
+              {r.line ??
+                spoken(r.date) + (r.note && !r.today ? ", " + r.note : "")}
             </Text>
           </View>
           <Text
@@ -122,7 +125,7 @@ export default function Anniversaries() {
         title: m.name + " 생일",
         date: b.date,
         days: b.days,
-        note: `만 ${b.age}살이 돼요`,
+        line: `${m.birthday.slice(0, 4)}년 ${Number(m.birthday.slice(5, 7))}월 ${Number(m.birthday.slice(8))}일생, 이번에 만 ${b.age}살`,
         // Each person keeps their own birthday; mine opens here too.
         onPress: m.id === data.me ? () => setProfile(true) : undefined,
       };

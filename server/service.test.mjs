@@ -786,23 +786,34 @@ test("anniversaries can be edited, and notes on what a partner likes stay privat
       }),
     (e) => e.status === 400,
   );
-  await r("POST", "/likes", a, { text: "딸기 케이크", request: "l" });
-  await r("POST", "/likes", a, { text: "딸기 케이크", request: "l" });
+  await assert.rejects(
+    async () =>
+      await r("POST", "/likes", a, { text: "x", kind: "car", request: "x" }),
+    (e) => e.status === 400,
+  );
+  const cake = { text: "딸기 케이크", kind: "food", request: "l" };
+  await r("POST", "/likes", a, cake);
+  await r("POST", "/likes", a, cake);
   const [like] = (await r("GET", "/state", a)).likes;
   assert.equal((await r("GET", "/state", a)).likes.length, 1);
   assert.deepEqual((await r("GET", "/state", b)).likes, []);
   for (const [method, body] of [
-    ["PUT", { text: "x" }],
+    ["PUT", { text: "x", kind: "food" }],
     ["DELETE", {}],
   ])
     await assert.rejects(
       async () => await r(method, "/likes/" + like.id, b, body),
       (e) => e.status === 404,
     );
-  await r("PUT", "/likes/" + like.id, a, { text: "딸기 생크림 케이크" });
-  assert.equal(
-    (await r("GET", "/state", a)).likes[0].text,
-    "딸기 생크림 케이크",
+  await r("PUT", "/likes/" + like.id, a, {
+    text: "딸기 생크림 케이크",
+    kind: "gift",
+    done: true,
+  });
+  const [edited] = (await r("GET", "/state", a)).likes;
+  assert.deepEqual(
+    [edited.text, edited.kind, edited.done],
+    ["딸기 생크림 케이크", "gift", 1],
   );
   await r("DELETE", "/likes/" + like.id, a, {});
   assert.deepEqual((await r("GET", "/state", a)).likes, []);

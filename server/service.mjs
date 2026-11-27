@@ -1048,7 +1048,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         })),
         marks,
         likes: await all(
-          "SELECT id,text,createdAt FROM likes WHERE author=? ORDER BY createdAt DESC",
+          "SELECT id,text,kind,done,createdAt FROM likes WHERE author=? ORDER BY done,createdAt DESC",
           me.id,
         ),
         upcoming: upcoming(room.since, today, await datesOf(me.room)),
@@ -1360,15 +1360,21 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       return { ok: true };
     }
     // Notes on what the partner likes stay with their writer, so gifts can be a surprise.
+    const likeKind = () => {
+      if (!["food", "gift", "place", "taste", "dislike"].includes(body.kind))
+        fail(400, "메모 종류를 골라 주세요.");
+      return body.kind;
+    };
     if (method === "POST" && path === "/likes") {
       await run(
-        "INSERT INTO likes VALUES(?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        "INSERT INTO likes(id,room,author,text,createdAt,request,kind) VALUES(?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
         randomUUID(),
         me.room,
         me.id,
         clean(body.text, 200),
         new Date(+clock()).toISOString(),
         clean(body.request, 100),
+        likeKind(),
       );
       return { ok: true };
     }
@@ -1381,8 +1387,10 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       const changed =
         method === "PUT"
           ? await run(
-              "UPDATE likes SET text=? WHERE id=? AND author=?",
+              "UPDATE likes SET text=?,kind=?,done=? WHERE id=? AND author=?",
               clean(body.text, 200),
+              likeKind(),
+              Number(!!body.done),
               itemId,
               me.id,
             )

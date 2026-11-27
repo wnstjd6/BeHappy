@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View } from "react-native";
+import { Alert, View } from "react-native";
 import { Text } from "./typography";
 import { keyForWrite, useRoom, type Space } from "./data";
 import { DateField } from "./date-field";
@@ -64,6 +64,34 @@ export function AddMark({
           })
         }
       />
+      {mark && (
+        // Kept apart from 저장 so a slip doesn't delete.
+        <View style={{ marginTop: 24 }}>
+          <Button
+            secondary
+            title="이 기념일 지우기"
+            disabled={busy}
+            onPress={() =>
+              Alert.alert(
+                "‘" + mark.title + "’을 지울까요?",
+                "두 사람의 기념일에서 함께 지워져요.",
+                [
+                  { text: "취소", style: "cancel" },
+                  {
+                    text: "지우기",
+                    style: "destructive",
+                    onPress: () =>
+                      void run(async () => {
+                        await write("/marks/" + mark.id, {}, "DELETE");
+                        close();
+                      }),
+                  },
+                ],
+              )
+            }
+          />
+        </View>
+      )}
     </Sheet>
   );
 }

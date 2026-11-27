@@ -181,7 +181,13 @@ export type Space = {
     yearly: number;
   }[];
   // Only my own notes; the server never sends the partner's.
-  likes: { id: string; text: string; createdAt: string }[];
+  likes: {
+    id: string;
+    text: string;
+    kind: string;
+    done: number;
+    createdAt: string;
+  }[];
   upcoming: { id: string | null; title: string; date: string; days: number }[];
   questions: Question[];
   streak: number;

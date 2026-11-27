@@ -162,6 +162,8 @@ CREATE TABLE IF NOT EXISTS likes (
   text TEXT NOT NULL,
   createdAt TEXT NOT NULL,
   request TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'food',
+  done INTEGER NOT NULL DEFAULT 0,
   UNIQUE(author,request)
 );
 

@@ -13,11 +13,23 @@ export function PrivacySettings() {
   const [entered, setEntered] = useState("");
   const [scanning, setScanning] = useState(false);
   // Whether this person confirmed keeping a copy; asked again on each new device.
-  const savedKey = data ? `keySaved.${data.privacy?.room}.${data.me}` : "";
-  const [saved, setSaved] = useState(true);
+  const savedKey = data?.privacy
+    ? `keySaved.${data.privacy.room}.${data.me}`
+    : "";
+  const [savedFor, setSavedFor] = useState("");
   useEffect(() => {
-    if (savedKey)
-      void SecureStore.getItemAsync(savedKey).then((v) => setSaved(v === "1"));
+    if (!savedKey) return;
+    let current = true;
+    void SecureStore.getItemAsync(savedKey)
+      .then((value) => {
+        if (current && value === "1") setSavedFor(savedKey);
+      })
+      .catch(() => {
+        // If the keychain is locked, leave the backup reminder visible.
+      });
+    return () => {
+      current = false;
+    };
   }, [savedKey]);
   const { busy, run } = useSubmit();
   useEffect(() => {
@@ -43,7 +55,7 @@ export function PrivacySettings() {
       {connected ? (
         <>
           <Hint>이 기기에서 편지와 사진을 열 수 있어요.</Hint>
-          {!saved && (
+          {savedFor !== savedKey && (
             <View style={{ gap: 8 }}>
               <Text style={styles.bold}>
                 열쇠 사본을 아직 보관하지 않았어요
@@ -55,20 +67,26 @@ export function PrivacySettings() {
               </Hint>
               <Button
                 secondary
-                title="열쇠 사본 저장하기"
+                title="열쇠 사본 내보내기"
+                disabled={busy}
                 onPress={() =>
-                  void Share.share({
-                    title: "BeHappy 암호화 열쇠",
-                    message: deviceKey(token)!,
+                  void run(async () => {
+                    const key = deviceKey(token);
+                    if (!key) throw Error("이 기기의 열쇠를 다시 연결해 주세요.");
+                    await Share.share({ title: "BeHappy 암호화 열쇠", message: key });
                   })
                 }
               />
               <Button
                 title="안전한 곳에 보관했어요"
+                disabled={busy}
                 onPress={() =>
-                  void SecureStore.setItemAsync(savedKey, "1").then(() =>
-                    setSaved(true),
-                  )
+                  void run(async () => {
+                    await SecureStore.setItemAsync(savedKey, "1", {
+                      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+                    });
+                    setSavedFor(savedKey);
+                  })
                 }
               />
             </View>

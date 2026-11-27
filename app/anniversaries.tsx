@@ -21,17 +21,6 @@ import {
 type Event = Space["upcoming"][number];
 const dday = (days: number) => (days ? "D−" + days : "D-DAY");
 
-// A torn-off calendar leaf: month on top, the day large.
-function Leaf({ date }: { date: string }) {
-  const [, month, day] = date.split("-").map(Number);
-  return (
-    <View style={ui.leaf}>
-      <Text style={ui.leafMonth}>{month}월</Text>
-      <Text style={ui.leafDay}>{day}</Text>
-    </View>
-  );
-}
-
 export default function Anniversaries() {
   const { data } = useRoom();
   const [adding, setAdding] = useState(false);
@@ -81,10 +70,11 @@ export default function Anniversaries() {
                 onPress={press}
                 style={[ui.row, i > 0 && ui.rule]}
               >
-                <Leaf date={e.date} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={styles.bold}>{e.title}</Text>
-                  {!!note(e) && <Hint>{note(e)}</Hint>}
+                  <Text style={styles.hint}>
+                    {spoken(e.date) + (note(e) ? ", " + note(e) : "")}
+                  </Text>
                 </View>
                 <Text style={ui.days}>{dday(e.days)}</Text>
                 {press && (
@@ -141,26 +131,6 @@ const ui = StyleSheet.create({
   rule: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: color.line,
-  },
-  leaf: {
-    width: 48,
-    borderRadius: radius.photo,
-    borderWidth: 1,
-    borderColor: color.line,
-    alignItems: "center",
-    backgroundColor: color.paper,
-  },
-  leafMonth: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: color.muted,
-    paddingTop: 4,
-  },
-  leafDay: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: color.ink,
-    paddingVertical: 2,
   },
   days: { fontSize: 15, fontWeight: "700", color: color.ink },
 });

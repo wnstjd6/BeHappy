@@ -21,8 +21,10 @@ export function runtimeDatabaseUrl(value) {
   if (
     !["postgres:", "postgresql:"].includes(url.protocol) ||
     !/^behappy_runtime(?:\.[a-z0-9]+)?$/.test(url.username) ||
-    url.searchParams.has("user") ||
-    url.searchParams.has("username")
+    ["user", "username", "role", "options", "ssl"].some(k => url.searchParams.has(k)) ||
+    url.searchParams
+      .getAll("sslmode")
+      .some((v) => !["require", "verify-ca", "verify-full"].includes(v))
   )
     throw Error("BeHappy 전용 DB 계정으로 연결해 주세요.");
   return value;
@@ -44,6 +46,7 @@ export function runtimePhotos(url, publishableKey, email, password) {
       new URL("/auth/v1/token?grant_type=password", url),
       {
         method: "POST",
+        redirect: "error",
         headers: { apikey: publishableKey, "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
         signal: AbortSignal.timeout(20000),
@@ -82,6 +85,7 @@ export function supabasePhotos(url, key, accessToken) {
     const response = await fetch(new URL(path, root), {
       method,
       body,
+      redirect: "error",
       signal: AbortSignal.timeout(20000),
       headers: {
         apikey: key,
@@ -173,6 +177,11 @@ export function postgresQueries(query, files) {
   }
   return {
     files,
+    bindMember: (member, room) =>
+      execute(
+        "SELECT set_config('behappy.member_id', ?, true), set_config('behappy.room_id', ?, true)",
+        [member, room],
+      ),
     all,
     get: async (sql, ...args) => (await all(sql, ...args))[0],
     run: async (sql, ...args) => ({

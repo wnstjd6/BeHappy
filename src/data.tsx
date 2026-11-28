@@ -190,7 +190,13 @@ export type Space = {
     yearly: number;
   }[];
   // Mine always; the partner's only while they share. data is {"starts": [...]}.
-  cycles: { member: string; data: string; share: number }[];
+  cycles: {
+    member: string;
+    data: string;
+    share: number;
+    summary?: string;
+    previous?: string;
+  }[];
   // Only my own notes; the server never sends the partner's.
   likes: {
     id: string;
@@ -215,7 +221,7 @@ export type Space = {
   members: { id: string; name: string; birthday: string; blood: string }[];
   photos: Photo[];
   letters: Letter[];
-  // Only the midpoint of both shared positions, never the partner's own.
+  // Neighbourhood centre, based on two coarse area cells.
   meet: { mid: { lat: number; lng: number } | null; partnerAsked: boolean };
   dates: DateLog[];
   reviews: Review[];

@@ -1,4 +1,4 @@
-import { predict, recordOf } from "../../src/cycle.ts";
+import { sharedForecast } from "../../src/cycle.ts";
 import { ComfortChoice } from "../../src/couple-extras";
 import { useDraftExists } from "../../src/letter-drafts";
 import React, { useEffect, useState } from "react";
@@ -89,15 +89,9 @@ export default function Today() {
   const next = anniversary(data.since, data.today);
   // Member birthdays and hand-made "○○ 생일" marks both count.
   // Shown only while the partner shares their cycle and it is underway.
-  const shared = data.cycles?.find((c) => c.member !== data.me);
-  const partnerDay = shared
-    ? predict(recordOf(shared.data), data.today)?.during
-    : 0;
-  const careFor = partnerDay
-    ? {
-        name: data.members.find((m) => m.id === shared!.member)?.name ?? "상대",
-        day: partnerDay,
-      }
+  const shared = data.cycles?.find((c) => c.member !== data.me && c.share);
+  const careFor = sharedForecast(shared?.summary, data.today)?.during
+    ? (data.members.find((m) => m.id === shared?.member)?.name ?? "상대")
     : null;
   const cake = data.upcoming.find(
     (e) => e.days === 0 && e.title.endsWith(" 생일"),
@@ -358,9 +352,7 @@ export default function Today() {
       </View>
       {careFor && (
         <Card>
-          <Text style={styles.bold}>
-            {careFor.name}님이 그날이에요 ({careFor.day}일째)
-          </Text>
+          <Text style={styles.bold}>{careFor}님이 그날이에요</Text>
           <Hint>따뜻한 차 한 잔, 오늘은 일정을 조금 가볍게 잡아 보세요.</Hint>
         </Card>
       )}

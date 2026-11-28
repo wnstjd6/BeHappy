@@ -1,8 +1,14 @@
-import React, { useEffect, useState } from "react";
-import { AppState, Share, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { AppState, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { useRoom } from "./data";
-import { deviceKey, keepKey, newPrivateKey } from "./private-content";
+import {
+  confirmKeyAccess,
+  deviceKey,
+  keepKey,
+  newPrivateKey,
+} from "./private-content";
 import { Button, Card, Entry, H, Hint, styles, useSubmit } from "./ui";
 import { Text } from "./typography";
 import { KeyQr, KeyScanner } from "./key-qr";
@@ -10,18 +16,61 @@ import { KeyQr, KeyScanner } from "./key-qr";
 export function PrivacySettings() {
   const { data, token, write } = useRoom();
   const [reveal, setReveal] = useState(false);
+  const focused = useRef(false);
+  const epoch = useRef(0);
+  const pendingRevealUntil = useRef(0);
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+      return () => {
+        focused.current = false;
+        epoch.current++;
+        pendingRevealUntil.current = 0;
+        setReveal(false);
+      };
+    }, []),
+  );
+  useEffect(() => {
+    if (!reveal) return;
+    const timer = setTimeout(() => setReveal(false), 30_000);
+    return () => clearTimeout(timer);
+  }, [reveal]);
   const [entered, setEntered] = useState("");
   const [scanning, setScanning] = useState(false);
   // Whether this person confirmed keeping a copy; asked again on each new device.
-  const savedKey = data ? `keySaved.${data.privacy?.room}.${data.me}` : "";
-  const [saved, setSaved] = useState(true);
+  const savedKey = data?.privacy
+    ? `keySaved.${data.privacy.room}.${data.me}`
+    : "";
+  const [savedFor, setSavedFor] = useState("");
   useEffect(() => {
-    if (savedKey)
-      void SecureStore.getItemAsync(savedKey).then((v) => setSaved(v === "1"));
+    if (!savedKey) return;
+    let current = true;
+    void SecureStore.getItemAsync(savedKey)
+      .then((value) => {
+        if (current && value === "1") setSavedFor(savedKey);
+      })
+      .catch(() => {
+        // If the keychain is locked, leave the backup reminder visible.
+      });
+    return () => {
+      current = false;
+    };
   }, [savedKey]);
   const { busy, run } = useSubmit();
   useEffect(() => {
     const s = AppState.addEventListener("change", (v) => {
+      if (
+        v === "active" &&
+        focused.current &&
+        pendingRevealUntil.current > Date.now()
+      ) {
+        pendingRevealUntil.current = 0;
+        setReveal(true);
+      }
+      if (v === "background") {
+        epoch.current++;
+        pendingRevealUntil.current = 0;
+      }
       if (v !== "active") {
         setReveal(false);
         setEntered("");
@@ -43,7 +92,7 @@ export function PrivacySettings() {
       {connected ? (
         <>
           <Hint>이 기기에서 편지와 사진을 열 수 있어요.</Hint>
-          {!saved && (
+          {savedFor !== savedKey && (
             <View style={{ gap: 8 }}>
               <Text style={styles.bold}>
                 열쇠 사본을 아직 보관하지 않았어요
@@ -54,21 +103,16 @@ export function PrivacySettings() {
                 암호 관리자에 넣어 두세요. 메시지로 보내지는 마세요.
               </Hint>
               <Button
-                secondary
-                title="열쇠 사본 저장하기"
-                onPress={() =>
-                  void Share.share({
-                    title: "BeHappy 암호화 열쇠",
-                    message: deviceKey(token)!,
-                  })
-                }
-              />
-              <Button
                 title="안전한 곳에 보관했어요"
+                disabled={busy}
                 onPress={() =>
-                  void SecureStore.setItemAsync(savedKey, "1").then(() =>
-                    setSaved(true),
-                  )
+                  void run(async () => {
+                    await SecureStore.setItemAsync(savedKey, "1", {
+                      keychainAccessible:
+                        SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+                    });
+                    setSavedFor(savedKey);
+                  })
                 }
               />
             </View>
@@ -76,7 +120,19 @@ export function PrivacySettings() {
           <Button
             secondary
             title={reveal ? "열쇠 숨기기" : "상대 기기에 연결할 열쇠 보기"}
-            onPress={() => setReveal(!reveal)}
+            disabled={busy}
+            onPress={() => {
+              if (reveal) setReveal(false);
+              else
+                void run(async () => {
+                  const attempt = epoch.current;
+                  await confirmKeyAccess();
+                  if (!focused.current || epoch.current !== attempt) return;
+                  if (AppState.currentState === "active") setReveal(true);
+                  else if (AppState.currentState === "inactive")
+                    pendingRevealUntil.current = Date.now() + 3000;
+                });
+            }}
           />
           {reveal && (
             <View style={{ gap: 8 }}>
@@ -86,7 +142,7 @@ export function PrivacySettings() {
                 주세요. 두 기기를 모두 잃어버릴 때를 대비해 아래 글자를 암호
                 관리자에도 보관해 주세요.
               </Hint>
-              <Text selectable>{deviceKey(token)}</Text>
+              <Text>{deviceKey(token)}</Text>
             </View>
           )}
         </>
@@ -136,7 +192,6 @@ export function PrivacySettings() {
             onPress={() =>
               void run(async () => {
                 await install(deviceKey(token) ?? newPrivateKey());
-                setReveal(true);
               })
             }
           />

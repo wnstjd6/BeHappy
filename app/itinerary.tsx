@@ -89,16 +89,18 @@ export default function ItineraryScreen() {
   const [query, setQuery] = useState(""),
     [hits, setHits] = useState<Found[] | null>(null);
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const [draftId, setDraftId] = useState<string>(),
+  const [draft, setDraft] = useState<{ token: string; id: string }>(),
     [draftError, setDraftError] = useState(""),
     [retry, setRetry] = useState(0);
+  // The first place turns the draft into a saved course. Keep editing that ID.
+  const draftId = draft?.token === token ? draft.id : undefined;
   useEffect(() => {
     let active = true;
-    if (!id && token)
+    if (!id && token && !draftId)
       void api("/itineraries/draft", token)
         .then((r) => {
           if (active) {
-            setDraftId(r.id);
+            setDraft({ token, id: r.id });
             setDraftError("");
           }
         })
@@ -108,7 +110,7 @@ export default function ItineraryScreen() {
     return () => {
       active = false;
     };
-  }, [id, token, retry]);
+  }, [id, token, retry, draftId]);
   const target = id ?? draftId;
   const { snapshot, viewers } = useItineraryStream(target, token);
   const polled = data?.itineraries.find((i) => i.id === target);
@@ -552,6 +554,7 @@ export default function ItineraryScreen() {
                     onChangeText={(v) => change(i, "place", v)}
                   />
                   <TimeField
+                    label={i + 1 + "번째 장소 시간"}
                     value={stop.time}
                     onChange={(v) => change(i, "time", v)}
                   />

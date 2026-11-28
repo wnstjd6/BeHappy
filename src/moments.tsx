@@ -297,14 +297,7 @@ export function Upload({ close, day }: { close: () => void; day?: string }) {
     </Sheet>
   );
 }
-export function Compose({
-  photo,
-  suggestedPhoto,
-  scheduled = false,
-  editing,
-  replyTo,
-  close,
-}: {
+type ComposeProps = {
   photo?: Photo;
   suggestedPhoto?: Photo;
   scheduled?: boolean;
@@ -313,35 +306,61 @@ export function Compose({
   // Rewriting one of my letters instead of writing a new one.
   editing?: Letter;
   close: () => void;
-}) {
+};
+
+export function Compose(props: ComposeProps) {
+  const { data } = useRoom();
+  if (!data) return null;
+  const kind = props.editing
+    ? "edit-" + props.editing.id
+    : props.replyTo
+      ? "reply-" + props.replyTo.id
+      : props.photo
+        ? "photo-" + props.photo.id
+        : props.scheduled
+          ? "scheduled"
+          : "night";
+  const id = draftKey(data.me, kind);
+  return <ComposeForm key={id} {...props} draftId={id} />;
+}
+
+function ComposeForm({
+  photo,
+  suggestedPhoto,
+  scheduled = false,
+  editing,
+  replyTo,
+  close,
+  draftId,
+}: ComposeProps & { draftId: string }) {
   const { data, write, token } = useRoom(),
     { busy, run } = useSubmit();
   const dated =
     scheduled ||
     (!!editing && editing.opensOn > localDay(editing.createdAt, data!.zone));
-  const kind = editing
-    ? "edit-" + editing.id
-    : replyTo
-      ? "reply-" + replyTo.id
-      : photo
-        ? "photo-" + photo.id
-        : scheduled
-          ? "scheduled"
-          : "night";
-  const { draft, update, clear, flush, closeWithDraft, edited, restored } =
-    useLetterDraft(draftKey(data!.me, kind), () => ({
-      request: keyForWrite(),
-      body: editing?.body ?? "",
-      title: editing?.title ?? "",
-      day:
-        editing?.opensOn ??
-        (scheduled ? anniversary(data!.since, data!.today).date : data!.today),
-      lock: { lock: "" },
-      hand: editing?.hand ? "hand" : "type",
-      strokes: [],
-      paper: editing?.paper ?? "plain",
-      attached: editing?.photo ?? null,
-    }));
+  const {
+    draft,
+    update,
+    clear,
+    flush,
+    closeWithDraft,
+    edited,
+    restored,
+    loadState,
+    retry,
+  } = useLetterDraft(draftId, () => ({
+    request: keyForWrite(),
+    body: editing?.body ?? "",
+    title: editing?.title ?? "",
+    day:
+      editing?.opensOn ??
+      (scheduled ? anniversary(data!.since, data!.today).date : data!.today),
+    lock: { lock: "" },
+    hand: editing?.hand ? "hand" : "type",
+    strokes: [],
+    paper: editing?.paper ?? "plain",
+    attached: editing?.photo ?? null,
+  }));
   const { request, body, title, day, lock, hand, strokes, paper, attached } =
     draft;
   const [sent, setSent] = useState(false),
@@ -349,11 +368,15 @@ export function Compose({
   const [detailsOpen, setDetailsOpen] = useState(
     !!(attached || lock.lock || (editing && !dated)),
   );
+  useEffect(() => {
+    if (restored)
+      setDetailsOpen(!!(attached || lock.lock || (editing && !dated)));
+  }, [restored]);
   const [loadingInk, setLoadingInk] = useState(!!editing?.hand && !restored);
   const [inkError, setInkError] = useState(false),
     [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!editing?.hand || restored) return;
+    if (loadState !== "ready" || !editing?.hand || restored) return;
     let active = true;
     setInkError(false);
     setLoadingInk(true);
@@ -371,7 +394,7 @@ export function Compose({
     return () => {
       active = false;
     };
-  }, [editing?.id, restored, token, attempt]);
+  }, [editing?.id, restored, loadState, token, attempt]);
   const byHand = hand === "hand";
   const titleRequired = dated || !!(editing?.lock || lock.lock);
   const needsTitle = titleRequired && !title.trim();
@@ -380,7 +403,17 @@ export function Compose({
     .filter(Boolean)
     .join(" · ");
   const to = data!.members.find((m) => m.id !== data!.me)?.name ?? "너";
-  if (loadingInk || inkError) {
+  if (loadState !== "ready")
+    return (
+      <Sheet title="편지 쓰기" onClose={close}>
+        {loadState === "loading" ? (
+          <Hint>초안을 확인하고 있어요.</Hint>
+        ) : (
+          <Button title="초안 다시 열기" onPress={retry} />
+        )}
+      </Sheet>
+    );
+  if (!restored && (loadingInk || inkError)) {
     return (
       <Sheet title="편지 고치기" onClose={close}>
         {inkError ? (
@@ -622,7 +655,7 @@ export function Compose({
         }
         onPress={() =>
           void run(async () => {
-            flush();
+            await flush();
             if (editing) {
               await write(
                 "/letters/" + editing.id,
@@ -636,7 +669,7 @@ export function Compose({
                 },
                 "PUT",
               );
-              clear();
+              await clear();
               close();
               return;
             }
@@ -651,7 +684,7 @@ export function Compose({
               replyTo: replyTo?.id,
               ...lock,
             });
-            clear();
+            await clear();
             setSent(true);
           })
         }
@@ -677,7 +710,7 @@ export function Compose({
                   style: "destructive",
                   onPress: () =>
                     void run(async () => {
-                      clear();
+                      await clear();
                       close();
                     }),
                 },

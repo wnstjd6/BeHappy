@@ -1,6 +1,9 @@
 package app.behappy.privacy
 
 import android.util.Base64
+import androidx.biometric.BiometricPrompt
+import androidx.fragment.app.FragmentActivity
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.security.MessageDigest
@@ -23,6 +26,31 @@ class BeHappyPrivacyModule : Module() {
   }
   override fun definition() = ModuleDefinition {
     Name("BeHappyPrivacy")
+    AsyncFunction("confirmOwner") { promise: Promise ->
+      val activity = appContext.currentActivity as? FragmentActivity
+      if (activity == null) {
+        promise.resolve(false)
+      } else {
+        activity.runOnUiThread {
+          try {
+            val prompt = BiometricPrompt(activity, object : BiometricPrompt.AuthenticationCallback() {
+              override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                promise.resolve(true)
+              }
+              override fun onAuthenticationError(code: Int, message: CharSequence) {
+                promise.resolve(false)
+              }
+            })
+            prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
+              .setTitle("둘만의 암호화 열쇠 확인")
+              .setDeviceCredentialAllowed(true)
+              .build())
+          } catch (error: RuntimeException) {
+            promise.resolve(false)
+          }
+        }
+      }
+    }
     Function("newKey") { encode(ByteArray(32).also(random::nextBytes)) }
     Function("newId") { UUID.randomUUID().toString() }
     Function("fingerprint") { value: String ->

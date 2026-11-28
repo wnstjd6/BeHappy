@@ -20,6 +20,7 @@ const tables = [
   "marks",
   "likes",
   "cycles",
+  "cycle_summaries",
   "quiz",
   "plans",
   "itineraries",
@@ -128,6 +129,7 @@ try {
               "SELECT rowid AS rowid,*" + sourceRows(table) + " ORDER BY rowid",
             )
             .iterate(...sourceArgs(table))) {
+            if (table === "cycles") row.share = 0;
             if (table === "photos") {
               row.object_key = await files.upload(
                 row.room,

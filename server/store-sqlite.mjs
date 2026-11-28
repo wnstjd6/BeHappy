@@ -42,6 +42,12 @@ export function sqliteStore(path) {
   addColumn("rooms", "room_key_hash", "TEXT");
   addColumn("letters", "private_preview", "TEXT NOT NULL DEFAULT ''");
   addColumn("rooms", "notified", "TEXT");
+  addColumn("rooms", "invite_expires", "TEXT");
+  db.exec(`UPDATE cycles SET share=0 WHERE share<>0;
+    CREATE TABLE IF NOT EXISTS cycle_summaries (
+      member TEXT PRIMARY KEY REFERENCES cycles(member) ON DELETE CASCADE,
+      room TEXT NOT NULL REFERENCES rooms, summary TEXT NOT NULL CHECK(length(summary) BETWEEN 1 AND 1024)
+    );`);
   addColumn("members", "push", "TEXT");
   addColumn("members", "birthday", "TEXT NOT NULL DEFAULT ''");
   addColumn("members", "blood", "TEXT NOT NULL DEFAULT ''");

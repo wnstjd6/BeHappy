@@ -35,10 +35,16 @@ test("cloud storage uses the scoped login and shares one session across simultan
   const scoped =
     "postgresql://behappy_runtime.project:fixture@pool.example.test:5432/postgres";
   assert.equal(runtimeDatabaseUrl(scoped), scoped);
+  assert.equal(runtimeDatabaseUrl(scoped + "?connect_timeout=10"), scoped + "?connect_timeout=10");
   assert.throws(() =>
     runtimeDatabaseUrl(scoped.replace("behappy_runtime", "postgres")),
   );
   assert.throws(() => runtimeDatabaseUrl(scoped + "?user=postgres"));
+  assert.throws(() => runtimeDatabaseUrl(scoped + "?sslmode=disable"));
+  assert.equal(
+    runtimeDatabaseUrl(scoped + "?sslmode=verify-full"),
+    scoped + "?sslmode=verify-full",
+  );
   const url = "https://example.test",
     pub = "sb_publishable_test",
     email = "storage-bot@behappy.invalid";
@@ -65,6 +71,7 @@ test("cloud storage uses the scoped login and shares one session across simultan
     ),
   );
   assert.equal(requests.length, 4);
+  assert.ok(requests.every((request) => request.redirect === "error"));
   assert.deepEqual(JSON.parse(requests[0].body), {
     email,
     password: "fixture",
@@ -118,7 +125,7 @@ globalThis.mobileTestKeys = memory;
 const modules = {
   expo: "export function requireOptionalNativeModule(){return globalThis.mobileTestCrypto}",
   "expo-secure-store":
-    "export const WHEN_UNLOCKED_THIS_DEVICE_ONLY=1; export const getItemAsync=async k=>globalThis.mobileTestKeys.get(k); export const setItemAsync=async(k,v)=>globalThis.mobileTestKeys.set(k,v);",
+    "export const WHEN_UNLOCKED_THIS_DEVICE_ONLY=1; export const getItem=k=>globalThis.mobileTestKeys.get(k); export const setItem=(k,v)=>globalThis.mobileTestKeys.set(k,v); export const getItemAsync=async k=>globalThis.mobileTestKeys.get(k); export const setItemAsync=async(k,v)=>globalThis.mobileTestKeys.set(k,v);",
 };
 const hooks = registerHooks({
   resolve(name, ctx, next) {
@@ -133,6 +140,82 @@ const hooks = registerHooks({
 const { openState, protectWrite, keepKey, unseal, newPrivateKey } =
   await import("../src/private-content.ts");
 hooks.deregister();
+
+test("device drafts migrate to authenticated ciphertext and survive queued saves", async () => {
+  const files = new Map();
+  class File {
+    constructor(dir, name) {
+      this.name = name;
+    }
+    get exists() {
+      return files.has(this.name);
+    }
+    textSync() {
+      return files.get(this.name);
+    }
+    write(value) {
+      files.set(this.name, value);
+    }
+    moveSync(target) {
+      files.set(target.name, this.textSync());
+      this.delete();
+    }
+    delete() {
+      files.delete(this.name);
+    }
+  }
+  globalThis.mobileDraftFS = {
+    File,
+    Paths: {
+      document: { list: () => [...files.keys()].map((name) => ({ name })) },
+    },
+  };
+  const mocks = {
+    ...modules,
+    "react-native": "export const Platform={OS:'ios'};",
+    "expo-file-system": "export const {File,Paths}=globalThis.mobileDraftFS;",
+  };
+  const hooks = registerHooks({
+    resolve(name, ctx, next) {
+      if (Object.hasOwn(mocks, name))
+        return {
+          url: "data:text/javascript," + encodeURIComponent(mocks[name]),
+          shortCircuit: true,
+        };
+      if (
+        ["./draft-cipher", "./draft-files", "./private-content"].includes(name)
+      )
+        return next(name + ".ts", ctx);
+      return next(name, ctx);
+    },
+  });
+  let store;
+  try {
+    store = await import("../src/draft-storage.ts");
+  } finally {
+    hooks.deregister();
+  }
+  const id = "behappy-letter-qa-night";
+  const draft = { request: "preserved", body: "private fixture", strokes: [] };
+  files.set(id + ".json", JSON.stringify(draft));
+  await store.migrateLocalDrafts();
+  assert.ok(!files.get(id + ".json").includes(draft.body));
+  assert.deepEqual(await store.readDraft(id), draft);
+  await Promise.all([
+    store.saveDraft(id, { ...draft, body: "revised" }),
+    store.saveDraft(id, null),
+  ]);
+  assert.equal(store.hasDraft(id), false);
+  await store.saveDraft(id, draft);
+  const other = "behappy-letter-other-night";
+  files.set(other + ".json", files.get(id + ".json"));
+  await assert.rejects(store.readDraft(other));
+  assert.equal(
+    store.hasDraft(other),
+    true,
+    "a read failure preserves the file",
+  );
+});
 
 test("two devices open encrypted letters and photos while storage, previews and pushes contain no plaintext", async (t) => {
   const pushes = [];
@@ -173,6 +256,38 @@ test("two devices open encrypted letters and photos while storage, previews and 
   await keepKey(b, key);
   await assert.rejects(() =>
     r("POST", "/photos", a, { request: "plain", image: "raw" }),
+  );
+  const history = JSON.stringify({
+    starts: ["2026-01-10", "2026-11-25"],
+    ends: [],
+  });
+  const forecast = JSON.stringify({ next: "2026-12-23" });
+  const cycle = await protectWrite(
+    a,
+    "/cycle",
+    "PUT",
+    { data: history, summary: forecast, share: true },
+    true,
+  );
+  for (const field of ["data", "summary"])
+    await assert.rejects(
+      r("PUT", "/cycle", a, { ...cycle, [field]: "invalid format" }),
+      { status: 400 },
+    );
+  await r("PUT", "/cycle", a, cycle);
+  const partner = await r("GET", "/state/summary", b);
+  assert.equal(partner.cycles[0].data, "");
+  assert.notEqual(partner.cycles[0].summary, forecast);
+  assert.equal((await openState(b, partner, true)).cycles[0].summary, forecast);
+  assert.equal(
+    (await openState(a, await r("GET", "/state", a), false)).cycles[0].data,
+    history,
+  );
+  await r("DELETE", "/cycle/summary", a, {});
+  assert.deepEqual((await r("GET", "/state", b)).cycles, []);
+  assert.equal(
+    (await openState(a, await r("GET", "/state", a), false)).cycles[0].data,
+    history,
   );
   const privateText = "정말 소중한 비밀",
     privateTitle = "너에게만",

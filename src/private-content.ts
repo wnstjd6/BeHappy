@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import type { Space } from "./data";
 
 type CryptoModule = {
+  confirmOwner(): Promise<boolean>;
   newKey(): string;
   newId(): string;
   fingerprint(key: string): string;
@@ -19,7 +20,12 @@ type CryptoModule = {
     binary: boolean,
   ): Promise<string>;
 };
-type Privacy = { room: string; fingerprint: string | null; required: boolean };
+type Privacy = {
+  room: string;
+  fingerprint: string | null;
+  required: boolean;
+  cycleSummary?: boolean;
+};
 export type { Privacy };
 const native = requireOptionalNativeModule<CryptoModule>("BeHappyPrivacy");
 function crypto() {
@@ -57,6 +63,22 @@ export async function bindPrivacy(
 }
 export function deviceKey(token: string) {
   return sessions.get(token)?.key ?? null;
+}
+export async function confirmKeyAccess() {
+  if (typeof crypto().confirmOwner !== "function")
+    throw Error("보안 업데이트가 포함된 앱을 설치해 주세요.");
+  if (
+    !(await crypto()
+      .confirmOwner()
+      .catch(() => false))
+  )
+    throw Error("열쇠를 보려면 기기의 잠금을 확인해 주세요.");
+}
+export function encryptDraft(deviceKey: string, field: string, json: string) {
+  return crypto().seal(deviceKey, json, field, false);
+}
+export function decryptDraft(deviceKey: string, field: string, box: string) {
+  return crypto().open(deviceKey, box, field, false);
 }
 export function newPrivateKey() {
   return crypto().newKey();
@@ -140,7 +162,8 @@ export async function protectWrite(
   const bookmark =
     ["PUT", "DELETE"].includes(method) &&
     /^\/letters\/[^/]+\/bookmark$/.test(path);
-  const cycle = method === "PUT" && path === "/cycle";
+  const cycle =
+    method === "PUT" && (path === "/cycle" || path === "/cycle/summary");
   if (!photo && !post && !letter && !bookmark && !cycle) return payload;
   if (!isProtected(token) && !hosted) return payload;
   const { fingerprint, member } = context(token);
@@ -182,7 +205,16 @@ export async function protectWrite(
       ? await seal(token, prefix + "/place", payload.place)
       : "";
   }
-  if (cycle) out.data = await seal(token, member + "/cycle", payload.data);
+  if (cycle) {
+    if (path === "/cycle")
+      out.data = await seal(token, member + "/cycle", payload.data);
+    if ((path === "/cycle/summary" || payload.share) && payload.summary)
+      out.summary = await seal(
+        token,
+        member + "/cycle-summary",
+        payload.summary,
+      );
+  }
   if (bookmark && payload.kind !== "hand") {
     const id = path.split("/")[2];
     const lookup = JSON.stringify([id, payload.quote]);
@@ -197,7 +229,14 @@ export async function protectWrite(
 }
 export async function openState(token: string, state: Space, summary: boolean) {
   if (!state.privacy) return state;
+  // Never interpret another member's legacy full-history field as shared data.
+  state.cycles = (state.cycles ?? []).filter(
+    (c) => c.member === state.me || !!c.summary,
+  );
   await bindPrivacy(token, state.privacy, state.me);
+  for (const c of state.cycles) {
+    if (c.member === state.me) c.previous = c.summary;
+  }
   if (!isProtected(token)) return state;
   const canRead = !!deviceKey(token) && !!state.privacy.fingerprint;
   const quotes = new Map<string, string>();
@@ -232,11 +271,15 @@ export async function openState(token: string, state: Space, summary: boolean) {
           : "";
     }
   }
-  for (const c of state.cycles ?? [])
+  for (const c of state.cycles ?? []) {
+    if (c.member !== state.me) c.data = "";
     if (c.data.startsWith("bh1."))
-      c.data = canRead
-        ? await unseal(token, c.member + "/cycle", c.data)
+      c.data = canRead ? await unseal(token, c.member + "/cycle", c.data) : "";
+    if (c.summary?.startsWith("bh1."))
+      c.summary = canRead
+        ? await unseal(token, c.member + "/cycle-summary", c.summary)
         : "";
+  }
   for (const b of state.bookmarks ?? []) {
     const wire = b.quote;
     if (wire.startsWith("bh1."))

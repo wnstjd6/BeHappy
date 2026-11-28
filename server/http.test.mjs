@@ -5,6 +5,7 @@ import { Duplex } from "node:stream";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { publicAccessBudget } from "./dist/public-access.js";
 import { createApi } from "./dist/bootstrap.js";
 import { createService } from "./service.mjs";
 
@@ -13,6 +14,18 @@ test("a protected request without a token needs no database connection", async (
     transaction() { assert.fail("unexpected database transaction"); },
   });
   await assert.rejects(service.handle("GET", "/state/summary"), { status: 401 });
+});
+
+test("public admission budgets expire and independent routes retain their allowance", () => {
+  let now = 1000;
+  const admit = publicAccessBudget(() => now, 1, 2);
+  assert.equal(admit("/join", "A"), 0);
+  assert.equal(admit("/join", "A"), 60);
+  assert.equal(admit("/join", "B"), 0);
+  assert.equal(admit("/join", "C"), 60);
+  assert.equal(admit("/recover", "A"), 0);
+  now += 60000;
+  assert.equal(admit("/join", "A"), 0);
 });
 
 function request(server, method, path, token, body, extraHeaders = {}) {
@@ -254,6 +267,11 @@ for (const [environment, expectedMode] of [
           method + " " + path,
         );
       }
+      assert.equal(
+        (await send("POST", "/join", null, { name: "A".repeat(25 * 1024) }))
+          .status,
+        413,
+      );
       const limit = 12 * 1024 * 1024;
       const padding = "x".repeat(
         limit - Buffer.byteLength(JSON.stringify({ padding: "" })),
@@ -263,7 +281,7 @@ for (const [environment, expectedMode] of [
         401,
       );
       assert.equal(
-        (await send("POST", "/photos", null, { padding: padding + "x" }))
+        (await send("POST", "/photos", token, { padding: padding + "x" }))
           .status,
         413,
       );

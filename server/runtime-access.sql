@@ -28,6 +28,40 @@ BEGIN
     EXECUTE format('CREATE POLICY behappy_server ON behappy.%I TO behappy_runtime USING (true) WITH CHECK (true)', t.tablename);
   END LOOP;
 
+  -- Avoid inherited direct client access even if someone granted it in the dashboard.
+  REVOKE ALL ON SCHEMA behappy FROM PUBLIC, anon, authenticated;
+  REVOKE ALL ON ALL TABLES IN SCHEMA behappy FROM PUBLIC, anon, authenticated;
+  REVOKE ALL ON ALL SEQUENCES IN SCHEMA behappy FROM PUBLIC, anon, authenticated;
+  REVOKE CREATE ON SCHEMA behappy FROM behappy_runtime;
+
+  IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='behappy' AND tableowner='behappy_runtime')
+     OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='behappy' AND nspowner='behappy_runtime'::regrole) THEN
+    RAISE EXCEPTION 'Runtime must not own the application schema or its tables';
+  END IF;
+  -- Restrictive boundaries still apply alongside other permissive dashboard policies.
+  DROP POLICY IF EXISTS behappy_owner ON behappy.likes;
+  CREATE POLICY behappy_owner ON behappy.likes AS RESTRICTIVE TO behappy_runtime
+    USING (author=current_setting('behappy.member_id',true) AND room=current_setting('behappy.room_id',true));
+  DROP POLICY IF EXISTS behappy_owner ON behappy.letter_bookmarks;
+  CREATE POLICY behappy_owner ON behappy.letter_bookmarks AS RESTRICTIVE TO behappy_runtime
+    USING (member=current_setting('behappy.member_id',true));
+  DROP POLICY IF EXISTS behappy_owner ON behappy.cycles;
+  CREATE POLICY behappy_owner ON behappy.cycles AS RESTRICTIVE TO behappy_runtime
+    USING (member=current_setting('behappy.member_id',true) AND room=current_setting('behappy.room_id',true));
+
+  DROP POLICY IF EXISTS behappy_room ON behappy.cycle_summaries;
+  CREATE POLICY behappy_room ON behappy.cycle_summaries AS RESTRICTIVE TO behappy_runtime
+    USING (room=current_setting('behappy.room_id',true));
+  DROP POLICY IF EXISTS behappy_insert_own ON behappy.cycle_summaries;
+  CREATE POLICY behappy_insert_own ON behappy.cycle_summaries AS RESTRICTIVE FOR INSERT TO behappy_runtime
+    WITH CHECK (member=current_setting('behappy.member_id',true));
+  DROP POLICY IF EXISTS behappy_update_own ON behappy.cycle_summaries;
+  CREATE POLICY behappy_update_own ON behappy.cycle_summaries AS RESTRICTIVE FOR UPDATE TO behappy_runtime
+    USING (member=current_setting('behappy.member_id',true));
+  DROP POLICY IF EXISTS behappy_delete_own ON behappy.cycle_summaries;
+  CREATE POLICY behappy_delete_own ON behappy.cycle_summaries AS RESTRICTIVE FOR DELETE TO behappy_runtime
+    USING (member=current_setting('behappy.member_id',true));
+
   DROP POLICY IF EXISTS behappy_photos_server ON storage.objects;
   EXECUTE format(
     'CREATE POLICY behappy_photos_server ON storage.objects FOR ALL TO authenticated

@@ -129,7 +129,12 @@ export default function Dates() {
       );
       return;
     }
-    const { mid } = (await write("/meet", here, "PUT")) as { mid: Spot | null };
+    // Match the server's neighbourhood grid so a precise fix never leaves a current phone.
+    const area = {
+      lat: Math.round(here.lat * 50) / 50,
+      lng: Math.round(here.lng * 50) / 50,
+    };
+    const { mid } = (await write("/meet", area, "PUT")) as { mid: Spot | null };
     if (mid) return findNearby(mid, MID);
     Alert.alert(
       `${partner}님에게 알렸어요.`,

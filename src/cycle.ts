@@ -61,6 +61,30 @@ export function recordOf(data?: string): CycleRecord {
   }
 }
 
+// Publish only one forecast. Once its window passes, wait for a fresh forecast from the owner.
+export function cycleSummary(record: CycleRecord, today: string) {
+  const p = predict(record, today);
+  return p && JSON.stringify({
+    from: p.from, to: p.to, next: p.next,
+    activeUntil: p.during ? shift(today, p.periodLength - p.during) : null,
+  });
+}
+
+export function sharedForecast(data: string | undefined, today: string) {
+  try {
+    const s = JSON.parse(data || "null");
+    if (!s || !isCalendarDay(s.from) || !isCalendarDay(s.to) || !isCalendarDay(s.next) ||
+        s.from > s.next || s.next > s.to || today > s.to) return null;
+    return {
+      from: s.from as string, to: s.to as string, next: s.next as string,
+      days: Math.max(0, between(s.next, today)),
+      during: isCalendarDay(s.activeUntil) && today <= s.activeUntil,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function isCalendarDay(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
     return false;

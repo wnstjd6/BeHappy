@@ -4,7 +4,17 @@ import homeCatalog from "./home-catalog.json" with { type: "json" };
 import { pushQueue } from "./push-queue.mjs";
 import sharp from "sharp";
 import { sqliteStore } from "./store-sqlite.mjs";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
+
+const inviteLifetime = 24 * 60 * 60 * 1000;
+const inviteCode = (token, room, expires) =>
+  createHmac("sha256", token)
+    .update(JSON.stringify(["invite", room, expires]))
+    .digest("hex")
+    .slice(0, 12)
+    .toUpperCase();
+// Discard fine location before combining either person's position, including legacy rows.
+const areaCoordinate = (value) => Math.round(value * 50) / 50;
 
 const NUDGE_INTERVAL_MS = 2_000;
 const NUDGE_PUSH_QUIET_MS = 30_000;
@@ -374,7 +384,7 @@ export function createService(
   };
 }
 
-function actions({ get, all, run, files }, clock, messages, dev) {
+function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
   async function readHome(roomId) {
     const row = await get(
       "SELECT settings,revision FROM home_layouts WHERE room=?",
@@ -533,10 +543,12 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         fail(400, "처음 만난 날짜를 확인해 주세요.");
 
       const room = randomUUID();
+      const expires = new Date(+now + inviteLifetime).toISOString();
       await run(
-        "INSERT INTO rooms(id,invite,since,zone,title) VALUES(?,?,?,?,?)",
+        "INSERT INTO rooms(id,invite,invite_expires,since,zone,title) VALUES(?,?,?,?,?,?)",
         room,
-        randomBytes(6).toString("hex").toUpperCase(),
+        null,
+        expires,
         body.since,
         zone,
         clean(body.title || "우리 오늘", 30),
@@ -548,7 +560,13 @@ function actions({ get, all, run, files }, clock, messages, dev) {
           JSON.stringify(homeSettings(body.home)),
         );
       }
-      return await insertMember(room, name);
+      const owner = await insertMember(room, name);
+      await run(
+        "UPDATE rooms SET invite=? WHERE id=?",
+        digest(inviteCode(owner.token, room, expires)),
+        room,
+      );
+      return owner;
     }
     if (method === "POST" && path === "/recover") {
       const recovery = clean(body.code, 80).toUpperCase().replace(/[- ]/g, "");
@@ -558,20 +576,32 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       );
       if (!member) fail(400, "복구 코드를 다시 확인해 주세요.");
       const token = randomBytes(32).toString("base64url");
-      await run(
-        "UPDATE members SET token=?,recovery=NULL,push=NULL WHERE id=?",
+      const used = await run(
+        "UPDATE members SET token=?,recovery=NULL,push=NULL WHERE id=? AND recovery=?",
         digest(token),
         member.id,
+        digest(recovery),
       );
+      if (!used.changes) fail(400, "복구 코드를 다시 확인해 주세요.");
       return { token };
     }
     if (method === "POST" && path === "/join") {
       const name = clean(body.name, 24),
         invite = clean(body.invite, 24).toUpperCase();
 
-      const room = await get("SELECT id FROM rooms WHERE invite=?", invite);
+      const room = await get(
+        "SELECT id FROM rooms WHERE invite=? AND invite_expires>?",
+        digest(invite),
+        stamp,
+      );
       if (!room) fail(404, "사용할 수 없는 초대 코드예요.");
-      await run("UPDATE rooms SET invite=NULL WHERE id=?", room.id);
+      const used = await run(
+        "UPDATE rooms SET invite=NULL,invite_expires=NULL WHERE id=? AND invite=? AND invite_expires>?",
+        room.id,
+        digest(invite),
+        stamp,
+      );
+      if (!used.changes) fail(404, "사용할 수 없는 초대 코드예요.");
       return await insertMember(room.id, name);
     }
     const me = await get(
@@ -592,10 +622,13 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       if (!course) fail(404, "코스를 찾을 수 없어요.");
       return me;
     }
+    await bindMember?.(me.id, me.room);
     const room = await get("SELECT * FROM rooms WHERE id=?", me.room),
       today = calendarDay(now, room.zone);
     const protectedRoom =
-      !!room.room_key_hash || process.env.BEHAPPY_REQUIRE_E2EE === "1";
+      !!room.room_key_hash ||
+      !!process.env.DATABASE_URL ||
+      process.env.BEHAPPY_REQUIRE_E2EE === "1";
     if (path === "/room/privacy" && method === "PUT") {
       if (!/^[a-f0-9]{64}$/.test(body.fingerprint ?? ""))
         fail(400, "열쇠를 다시 확인해 주세요.");
@@ -616,6 +649,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       (method === "POST" && ["/photos", "/letters"].includes(path)) ||
       (method === "PUT" &&
         (path === "/cycle" ||
+          path === "/cycle/summary" ||
           /^\/letters\/[^/]+(?:\/bookmark)?$/.test(path) ||
           /^\/posts\/[^/]+$/.test(path)));
     if (
@@ -626,7 +660,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       fail(409, "두 기기의 암호화 열쇠를 연결한 뒤 다시 보내 주세요.");
     const tell = async (title, body, path) =>
       await pushTo(me.room, me.id, title, body, path);
-    // Shared positions last an hour; only the straight-line midpoint leaves the server.
+    // Share only a neighbourhood grid centre and retain it for at most the active lookup window.
     // shortcut: midpoint by distance, not travel time; upgrade with a routing API.
     async function meetState() {
       const fresh = await all(
@@ -640,8 +674,12 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         mid:
           mine && theirs
             ? {
-                lat: (mine.lat + theirs.lat) / 2,
-                lng: (mine.lng + theirs.lng) / 2,
+                lat: areaCoordinate(
+                  (areaCoordinate(mine.lat) + areaCoordinate(theirs.lat)) / 2,
+                ),
+                lng: areaCoordinate(
+                  (areaCoordinate(mine.lng) + areaCoordinate(theirs.lng)) / 2,
+                ),
               }
             : null,
         // Only a request still waiting on me; once I share, it is answered.
@@ -925,6 +963,20 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       fail(400, "받은 편지에서 문장을 골라 주세요.");
     }
     if (method === "GET" && (path === "/state" || path === "/state/summary")) {
+      let invitation = null;
+      if (room.invite) {
+        let expires = room.invite_expires;
+        if (!expires || expires <= stamp)
+          expires = new Date(+now + inviteLifetime).toISOString();
+        invitation = inviteCode(token, me.room, expires);
+        if (room.invite !== digest(invitation))
+          await run(
+            "UPDATE rooms SET invite=?,invite_expires=? WHERE id=?",
+            digest(invitation),
+            expires,
+            me.room,
+          );
+      }
       await ensureQuestion();
       const responses = await all(
         "SELECT day,author,body FROM answers WHERE room=?",
@@ -993,6 +1045,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
           room: me.room,
           fingerprint: room.room_key_hash,
           required: protectedRoom,
+          cycleSummary: true,
         },
         supportsHandBookmarks: true,
         bookmarks: await all(
@@ -1055,7 +1108,12 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         })),
         marks,
         cycles: await all(
-          "SELECT member,data,share FROM cycles WHERE room=? AND (member=? OR share=1)",
+          `SELECT c.member,c.data,CAST(s.member IS NOT NULL AS INTEGER) AS share,COALESCE(s.summary,'') AS summary
+           FROM cycles c LEFT JOIN cycle_summaries s ON s.member=c.member AND s.room=c.room
+           WHERE c.room=? AND c.member=?
+           UNION ALL SELECT member,'' AS data,1 AS share,summary FROM cycle_summaries WHERE room=? AND member<>?`,
+          me.room,
+          me.id,
           me.room,
           me.id,
         ),
@@ -1077,7 +1135,7 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         title: room.title,
         zone: room.zone,
         since: room.since,
-        invite: room.invite,
+        invite: invitation,
         members: await all(
           "SELECT id,name,birthday,blood FROM members WHERE room=? ORDER BY rowid",
           me.room,
@@ -1414,19 +1472,64 @@ function actions({ get, all, run, files }, clock, messages, dev) {
       if (!changed.changes) fail(404, "메모를 찾지 못했어요.");
       return { ok: true };
     }
+    if (method === "DELETE" && path === "/cycle/summary") {
+      await run(
+        "DELETE FROM cycle_summaries WHERE member=? AND room=?",
+        me.id,
+        me.room,
+      );
+      return { ok: true };
+    }
+    // The comparison makes foreground refresh safe across a concurrent edit or revocation.
+    if (method === "PUT" && path === "/cycle/summary") {
+      const summary = sealedWrite
+        ? envelope(body.summary, 512)
+        : clean(body.summary, 1024);
+      const old = clean(body.previous, 1024);
+      const changed = await run(
+        "UPDATE cycle_summaries SET summary=? WHERE member=? AND room=? AND summary=?",
+        summary,
+        me.id,
+        me.room,
+        old,
+      );
+      if (!changed.changes) fail(409, "공유 설정이 바뀌었어요.");
+      return { ok: true };
+    }
     // Period starts arrive sealed by the phone; the server only keeps who may see them.
     if (method === "PUT" && path === "/cycle") {
       const data = typeof body.data === "string" ? body.data : "";
       if (!data || data.length > 8000) fail(400, "기록을 확인해 주세요.");
       if (typeof body.share !== "boolean")
         fail(400, "상대에게 알릴지 골라 주세요.");
+      if (sealedWrite) envelope(data, 8000);
+      const summary = body.share ? body.summary : null;
+      // Legacy clients may still save the owner's record. Only newer clients supply a separate projection.
+      if (summary != null) {
+        if (typeof summary !== "string" || !summary || summary.length > 1024)
+          fail(400, "공유할 주기 요약을 확인해 주세요.");
+        if (sealedWrite) envelope(summary, 512);
+      }
       await run(
-        "INSERT INTO cycles VALUES(?,?,?,?) ON CONFLICT(member) DO UPDATE SET data=excluded.data,share=excluded.share",
+        "INSERT INTO cycles(member,room,data,share) VALUES(?,?,?,0) ON CONFLICT(member) DO UPDATE SET data=excluded.data,share=0",
         me.id,
         me.room,
         data,
-        Number(body.share),
       );
+      if (summary) {
+        await run(
+          "INSERT INTO cycle_summaries(member,room,summary) VALUES(?,?,?) ON CONFLICT(member) DO UPDATE SET summary=excluded.summary",
+          me.id,
+          me.room,
+          summary,
+        );
+      } else {
+        await run(
+          "DELETE FROM cycle_summaries WHERE member=? AND room=?",
+          me.id,
+          me.room,
+        );
+      }
       return { ok: true };
     }
     if (method === "POST" && path === "/marks") {
@@ -1982,8 +2085,8 @@ function actions({ get, all, run, files }, clock, messages, dev) {
         "INSERT INTO meets VALUES(?,?,?,?,?) ON CONFLICT(member) DO UPDATE SET lat=excluded.lat,lng=excluded.lng,at=excluded.at",
         me.id,
         me.room,
-        lat,
-        lng,
+        areaCoordinate(lat),
+        areaCoordinate(lng),
         stamp,
       );
       const { mid } = await meetState();

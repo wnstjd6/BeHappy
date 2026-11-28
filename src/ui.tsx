@@ -437,6 +437,10 @@ export function Invite() {
   return (
     <Card>
       <H>둘만의 공간에 초대하기</H>
+      <Hint>
+        코드는 24시간 동안 한 번 쓸 수 있어요. 만료되면 여기서 새 코드를 확인해
+        주세요.
+      </Hint>
       <Text
         selectable
         style={{

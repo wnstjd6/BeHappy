@@ -67,7 +67,15 @@
       "fallbackToCacheTimeout": 0,
       "requestHeaders": {
         "expo-channel-name": "production"
+      },
+      "url": "https://u.expo.dev/157b348f-be62-4e21-94bf-25ab91d4e6bf"
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "157b348f-be62-4e21-94bf-25ab91d4e6bf"
       }
-    }
+    },
+    "owner": "wnstjd6"
   }
 }

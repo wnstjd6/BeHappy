@@ -41,6 +41,25 @@ async function fixture(t) {
   const state = async (token) => await r("GET", "/state", token);
   return { a, b, invite, r, state, move: (stamp) => (now = new Date(stamp)) };
 }
+test("unused invites expire, refresh for their owner and are consumed once", async (t) => {
+  let now = new Date("2026-11-26T10:00:00Z");
+  const service = createService(":memory:", () => now);
+  t.after(() => service.close());
+  const { token } = await service.handle("POST", "/rooms", null, create);
+  const state = () => service.handle("GET", "/state/summary", token);
+  const join = (invite) =>
+    service.handle("POST", "/join", null, { name: "이든", invite });
+  const original = (await state()).invite;
+  assert.equal((await state()).invite, original);
+  now = new Date(+now + 24 * 3600000);
+  await assert.rejects(join(original), { status: 404 });
+  const renewed = (await state()).invite;
+  assert.notEqual(renewed, original);
+  await join(renewed);
+  assert.equal((await state()).invite, null);
+  await assert.rejects(join(renewed), { status: 404 });
+});
+
 test("both partners' meal exclusions apply for one room-local day and can be cleared independently", async (t) => {
   const { a, b, state, r, move } = await fixture(t);
   const other = (await r("POST", "/rooms", null, create)).token;
@@ -818,7 +837,7 @@ test("anniversaries can be edited, and notes on what a partner likes stay privat
   await r("DELETE", "/likes/" + like.id, a, {});
   assert.deepEqual((await r("GET", "/state", a)).likes, []);
 });
-test("a cycle record reaches the partner only while shared", async (t) => {
+test("only a separate cycle forecast reaches the partner while shared", async (t) => {
   const service = createService(":memory:");
   t.after(async () => await service.close());
   const r = service.handle;
@@ -841,8 +860,38 @@ test("a cycle record reaches the partner only while shared", async (t) => {
   assert.equal((await r("GET", "/state", a)).cycles[0].data, "bh1.secret");
   assert.deepEqual((await r("GET", "/state", b)).cycles, []);
   await r("PUT", "/cycle", a, { data: "bh1.next", share: true });
-  const [seen] = (await r("GET", "/state", b)).cycles;
-  assert.deepEqual([seen.data, seen.share], ["bh1.next", 1]);
+  assert.deepEqual(
+    (await r("GET", "/state", b)).cycles,
+    [],
+    "legacy writes keep the history private",
+  );
+  const forecast = JSON.stringify({ next: "2026-12-30" });
+  await r("PUT", "/cycle", a, {
+    data: "owner history",
+    share: true,
+    summary: forecast,
+  });
+  const other = (await r("POST", "/rooms", null, create)).token;
+  for (const path of ["/state", "/state/summary"]) {
+    const [seen] = (await r("GET", path, b)).cycles;
+    assert.deepEqual([seen.data, seen.summary, seen.share], ["", forecast, 1]);
+    assert.deepEqual((await r("GET", path, other)).cycles, []);
+    assert.equal((await r("GET", path, a)).cycles[0].data, "owner history");
+  }
+  await r("PUT", "/cycle/summary", a, {
+    previous: forecast,
+    summary: "new forecast",
+  });
+  assert.equal((await r("GET", "/state", b)).cycles[0].summary, "new forecast");
+  await r("PUT", "/cycle", a, { data: "owner history", share: false });
+  await assert.rejects(
+    r("PUT", "/cycle/summary", a, {
+      previous: "new forecast",
+      summary: forecast,
+    }),
+    { status: 409 },
+  );
+  assert.deepEqual((await r("GET", "/state/summary", b)).cycles, []);
 });
 test("streak counts consecutive days both partners answered, keeping yesterday's run until today ends", async (t) => {
   const { a, b, r, state, move } = await fixture(t);
@@ -1516,7 +1565,7 @@ test("a letter can carry a title, and only its writer can rewrite or delete it",
   assert.deepEqual((await state(b)).letters, []);
 });
 
-test("meeting halfway gives only the midpoint once both share, and forgets after an hour", async (t) => {
+test("meeting halfway shares a neighbourhood centre and forgets after an hour", async (t) => {
   const { a, b, r, state, move } = await fixture(t);
   const meet = async (token, at) => await r("PUT", "/meet", token, at);
   await assert.rejects(
@@ -1526,12 +1575,13 @@ test("meeting halfway gives only the midpoint once both share, and forgets after
   assert.deepEqual(await meet(a, { lat: 37.5, lng: 127.0 }), { mid: null });
   assert.equal((await state(b)).meet.partnerAsked, true);
   assert.equal((await state(a)).meet.mid, null);
-  const { mid } = await meet(b, { lat: 37.6, lng: 127.2 });
+  const { mid } = await meet(b, { lat: 37.6034, lng: 127.2067 });
   assert.deepEqual(
     [mid.lat.toFixed(2), mid.lng.toFixed(2)],
-    ["37.55", "127.10"],
+    ["37.54", "127.10"],
   );
   assert.deepEqual((await state(a)).meet.mid, mid);
+  assert.deepEqual((await meet(b, { lat: 37.6041, lng: 127.2061 })).mid, mid);
   assert.equal(
     (await state(b)).meet.partnerAsked,
     false,

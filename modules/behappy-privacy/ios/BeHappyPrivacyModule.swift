@@ -1,6 +1,7 @@
 import CryptoKit
 import ExpoModulesCore
 import Foundation
+import LocalAuthentication
 
 private enum PayloadError: Error { case invalidKey, invalidData }
 
@@ -17,6 +18,11 @@ private func keyBytes(_ value: String) throws -> Data {
 public class BeHappyPrivacyModule: Module {
   public func definition() -> ModuleDefinition {
     Name("BeHappyPrivacy")
+    AsyncFunction("confirmOwner") { () async throws -> Bool in
+      let context = LAContext()
+      return try await context.evaluatePolicy(.deviceOwnerAuthentication,
+                                              localizedReason: "둘만의 암호화 열쇠를 확인해요.")
+    }
     Function("newKey") {
       SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).base64EncodedString() }
     }

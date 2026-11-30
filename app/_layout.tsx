@@ -1,3 +1,5 @@
+import { clearStaleExports } from "../src/export";
+import { migrateLocalDrafts } from "../src/draft-storage";
 import { useEffect } from "react";
 import { Stack, router } from "expo-router";
 import { useFonts } from "expo-font";
@@ -17,6 +19,14 @@ Alert.alert = (title, message, buttons, options) =>
   systemAlert(title, message, buttons ?? [{ text: "확인" }], options);
 
 function Navigation() {
+  useEffect(() => {
+    void migrateLocalDrafts().catch(() => {});
+    try {
+      clearStaleExports();
+    } catch {
+      /* Retry on the next launch. */
+    }
+  }, []);
   const { data } = useRoom();
   // Falls back to the system font until loaded; nothing blocks on it.
   useFonts({

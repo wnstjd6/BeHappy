@@ -9,6 +9,8 @@ import {
   Entry,
   Hint,
   Screen,
+  H,
+  Sheet,
   Stars,
   color,
   radius,
@@ -31,6 +33,7 @@ function FoodLog({ data }: { data: Space }) {
     scrolled = useRef(false);
   const { write } = useRoom(),
     { busy, run } = useSubmit();
+  const [adding, setAdding] = useState(false);
   const [name, setName] = useState(""),
     [note, setNote] = useState(""),
     [stars, setStars] = useState(0),
@@ -49,53 +52,73 @@ function FoodLog({ data }: { data: Space }) {
   }
   return (
     <Screen scrollRef={scroll}>
-      <Entry
-        accessibilityLabel="가게 이름"
-        placeholder="예: 을지로 노가리집"
-        maxLength={40}
-        value={name}
-        onChangeText={setName}
-        editable={!busy}
-      />
-      <Stars value={stars} onChange={setStars} size={28} />
-      <Entry
-        accessibilityLabel="한 줄 평"
-        placeholder="한 줄 평 (선택)"
-        maxLength={100}
-        value={note}
-        onChangeText={setNote}
-        editable={!busy}
-      />
-      <DateField
-        label="다녀온 날"
-        value={day}
-        onChange={setDay}
-        max={data.today}
-      />
-      <AttachPhoto kind="food" value={photo} onChange={setPhoto} />
-      <Button
-        title="맛집 저장"
-        disabled={
-          busy || !name.trim() || !stars || !/^\d{4}-\d{2}-\d{2}$/.test(day)
-        }
-        onPress={() =>
-          void run(async () => {
-            await write("/foods", {
-              name,
-              note,
-              stars,
-              day,
-              photo,
-              request,
-            });
-            setName("");
-            setPhoto(null);
-            setNote("");
-            setStars(0);
-            setRequest(keyForWrite());
-          })
-        }
-      />
+      <View style={[styles.row, { flexWrap: "wrap", gap: 8 }]}>
+        <H>다녀온 곳 {data.foods.length}곳</H>
+        <Button title="맛집 기록하기" onPress={() => setAdding(true)} />
+      </View>
+      {!data.foods.length && (
+        <Hint>다음에 또 가고 싶은 첫 가게를 남겨 보세요.</Hint>
+      )}
+      {adding && (
+        <Sheet
+          title="맛집 기록하기"
+          onClose={() => {
+            if (!busy) setAdding(false);
+          }}
+        >
+          <Entry
+            label="가게 이름"
+            accessibilityLabel="가게 이름"
+            placeholder="예: 을지로 노가리집"
+            maxLength={40}
+            value={name}
+            onChangeText={setName}
+            editable={!busy}
+          />
+          <Text style={styles.bold}>별점</Text>
+          <Stars value={stars} onChange={setStars} size={28} />
+          <Entry
+            accessibilityLabel="한 줄 평"
+            placeholder="한 줄 평 (선택)"
+            maxLength={100}
+            value={note}
+            onChangeText={setNote}
+            editable={!busy}
+          />
+          <DateField
+            label="다녀온 날"
+            value={day}
+            onChange={setDay}
+            max={data.today}
+          />
+          <AttachPhoto kind="food" value={photo} onChange={setPhoto} />
+          <Button
+            title="맛집 저장"
+            disabled={
+              busy || !name.trim() || !stars || !/^\d{4}-\d{2}-\d{2}$/.test(day)
+            }
+            onPress={() =>
+              void run(async () => {
+                await write("/foods", {
+                  name,
+                  note,
+                  stars,
+                  day,
+                  photo,
+                  request,
+                });
+                setName("");
+                setPhoto(null);
+                setNote("");
+                setStars(0);
+                setDay(data.today);
+                setAdding(false);
+                setRequest(keyForWrite());
+              })
+            }
+          />
+        </Sheet>
+      )}
       {data.foods.map((f) => (
         <View
           key={f.id}

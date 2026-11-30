@@ -18,7 +18,7 @@ import {
 } from "@nestjs/common";
 import type { ArgumentsHost, ExceptionFilter } from "@nestjs/common";
 import type { Request, Response } from "express";
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import {
   postgresStore,
   runtimeDatabaseUrl,
@@ -31,6 +31,14 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createService } from "./service.mjs";
 import { nearbyCourse, searchPlaces, searchRegions } from "./nearby.mjs";
+
+function matchesSecret(actual: unknown, expected: string | undefined) {
+  if (!expected || typeof actual !== "string") return false;
+  return timingSafeEqual(
+    createHash("sha256").update(actual).digest(),
+    createHash("sha256").update(expected).digest(),
+  );
+}
 
 async function sendPush(messages: object[]) {
   const access = process.env.EXPO_ACCESS_TOKEN;
@@ -81,7 +89,9 @@ export class CoupleStore implements OnApplicationShutdown, OnModuleInit {
         try {
           await db.transaction(
             ({ all }: { all: (sql: string) => Promise<unknown> }) =>
-              all("SELECT id FROM rooms LIMIT 0"),
+              all(
+                "SELECT r.invite_expires,s.summary FROM rooms r LEFT JOIN cycle_summaries s ON s.room=r.id LIMIT 0",
+              ),
           );
         } catch (error) {
           const code =
@@ -137,8 +147,7 @@ export class CoupleStore implements OnApplicationShutdown, OnModuleInit {
     if (
       process.env.DATABASE_URL &&
       path === "/rooms" &&
-      (!process.env.BEHAPPY_SETUP_CODE ||
-        request.body?.setupCode !== process.env.BEHAPPY_SETUP_CODE)
+      !matchesSecret(request.body?.setupCode, process.env.BEHAPPY_SETUP_CODE)
     )
       throw new HttpException("공간 개설 코드를 확인해 주세요.", 403);
     if (!process.env.DATABASE_URL && viaCloudflare && path === "/rooms")
@@ -189,10 +198,12 @@ export class ApiErrors implements ExceptionFilter {
       status >= 500
         ? "저장하지 못했어요. 잠시 후 다시 시도해 주세요."
         : status === 413
-          ? "8MB 이하의 사진을 선택해 주세요."
-          : error instanceof Error
-            ? error.message
-            : "잘못된 입력이에요.";
+          ? "보내는 내용의 크기를 줄여 주세요."
+          : status === 400 && error instanceof SyntaxError
+            ? "요청 형식을 확인해 주세요."
+            : error instanceof Error
+              ? error.message
+              : "잘못된 입력이에요.";
     response.status(status).json({ error: message });
   }
 }
@@ -340,7 +351,7 @@ class CoupleController {
   @HttpCode(200)
   async reminders(@Req() req: Request) {
     const key = process.env.BEHAPPY_CRON_SECRET;
-    if (!key || req.headers.authorization !== "Bearer " + key)
+    if (!key || !matchesSecret(req.headers.authorization, "Bearer " + key))
       throw new HttpException("연결 정보를 확인해 주세요.", 401);
     await this.store.tick();
     return { ok: true };
@@ -444,6 +455,16 @@ class CoupleController {
   @Put("marks/:id")
   editMark(@Req() req: Request, @Param("id") id: string) {
     return this.store.handle(req, "/marks/" + id);
+  }
+
+  @Delete("cycle/summary")
+  stopCycleSharing(@Req() req: Request) {
+    return this.store.handle(req, "/cycle/summary");
+  }
+
+  @Put("cycle/summary")
+  refreshCycle(@Req() req: Request) {
+    return this.store.handle(req, "/cycle/summary");
   }
 
   @Put("cycle")

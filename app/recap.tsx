@@ -21,6 +21,7 @@ export default function Recap() {
       ? shift(today.slice(0, 7), -1)
       : today.slice(0, 7);
   });
+  const [lastMonth, setLastMonth] = useState(period.slice(5));
   if (!data) return null;
   const inside = (day: string) => day.startsWith(period);
   const dates = data.dates.filter((d) => inside(d.day));
@@ -85,11 +86,14 @@ export default function Recap() {
       </View>
       <Pressable
         accessibilityRole="button"
-        onPress={() =>
-          setPeriod(
-            period.length === 4 ? data.today.slice(0, 7) : period.slice(0, 4),
-          )
-        }
+        onPress={() => {
+          if (period.length === 4) setPeriod(period + "-" + lastMonth);
+          else {
+            setLastMonth(period.slice(5));
+            setPeriod(period.slice(0, 4));
+          }
+        }}
+        style={{ minHeight: 44, justifyContent: "center" }}
       >
         <Text
           style={[styles.bold, { color: color.green, textAlign: "center" }]}

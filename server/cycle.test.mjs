@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { predict, recordOf } from "../src/cycle.ts";
+import {
+  cycleSummary,
+  sharedForecast,
+  predict,
+  recordOf,
+} from "../src/cycle.ts";
 
 const at = (starts, ends = []) => ({ starts, ends });
 
@@ -53,4 +58,31 @@ test("records that do not parse read as empty", () => {
     starts: ["2026-01-01"],
     ends: [],
   });
+});
+
+test("a malformed shared entry leaves valid dates usable on the partner's home", () => {
+  const record = recordOf(JSON.stringify({
+    starts: ["2026-11-27", null, "unknown", "2026-02-30"],
+    ends: ["2026-02-29", {}, "2024-02-29"],
+  }));
+  assert.deepEqual(record, { starts: ["2026-11-27"], ends: ["2024-02-29"] });
+  assert.equal(predict(record, "2026-11-28").during, 2);
+  assert.equal(predict(record, "2026-12-25").next, "2026-12-25");
+});
+
+test("shared predictions contain only the forecast and the end of the current status", () => {
+  const summary = cycleSummary(
+    { starts: ["2026-08-01", "2026-11-25"], ends: [] },
+    "2026-11-26",
+  );
+  assert.deepEqual(Object.keys(JSON.parse(summary)).sort(), [
+    "activeUntil",
+    "from",
+    "next",
+    "to",
+  ]);
+  assert.equal(sharedForecast(summary, "2026-11-26").during, true);
+  assert.equal(sharedForecast(summary, "2026-12-01").during, false);
+  assert.equal(sharedForecast(summary, "2027-03-01"), null);
+  assert.equal(sharedForecast("bad", "2026-11-26"), null);
 });

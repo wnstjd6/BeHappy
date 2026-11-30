@@ -28,7 +28,7 @@ import {
   styles,
   useSubmit,
 } from "../src/ui";
-import { DateField } from "../src/date-field";
+import { DateField, TimeField } from "../src/date-field";
 import courses from "../src/courses.json";
 import { lookupRegions, type Region } from "../src/nearby";
 import areaCenters from "../src/areas.json";
@@ -89,16 +89,18 @@ export default function ItineraryScreen() {
   const [query, setQuery] = useState(""),
     [hits, setHits] = useState<Found[] | null>(null);
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const [draftId, setDraftId] = useState<string>(),
+  const [draft, setDraft] = useState<{ token: string; id: string }>(),
     [draftError, setDraftError] = useState(""),
     [retry, setRetry] = useState(0);
+  // The first place turns the draft into a saved course. Keep editing that ID.
+  const draftId = draft?.token === token ? draft.id : undefined;
   useEffect(() => {
     let active = true;
-    if (!id && token)
+    if (!id && token && !draftId)
       void api("/itineraries/draft", token)
         .then((r) => {
           if (active) {
-            setDraftId(r.id);
+            setDraft({ token, id: r.id });
             setDraftError("");
           }
         })
@@ -108,7 +110,7 @@ export default function ItineraryScreen() {
     return () => {
       active = false;
     };
-  }, [id, token, retry]);
+  }, [id, token, retry, draftId]);
   const target = id ?? draftId;
   const { snapshot, viewers } = useItineraryStream(target, token);
   const polled = data?.itineraries.find((i) => i.id === target);
@@ -551,13 +553,10 @@ export default function ItineraryScreen() {
                     value={stop.place}
                     onChangeText={(v) => change(i, "place", v)}
                   />
-                  <Entry
-                    accessibilityLabel={i + 1 + "번째 시간"}
-                    placeholder="시간 (선택) 14:30"
-                    keyboardType="numbers-and-punctuation"
-                    maxLength={5}
+                  <TimeField
+                    label={i + 1 + "번째 장소 시간"}
                     value={stop.time}
-                    onChangeText={(v) => change(i, "time", v)}
+                    onChange={(v) => change(i, "time", v)}
                   />
                   <Entry
                     accessibilityLabel={i + 1 + "번째 메모"}

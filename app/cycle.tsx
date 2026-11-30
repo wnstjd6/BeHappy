@@ -5,7 +5,13 @@ import { router } from "expo-router";
 import { useRoom } from "../src/data";
 import { deviceKey, isProtected } from "../src/private-content";
 import { DateField, spoken } from "../src/date-field";
-import { predict, recordOf, type CycleRecord } from "../src/cycle.ts";
+import {
+  cycleSummary,
+  sharedForecast,
+  predict,
+  recordOf,
+  type CycleRecord,
+} from "../src/cycle.ts";
 import {
   Button,
   Card,
@@ -33,27 +39,28 @@ export default function Cycle() {
   const share = !!mine?.share;
   const p = predict(record, data.today);
   const save = (next: Partial<CycleRecord>, nextShare = share) =>
-    run(() =>
-      write(
+    run(() => {
+      const updated = {
+        starts: [...(next.starts ?? starts)].sort(),
+        ends: [...(next.ends ?? record.ends)].sort(),
+      };
+      if (nextShare && !data.privacy?.cycleSummary)
+        throw Error("서버 업데이트 후 공유를 켤 수 있어요.");
+      const summary = nextShare ? cycleSummary(updated, data.today) : null;
+      return write(
         "/cycle",
-        {
-          data: JSON.stringify({
-            starts: [...(next.starts ?? starts)].sort(),
-            ends: [...(next.ends ?? record.ends)].sort(),
-          }),
-          share: nextShare,
-        },
+        { data: JSON.stringify(updated), share: !!summary, summary },
         "PUT",
-      ),
-    );
-  const t = theirs && predict(recordOf(theirs.data), data.today);
+      );
+    });
+  const t = sharedForecast(theirs?.summary, data.today);
   const tracking = opted || !!mine;
   // An encrypted room needs this phone's key before anything can be saved.
   const locked =
     isProtected(token) && !(deviceKey(token) && data.privacy?.fingerprint);
   const short = (d: string) =>
     `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`;
-  const when = (x: NonNullable<typeof p>) =>
+  const when = (x: { from: string; to: string; next: string }) =>
     x.from === x.to ? spoken(x.next) : `${short(x.from)} ~ ${short(x.to)}쯤`;
   return (
     <Screen>
@@ -62,7 +69,7 @@ export default function Cycle() {
           <H>{partner}님</H>
           <Text style={styles.text}>
             {t.during
-              ? `지금 그날이에요 (${t.during}일째). 따뜻하게 챙겨 주세요.`
+              ? `지금 그날이에요. 따뜻하게 챙겨 주세요.`
               : t.days <= 3
                 ? `곧 그날이에요 (${t.days ? "D−" + t.days : "오늘"}). 미리 챙겨 주세요.`
                 : `다음 예정일은 ${when(t)}이에요.`}
@@ -166,9 +173,15 @@ export default function Cycle() {
               <Switch
                 accessibilityLabel={partner + "님에게 알리기"}
                 value={share}
-                disabled={busy || locked || !starts.length}
+                disabled={busy || (!share && (locked || !starts.length))}
                 trackColor={{ true: color.green }}
-                onValueChange={(v) => void save({}, v)}
+                onValueChange={(v) => {
+                  if (v) void save({}, true);
+                  else if (data.privacy?.cycleSummary)
+                    void run(() => write("/cycle/summary", {}, "DELETE"));
+                  else if (!locked) void save({}, false);
+                  else Alert.alert("공유를 끄려면 서버 업데이트가 필요해요.");
+                }}
               />
             </View>
           </Card>

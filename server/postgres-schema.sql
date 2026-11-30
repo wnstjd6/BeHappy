@@ -162,6 +162,15 @@ CREATE TABLE IF NOT EXISTS cycles (
   share INTEGER NOT NULL DEFAULT 0
 );
 
+-- Older clients stored consent on the private history. Never grant partner access to that row.
+UPDATE cycles SET share=0 WHERE share<>0;
+CREATE TABLE IF NOT EXISTS cycle_summaries (
+  member TEXT PRIMARY KEY REFERENCES cycles(member) ON DELETE CASCADE,
+  room TEXT NOT NULL REFERENCES rooms,
+  summary TEXT NOT NULL CHECK (length(summary) BETWEEN 1 AND 1024)
+);
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS invite_expires TEXT;
+
 CREATE TABLE IF NOT EXISTS likes (
   id TEXT PRIMARY KEY,
   room TEXT NOT NULL REFERENCES rooms,

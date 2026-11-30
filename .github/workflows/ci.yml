@@ -55,6 +55,11 @@ jobs:
       - name: PostgreSQL에서 기존 서비스 테스트 다시 실행
         working-directory: server
         run: BEHAPPY_SERVICE_TEST_DATABASE_URL="$BEHAPPY_TEST_DATABASE_URL" node --test service.test.mjs
+      - name: DB 변경 적용을 두 번 해도 안전한지
+        working-directory: server
+        run: |
+          MIGRATE_DATABASE_URL="$BEHAPPY_TEST_DATABASE_URL" node migrate.mjs
+          MIGRATE_DATABASE_URL="$BEHAPPY_TEST_DATABASE_URL" node migrate.mjs
       - name: 전용 DB 역할과 주기 공유 권한
         run: |
           createdb --maintenance-db="$BEHAPPY_TEST_DATABASE_URL" behappy_permissions

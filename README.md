@@ -6,6 +6,7 @@
 - 처음 아이디어: [앱 아이디어](./앱%20아이디어.md)
 - 화면 규칙: [docs/DESIGN.md](./docs/DESIGN.md)
 - 운영과 보안: [docs/배포-운영-보안.md](./docs/배포-운영-보안.md)
+- 앞으로 할 일: [docs/앞으로-할-일.md](./docs/앞으로-할-일.md)
 
 ## 주요 기능
 
@@ -121,6 +122,20 @@ VS Code에서는 **F5**로 같은 일을 할 수 있습니다.
 자세한 순서, 비밀 값을 다루는 방법, 백업, 보안 점검 결과는 [docs/배포-운영-보안.md](./docs/배포-운영-보안.md)에 있습니다. 맥북 서버를 그대로 밖에 열고 싶을 때는 [docs/cloudflare-tunnel.md](./docs/cloudflare-tunnel.md)를 보세요.
 
 무료 Render 서버는 15분 동안 요청이 없으면 잠들고, 깨어나는 데 약 1분이 걸립니다.
+
+## 앱 업데이트 (OTA)
+
+화면·문구·계산처럼 JavaScript만 바뀐 수정은 앱을 다시 설치하지 않고 보낼 수 있어요(EAS Update).
+
+```sh
+git switch main && git pull
+npm run ota -- "기념일 문구 수정"
+```
+
+- 폰은 앱을 열 때 새 업데이트를 받고, 다음에 열 때 적용해요.
+- 네이티브 기능(카메라, 날짜 선택, Face ID 같은 모듈)이 바뀐 버전은 OTA로 가지 않아요. `runtimeVersion: fingerprint`라서 네이티브가 같은 빌드에만 적용돼요. 이때는 새 Release 빌드를 설치해요.
+- 스크립트는 main 브랜치, 커밋 안 된 변경 없음, `.env.production`의 https 서버 주소를 확인한 뒤에만 보내요.
+- 처음 한 번 `npx eas-cli@latest login`과 `npx eas-cli@latest init`, `npx eas-cli@latest update:configure`가 필요해요.
 
 ## 푸시 알림
 

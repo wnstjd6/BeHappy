@@ -34,7 +34,13 @@ export default function DateMap() {
   useAreaSpots(data, token);
   if (!data) return null;
   const { pins, region, visited, districts } = datePins(data);
-  const total = provinces.length;
+  const total = Object.values(districtCounts).reduce((a, b) => a + b, 0);
+  // A province logged only as a whole city (예: 부산) still counts as one place.
+  const covered = provinces.reduce(
+    (n, p) => n + Math.max(districts.get(p)?.size ?? 0, visited.has(p) ? 1 : 0),
+    0,
+  );
+  const percent = (covered / total) * 100;
   const shown = focus ? data.dates.filter((d) => d.area === focus) : data.dates;
   return (
     <Screen>
@@ -83,10 +89,11 @@ export default function DateMap() {
         <View style={{ gap: 8 }}>
           <View style={styles.row}>
             <Text style={styles.bold}>
-              전국 {Math.round((visited.size / total) * 100)}% 채웠어요
+              전국 {percent < 10 ? percent.toFixed(1) : Math.round(percent)}%
+              채웠어요
             </Text>
             <Hint>
-              시·도 {total}곳 중 {visited.size}곳
+              시·군·구 {total}곳 중 {covered}곳
             </Hint>
           </View>
           <View style={map.provinces}>
@@ -273,7 +280,8 @@ const map = StyleSheet.create({
     backgroundColor: color.paper,
   },
   provinceOn: { backgroundColor: color.green, borderColor: color.green },
-  provinceFocus: { borderColor: color.ink, borderWidth: 2 },
+  // The thicker border takes its pixel from the padding, so chips never move.
+  provinceFocus: { borderColor: color.ink, borderWidth: 2, paddingVertical: 5 },
   provinceText: { fontSize: 14, fontWeight: "600", color: color.muted },
   stats: { flexDirection: "row", gap: 8 },
   stat: {

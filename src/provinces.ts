@@ -49,6 +49,54 @@ export function provinceOf(area: string) {
   );
 }
 
+// 시·군·구 per province (229 in total, 2024); 세종 has none, so it counts as one.
+export const districtCounts: Record<string, number> = {
+  서울: 25,
+  부산: 16,
+  대구: 9,
+  인천: 10,
+  광주: 5,
+  대전: 5,
+  울산: 5,
+  세종: 1,
+  경기: 31,
+  강원: 18,
+  충북: 11,
+  충남: 15,
+  전북: 14,
+  전남: 22,
+  경북: 22,
+  경남: 18,
+  제주: 2,
+};
+// Built-in areas that sit inside one 시·군·구; 부산, 인천, 제주 span several.
+const builtInDistricts: Record<string, string> = {
+  잠실: "송파구",
+  성수: "성동구",
+  "홍대·연남": "마포구",
+  여의도: "영등포구",
+  "종로·북촌": "종로구",
+  "을지로·청계천": "중구",
+  "용산·이태원": "용산구",
+  강남: "강남구",
+  "강남·코엑스": "강남구",
+  "반포·서래섬": "서초구",
+  "상암·마곡": "마포구",
+  노들섬: "용산구",
+  수원: "수원시",
+  춘천: "춘천시",
+  강릉: "강릉시",
+  전주: "전주시",
+  경주: "경주시",
+};
+
+export function districtOf(area: string) {
+  if (!area.includes(" ")) return builtInDistricts[area] ?? null;
+  const province = provinceOf(area);
+  if (province === "세종") return "세종시";
+  return area.split(" ")[1] ?? null;
+}
+
 export function areaName(area: string) {
   return area.split(" ").at(-1)!;
 }

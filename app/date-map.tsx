@@ -7,13 +7,20 @@ import { ReviewLine } from "../src/home-records";
 import { memberName, useRoom, type DateLog, type Photo } from "../src/data";
 import { PhotoDetail } from "../src/moments";
 import { Card, H, Hint, Pic, Screen, color, radius, styles } from "../src/ui";
-import { areaName, datePins, provinces, useAreaSpots } from "../src/date-pins";
+import {
+  areaName,
+  datePins,
+  districtCounts,
+  provinces,
+  useAreaSpots,
+} from "../src/date-pins";
 import { EditDate } from "../src/edit-date";
 
 export default function DateMap() {
   const { data, token } = useRoom();
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
+  const [province, setProvince] = useState<string | null>(null);
   const [editing, setEditing] = useState<DateLog | null>(null);
   const mapRef = useRef<MapView>(null);
   const photosByDay = useMemo(
@@ -26,7 +33,7 @@ export default function DateMap() {
   );
   useAreaSpots(data, token);
   if (!data) return null;
-  const { pins, region, visited } = datePins(data);
+  const { pins, region, visited, districts } = datePins(data);
   const total = provinces.length;
   const shown = focus ? data.dates.filter((d) => d.area === focus) : data.dates;
   return (
@@ -84,12 +91,19 @@ export default function DateMap() {
           </View>
           <View style={map.provinces}>
             {provinces.map((p) => (
-              <View
+              <Pressable
                 key={p}
+                accessibilityRole="button"
+                accessibilityState={{ selected: province === p }}
                 accessibilityLabel={
                   p + (visited.has(p) ? `, ${visited.get(p)}번 다녀옴` : "")
                 }
-                style={[map.province, visited.has(p) && map.provinceOn]}
+                onPress={() => setProvince(province === p ? null : p)}
+                style={[
+                  map.province,
+                  visited.has(p) && map.provinceOn,
+                  province === p && map.provinceFocus,
+                ]}
               >
                 <Text
                   style={[
@@ -99,9 +113,24 @@ export default function DateMap() {
                 >
                   {p}
                 </Text>
-              </View>
+              </Pressable>
             ))}
           </View>
+          {province && (
+            <View style={{ gap: 2 }}>
+              <Text style={styles.bold}>
+                {province} {districtCounts[province]}곳 중{" "}
+                {districts.get(province)?.size ?? 0}곳
+              </Text>
+              <Hint>
+                {districts.get(province)?.size
+                  ? [...districts.get(province)!].join(", ")
+                  : visited.has(province)
+                    ? "데이트 기록에서 동네를 검색해 고르면 시·군·구까지 채워져요."
+                    : "아직 함께 가 보지 않았어요."}
+              </Hint>
+            </View>
+          )}
         </View>
       ) : null}
       {pins.length ? (
@@ -244,6 +273,7 @@ const map = StyleSheet.create({
     backgroundColor: color.paper,
   },
   provinceOn: { backgroundColor: color.green, borderColor: color.green },
+  provinceFocus: { borderColor: color.ink, borderWidth: 2 },
   provinceText: { fontSize: 14, fontWeight: "600", color: color.muted },
   stats: { flexDirection: "row", gap: 8 },
   stat: {

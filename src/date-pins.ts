@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import type { Space } from "./data";
 import areas from "./areas.json";
 import { lookupRegions } from "./nearby";
-import { areaName, provinceOf } from "./provinces";
+import { areaName, districtOf, provinceOf } from "./provinces";
 
-export { areaName, provinces } from "./provinces";
+export { areaName, districtCounts, provinces } from "./provinces";
 
 // Built-in course areas plus Kakao addresses found while the app runs.
 const spots: Record<string, number[]> = { ...areas };
@@ -37,11 +37,16 @@ export function datePins(data: Space) {
     : { latitude: 36.4, longitude: 127.8, latitudeDelta: 5, longitudeDelta: 5 };
   // Dates per province; its size is how many provinces we have been to.
   const visited = new Map<string, number>();
+  const districts = new Map<string, Set<string>>();
   for (const d of data.dates) {
     const p = provinceOf(d.area);
-    if (p) visited.set(p, (visited.get(p) ?? 0) + 1);
+    if (!p) continue;
+    visited.set(p, (visited.get(p) ?? 0) + 1);
+    const district = districtOf(d.area);
+    if (district)
+      districts.set(p, (districts.get(p) ?? new Set()).add(district));
   }
-  return { pins, region, visited };
+  return { pins, region, visited, districts };
 }
 
 // Finds coordinates for searched areas once per app run, then re-renders.

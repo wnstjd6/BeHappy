@@ -56,7 +56,43 @@ export function HomePhotos({
         </Pressable>
       </View>
       {photos.length === 0 ? (
-        <Button secondary title="오늘 사진 남기기" onPress={onUpload} />
+        <View style={{ gap: 10 }}>
+          {/* A non-interactive preview of how both days sit side by side. */}
+          <View
+            accessible
+            accessibilityLabel="예시: 사진을 올리면 두 사람의 하루가 나란히 보여요"
+            style={[s.columns, s.sample]}
+          >
+            {people.map(({ id, label }, i) => (
+              <View key={i} style={s.column}>
+                <View style={s.byline}>
+                  <Text numberOfLines={1} style={[styles.bold, { flex: 1 }]}>
+                    {label}
+                  </Text>
+                </View>
+                <View style={s.entry}>
+                  <View style={s.blank}>
+                    <SymbolView
+                      name={{
+                        ios: i ? "cup.and.saucer" : "fork.knife",
+                        android: i ? "local_cafe" : "restaurant",
+                      }}
+                      size={24}
+                      tintColor={color.muted}
+                    />
+                  </View>
+                  <Text numberOfLines={1} style={styles.hint}>
+                    {i ? "오후엔 라테 한 잔" : "점심은 김치찌개"}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </View>
+          <Text style={styles.hint}>
+            예시예요. 사진을 올리면 둘의 하루가 이렇게 나란히 보여요.
+          </Text>
+          <Button secondary title="오늘 사진 남기기" onPress={onUpload} />
+        </View>
       ) : (
         <View style={s.columns}>
           {people.map(({ id, label }) => {
@@ -182,6 +218,7 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   upload: { backgroundColor: color.paper, borderStyle: "dashed" },
+  sample: { opacity: 0.6 },
   count: {
     position: "absolute",
     bottom: 6,

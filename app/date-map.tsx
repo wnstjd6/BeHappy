@@ -98,7 +98,6 @@ export default function DateMap() {
                   ]}
                 >
                   {p}
-                  {visited.has(p) ? " " + visited.get(p) : ""}
                 </Text>
               </View>
             ))}

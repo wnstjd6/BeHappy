@@ -1,7 +1,13 @@
+import { useEffect, useState } from "react";
 import type { Space } from "./data";
 import areas from "./areas.json";
+import { lookupRegions } from "./nearby";
+import { areaName, provinceOf } from "./provinces";
 
-const spots: Record<string, number[]> = areas;
+export { areaName, provinces } from "./provinces";
+
+// Built-in course areas plus Kakao addresses found while the app runs.
+const spots: Record<string, number[]> = { ...areas };
 
 export function datePins(data: Space) {
   const visits = new Map<string, number>();
@@ -10,6 +16,7 @@ export function datePins(data: Space) {
   const pins = [...visits]
     .map(([area, count]) => ({
       area,
+      name: areaName(area),
       count,
       lat: spots[area][0],
       lng: spots[area][1],
@@ -28,5 +35,30 @@ export function datePins(data: Space) {
         longitudeDelta: span(lngs),
       }
     : { latitude: 36.4, longitude: 127.8, latitudeDelta: 5, longitudeDelta: 5 };
-  return { pins, region, total: Object.keys(spots).length };
+  const visited = new Set(
+    data.dates.map((d) => provinceOf(d.area)).filter((p) => p !== null),
+  );
+  return { pins, region, visited };
+}
+
+// Finds coordinates for searched areas once per app run, then re-renders.
+export function useAreaSpots(data: Space | null | undefined, token: string) {
+  const [, setFound] = useState(0);
+  const missing = [...new Set(data?.dates.map((d) => d.area) ?? [])]
+    .filter((a) => a && !spots[a] && provinceOf(a))
+    .join("\n");
+  useEffect(() => {
+    let active = true;
+    for (const area of missing ? missing.split("\n") : [])
+      void lookupRegions(area, token)
+        .then(([hit]) => {
+          if (!hit) return;
+          spots[area] = [hit.lat, hit.lng];
+          if (active) setFound((n) => n + 1);
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [missing, token]);
 }

@@ -7,11 +7,11 @@ import { ReviewLine } from "../src/home-records";
 import { memberName, useRoom, type DateLog, type Photo } from "../src/data";
 import { PhotoDetail } from "../src/moments";
 import { Card, H, Hint, Pic, Screen, color, radius, styles } from "../src/ui";
-import { datePins } from "../src/date-pins";
+import { areaName, datePins, provinces, useAreaSpots } from "../src/date-pins";
 import { EditDate } from "../src/edit-date";
 
 export default function DateMap() {
-  const { data } = useRoom();
+  const { data, token } = useRoom();
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [editing, setEditing] = useState<DateLog | null>(null);
@@ -24,13 +24,17 @@ export default function DateMap() {
     () => groupRecords(data?.reviews ?? [], (r) => r.dateId),
     [data?.reviews],
   );
+  useAreaSpots(data, token);
   if (!data) return null;
-  const { pins, region, total } = datePins(data);
+  const { pins, region, visited } = datePins(data);
+  const total = provinces.length;
   const shown = focus ? data.dates.filter((d) => d.area === focus) : data.dates;
   return (
     <Screen>
       <View style={map.frame}>
         <MapView
+          // Remount to fit again once searched areas get their coordinates.
+          key={pins.map((p) => p.area).join("|")}
           style={{ flex: 1 }}
           ref={mapRef}
           initialRegion={region}
@@ -54,7 +58,7 @@ export default function DateMap() {
               key={p.area}
               coordinate={{ latitude: p.lat, longitude: p.lng }}
               onPress={() => setFocus(p.area)}
-              accessibilityLabel={`${p.area} 데이트 ${p.count}번`}
+              accessibilityLabel={`${p.name} 데이트 ${p.count}번`}
             >
               <View style={map.pin}>
                 <View style={[map.pea, focus === p.area && map.peaOn]}>
@@ -62,43 +66,55 @@ export default function DateMap() {
                     {p.count}
                   </Text>
                 </View>
-                <Text style={map.label}>{p.area}</Text>
+                <Text style={map.label}>{p.name}</Text>
               </View>
             </Marker>
           ))}
         </MapView>
       </View>
-      {pins.length ? (
-        <View style={{ gap: 6 }}>
+      {visited.size ? (
+        <View style={{ gap: 8 }}>
           <View style={styles.row}>
             <Text style={styles.bold}>
-              데이트 지도 {Math.round((pins.length / total) * 100)}% 채웠어요
+              전국 {Math.round((visited.size / total) * 100)}% 채웠어요
             </Text>
             <Hint>
-              {total}곳 중 {pins.length}곳
+              시·도 {total}곳 중 {visited.size}곳
             </Hint>
           </View>
-          <View
-            accessible
-            accessibilityRole="progressbar"
-            accessibilityValue={{ min: 0, max: total, now: pins.length }}
-            style={map.track}
-          >
-            <View
-              style={[map.fill, { width: `${(pins.length / total) * 100}%` }]}
-            />
+          <View style={map.provinces}>
+            {provinces.map((p) => (
+              <View
+                key={p}
+                accessibilityLabel={p + (visited.has(p) ? ", 다녀옴" : "")}
+                style={[map.province, visited.has(p) && map.provinceOn]}
+              >
+                <Text
+                  style={[
+                    map.provinceText,
+                    visited.has(p) && { color: color.paper },
+                  ]}
+                >
+                  {p}
+                </Text>
+              </View>
+            ))}
           </View>
         </View>
       ) : null}
       {pins.length ? (
         <View style={map.stats}>
           <View style={map.stat}>
+            <Text style={map.statValue}>{pins.length}곳</Text>
+            <Hint>다녀온 동네</Hint>
+          </View>
+          <View style={map.stat}>
             <Text style={map.statValue}>{data.dates.length}번</Text>
             <Hint>함께한 데이트</Hint>
           </View>
           <View style={map.stat}>
             <Text style={map.statValue} numberOfLines={1}>
-              {pins[0].area}
+              {pins[0].name}
             </Text>
             <Hint>가장 자주 간 곳</Hint>
           </View>
@@ -125,7 +141,7 @@ export default function DateMap() {
               <Text
                 style={[styles.bold, focus === a && { color: color.paper }]}
               >
-                {a ?? "전체"}
+                {a ? areaName(a) : "전체"}
               </Text>
             </Pressable>
           ))}
@@ -138,7 +154,7 @@ export default function DateMap() {
             <View style={styles.row}>
               <Hint>
                 {d.day}
-                {d.area ? ", " + d.area : ""}
+                {d.area ? ", " + areaName(d.area) : ""}
               </Hint>
               <Pressable
                 accessibilityRole="button"
@@ -215,13 +231,18 @@ const map = StyleSheet.create({
     borderRadius: 4,
     overflow: "hidden",
   },
-  track: {
-    height: 8,
-    borderRadius: 4,
-    overflow: "hidden",
-    backgroundColor: color.line,
+  provinces: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  province: {
+    minWidth: 52,
+    paddingVertical: 6,
+    alignItems: "center",
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.paper,
   },
-  fill: { height: "100%", backgroundColor: color.green },
+  provinceOn: { backgroundColor: color.green, borderColor: color.green },
+  provinceText: { fontSize: 14, fontWeight: "600", color: color.muted },
   stats: { flexDirection: "row", gap: 8 },
   stat: {
     flex: 1,

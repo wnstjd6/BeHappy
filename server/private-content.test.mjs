@@ -35,7 +35,10 @@ test("cloud storage uses the scoped login and shares one session across simultan
   const scoped =
     "postgresql://behappy_runtime.project:fixture@pool.example.test:5432/postgres";
   assert.equal(runtimeDatabaseUrl(scoped), scoped);
-  assert.equal(runtimeDatabaseUrl(scoped + "?connect_timeout=10"), scoped + "?connect_timeout=10");
+  assert.equal(
+    runtimeDatabaseUrl(scoped + "?connect_timeout=10"),
+    scoped + "?connect_timeout=10",
+  );
   assert.throws(() =>
     runtimeDatabaseUrl(scoped.replace("behappy_runtime", "postgres")),
   );
@@ -395,4 +398,106 @@ test("two devices open encrypted letters and photos while storage, previews and 
   for (const plain of [caption, privateText, privateTitle, key])
     assert.ok(!JSON.stringify(pushes).includes(plain));
   assert.ok(bound.privacy.required);
+});
+
+test("personal notes migrate without losing edits, stay private, and recover with the owner's separate key", async (t) => {
+  const service = createService(":memory:");
+  t.after(() => service.close());
+  const r = service.handle;
+  const { token: a } = await r("POST", "/rooms", null, {
+    name: "A",
+    since: "2025-01-01",
+  });
+  const state = (token) => r("GET", "/state", token);
+  const { token: b } = await r("POST", "/join", null, {
+    name: "B",
+    invite: (await state(a)).invite,
+  });
+  const text = "딸기 케이크";
+  await r("POST", "/likes", a, { text, request: "legacy", kind: "gift" });
+  const [original] = (await state(a)).likes;
+  await r("PUT", "/likes/" + original.id, a, {
+    text: "치즈 케이크",
+    kind: "food",
+    done: true,
+  });
+  await openState(a, await state(a), false);
+  const ownKey = newPrivateKey();
+  const fingerprint = await keepKey(a, ownKey, true);
+  await r("PUT", "/me/note-key", a, { fingerprint });
+  await openState(a, await state(a), false);
+  const sealPath = "/likes/" + original.id + "/seal";
+  const encrypt = (path, body, method = "PUT") =>
+    protectWrite(a, path, method, body, true);
+  const migrate = (note) =>
+    encrypt(sealPath, { text: note.text, revision: note.revision });
+  assert.deepEqual(await r("PUT", sealPath, a, await migrate(original)), {
+    migrated: false,
+  });
+  const [updated] = (await state(a)).likes;
+  const sealed = await migrate(updated);
+  assert.ok(!JSON.stringify(sealed).includes(updated.text));
+  assert.deepEqual(await r("PUT", sealPath, a, sealed), { migrated: true });
+  assert.deepEqual(await r("PUT", sealPath, a, sealed), { migrated: false });
+  const fresh = await encrypt(
+    "/likes",
+    { text, request: "new", kind: "food" },
+    "POST",
+  );
+  await r("POST", "/likes", a, fresh);
+  await r("POST", "/likes", a, fresh);
+  const wire = await state(a);
+  assert.equal(wire.likes.length, 2);
+  assert.ok(
+    wire.likes.every((note) => note.sealed && note.text.startsWith("bh1.")),
+  );
+  const migrated = (await openState(a, wire, false)).likes.find(
+    (n) => n.id === original.id,
+  );
+  assert.deepEqual(
+    [migrated.text, migrated.kind, migrated.done],
+    [updated.text, "food", 1],
+  );
+  assert.equal(
+    (await r("GET", "/state", a, {}, { legacyNotes: true })).likes.length,
+    0,
+  );
+  assert.deepEqual((await state(b)).likes, []);
+  assert.equal((await state(b)).privacy.noteFingerprint, null);
+  await assert.rejects(
+    r("PUT", "/likes/" + original.id, a, { text, kind: "food" }),
+    { status: 409 },
+  );
+  await assert.rejects(
+    r("PUT", "/likes/" + original.id, a, { ...sealed, text }),
+    { status: 400 },
+  );
+  await assert.rejects(
+    r("PUT", "/me/note-key", a, { fingerprint: "f".repeat(64) }),
+    { status: 409 },
+  );
+  const { code } = await r("POST", "/me/recovery", a);
+  const { token: replacement } = await r("POST", "/recover", null, { code });
+  memory.clear();
+  assert.ok(
+    (await openState(replacement, await state(replacement), false)).likes.every(
+      (n) => n.text === "",
+    ),
+  );
+  await assert.rejects(keepKey(replacement, newPrivateKey(), true));
+  await keepKey(replacement, ownKey, true);
+  const damaged = await state(replacement);
+  damaged.likes.find((n) => n.id === original.id).text = fresh.text;
+  const partial = await openState(replacement, damaged, false);
+  assert.equal(
+    partial.likes.find((n) => n.id === original.id).unreadable,
+    true,
+  );
+  assert.equal(partial.likes.find((n) => n.id === fresh.id).text, text);
+  const restored = await openState(
+    replacement,
+    await state(replacement),
+    false,
+  );
+  assert.equal(restored.likes.find((n) => n.id === fresh.id).text, text);
 });

@@ -39,6 +39,7 @@ export function OpenLetter({
     { busy, run } = useSubmit(),
     [editing, setEditing] = useState(false),
     [replying, setReplying] = useState(false),
+    [pickingSticker, setPickingSticker] = useState(false),
     [big, setBig] = useState(false),
     // Following a reply thread switches the letter shown in this sheet.
     [id, setId] = useState(letter.id);
@@ -205,6 +206,82 @@ export function OpenLetter({
       {ready && (!current.hand || !!strokes?.length) && (
         <BookmarkPicker key={key} letter={current} />
       )}
+      {ready && current.sticker !== undefined && (
+        <View style={{ gap: 8 }}>
+          {!!current.sticker && (
+            <Text style={[styles.bold, { color: color.green }]}>
+              {mine ? "상대가 붙인 스티커" : "내가 붙인 스티커"} ·{" "}
+              {current.sticker}
+            </Text>
+          )}
+          {!mine && (!current.hand || !!strokes?.length) && (
+            <>
+              <Button
+                secondary
+                title={
+                  pickingSticker
+                    ? "스티커 접기"
+                    : current.sticker
+                      ? "스티커 바꾸기"
+                      : "스티커로 답하기"
+                }
+                disabled={busy}
+                onPress={() => setPickingSticker(!pickingSticker)}
+              />
+              {pickingSticker && (
+                <View
+                  style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+                >
+                  {[
+                    ...[
+                      "덕분에 웃었어",
+                      "안아 주고 싶어",
+                      "오늘 이 말이 필요했어",
+                    ].map((sticker) => ({
+                      label: sticker,
+                      value: { sticker },
+                      key: sticker,
+                    })),
+                    ...data!.expressions.map((e) => ({
+                      label: e.term,
+                      value: { expression: e.id },
+                      key: e.id,
+                    })),
+                    ...(current.sticker
+                      ? [
+                          {
+                            label: "스티커 떼기",
+                            value: { sticker: "" },
+                            key: "clear",
+                          },
+                        ]
+                      : []),
+                  ].map((option) => (
+                    <Pressable
+                      key={option.key}
+                      accessibilityRole="button"
+                      disabled={busy}
+                      style={read.sticker}
+                      onPress={() =>
+                        void run(async () => {
+                          await write(
+                            "/letters/" + id + "/sticker",
+                            option.value,
+                            "PUT",
+                          );
+                          setPickingSticker(false);
+                        })
+                      }
+                    >
+                      <Text style={styles.bold}>{option.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </>
+          )}
+        </View>
+      )}
       {!mine && ready && (
         <Button title="답장 쓰기" onPress={() => setReplying(true)} />
       )}
@@ -295,6 +372,17 @@ function ThreadLink({
 }
 
 const read = StyleSheet.create({
+  sticker: {
+    maxWidth: "100%",
+    minHeight: 44,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    justifyContent: "center",
+    backgroundColor: color.paper,
+    borderColor: color.green,
+    borderWidth: 1,
+    borderRadius: 18,
+  },
   thread: {
     borderWidth: 1,
     borderColor: color.line,

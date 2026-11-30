@@ -51,6 +51,8 @@ jobs:
       - name: iOS 번들
         run: npx expo export --platform ios --output-dir /tmp/bundle
       - name: 서버 빌드와 테스트
+        env:
+          BEHAPPY_DRILL_CONTAINER: ${{ job.services.postgres.id }}
         run: npm test
       - name: PostgreSQL에서 기존 서비스 테스트 다시 실행
         working-directory: server

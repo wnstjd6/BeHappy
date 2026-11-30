@@ -1,8 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { Text } from "../src/typography";
-import { keyForWrite, useRoom, type Space } from "../src/data";
+import { PrivacySettings } from "../src/privacy-settings";
+import { deviceKey } from "../src/private-content";
+import { request as api, keyForWrite, useRoom, type Space } from "../src/data";
 import {
   Button,
   Card,
@@ -142,14 +144,52 @@ function EditLike({ like, close }: { like: Like; close: () => void }) {
 }
 
 export default function Likes() {
-  const { data, write } = useRoom();
+  const { data, token, refresh, write } = useRoom();
+  const [manageKey, setManageKey] = useState(
+    () => !data?.privacy?.noteFingerprint,
+  );
+  const [retry, setRetry] = useState(0);
+  const [migrationError, setMigrationError] = useState(false);
   const [filter, setFilter] = useState<Kind | null>(null);
   const [text, setText] = useState("");
   const [kind, setKind] = useState<Kind>("food");
   const [request, setRequest] = useState(keyForWrite);
   const [editing, setEditing] = useState<Like | null>(null);
   const { busy, run } = useSubmit();
+  const connected =
+    !!data?.privacy?.noteFingerprint && !!deviceKey(token, true);
+  const nextNote = connected ? data?.likes.find((note) => !note.sealed) : null;
+  useEffect(() => {
+    if (!nextNote) return;
+    let active = true;
+    setMigrationError(false);
+    void api("/likes/" + nextNote.id + "/seal", token, "PUT", {
+      text: nextNote.text,
+      revision: nextNote.revision,
+    })
+      .then(async () => {
+        if (active) await refresh(true);
+      })
+      .catch(() => {
+        if (active) setMigrationError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, nextNote?.id, nextNote?.text, nextNote?.revision, retry, refresh]);
   if (!data) return null;
+  if (data.privacy?.noteFingerprint === undefined)
+    return (
+      <Screen>
+        <Hint>서버 업데이트 후에 취향 메모를 열어 주세요.</Hint>
+      </Screen>
+    );
+  if (!connected)
+    return (
+      <Screen>
+        <PrivacySettings personal />
+      </Screen>
+    );
   const partner = data.members.find((m) => m.id !== data.me)?.name ?? "상대";
   const count = (k: Kind) => data.likes.filter((l) => l.kind === k).length;
   const shown = kinds.filter(
@@ -184,6 +224,13 @@ export default function Likes() {
         )}
         <Hint>나만 볼 수 있어요. 선물 고를 때 꺼내 보세요.</Hint>
       </View>
+      {migrationError && (
+        <Button
+          secondary
+          title="이전 메모 암호화 다시 시도하기"
+          onPress={() => setRetry((n) => n + 1)}
+        />
+      )}
       {data.likes.length > 0 && (
         <View style={ui.chips}>
           <Chip
@@ -223,15 +270,21 @@ export default function Likes() {
                   key={like.id}
                   accessibilityRole="button"
                   accessibilityLabel={
-                    like.text + (like.done ? ", 챙겨 줬어요" : "") + ", 고치기"
+                    like.unreadable
+                      ? "이 메모를 열 수 없어요"
+                      : like.text +
+                        (like.done ? ", 챙겨 줬어요" : "") +
+                        ", 고치기"
                   }
+                  disabled={like.unreadable}
+                  accessibilityState={{ disabled: like.unreadable }}
                   onPress={() => setEditing(like)}
                   style={[ui.row, i > 0 && ui.rule]}
                 >
                   <Text
                     style={[styles.text, { flex: 1 }, !!like.done && ui.done]}
                   >
-                    {like.text}
+                    {like.unreadable ? "이 메모를 열 수 없어요." : like.text}
                   </Text>
                   {!!like.done && (
                     <SymbolView
@@ -245,6 +298,12 @@ export default function Likes() {
           </View>
         </Card>
       ))}
+      <Button
+        secondary
+        title={manageKey ? "열쇠 관리 닫기" : "내 메모 열쇠 보관·복구"}
+        onPress={() => setManageKey(!manageKey)}
+      />
+      {manageKey && <PrivacySettings personal />}
       {editing && <EditLike like={editing} close={() => setEditing(null)} />}
     </Screen>
   );

@@ -1970,3 +1970,69 @@ test("retrying a recovered scheduled draft after its opening date keeps the orig
     (e) => e.status === 400,
   );
 });
+
+test("letter stickers belong to the recipient, open with the letter and keep the selected dictionary wording", async (t) => {
+  const { a, b, r, state, move } = await fixture(t);
+  const { token: other } = await r("POST", "/rooms", null, create);
+  await r("POST", "/letters", a, {
+    body: "오늘 내 얘기 들어줘서 고마워.",
+    title: "고마워",
+    opensOn: "2026-11-21",
+    request: "sticker-letter",
+  });
+  const [letter] = (await state(a)).letters;
+  const path = "/letters/" + letter.id + "/sticker";
+  const sticker = "안아 주고 싶어";
+  await assert.rejects(r("PUT", path, b, { sticker }), { status: 404 });
+  move("2026-11-21T03:00:00Z");
+  for (const viewer of [a, other])
+    await assert.rejects(r("PUT", path, viewer, { sticker }), { status: 404 });
+  await r("PUT", path, b, { sticker });
+  await r("PUT", path, b, { sticker });
+  assert.equal((await state(a)).letters[0].sticker, sticker);
+  await r("POST", "/expressions", b, {
+    term: "충전콩",
+    meaning: "안아줘",
+    request: "word",
+  });
+  const [word] = (await state(b)).expressions;
+  await r("PUT", path, b, { expression: word.id });
+  await r("DELETE", "/expressions/" + word.id, b, { revision: word.revision });
+  assert.equal((await state(a)).letters[0].sticker, "충전콩");
+  await assert.rejects(r("PUT", path, b, { expression: word.id }), {
+    status: 404,
+  });
+  await r("PUT", path, b, { sticker: "" });
+  assert.equal((await state(a)).letters[0].sticker, "");
+});
+
+test("conditional home responses follow identities, private edits, midnight and location expiry", async (t) => {
+  const { r, a, b, move } = await fixture(t);
+  const home = (token, tag) =>
+    r("GET", "/state/summary", token, {}, { build: "test", ifNoneMatch: tag });
+  const first = await home(a);
+  assert.equal((await home(a, first.tag)).state, null);
+  const partner = await home(b, first.tag);
+  assert.ok(partner.state);
+  await r("POST", "/likes", a, {
+    text: "secret",
+    kind: "gift",
+    request: "private",
+  });
+  assert.ok((await home(a, first.tag)).state);
+  assert.equal((await home(b, partner.tag)).state, null);
+  const midnight = await home(b);
+  move("2026-11-20T15:00:00Z");
+  assert.notEqual(
+    (await home(b, midnight.tag)).state.today,
+    midnight.state.today,
+  );
+  await r("PUT", "/meet", a, { lat: 37, lng: 127 });
+  const asked = await home(b);
+  assert.equal(asked.state.meet.partnerAsked, true);
+  move("2026-11-20T16:00:01Z");
+  assert.equal((await home(b, asked.tag)).state.meet.partnerAsked, false);
+  const code = (await r("POST", "/me/recovery", b)).code;
+  await r("POST", "/recover", null, { code });
+  await assert.rejects(home(b, asked.tag), { status: 401 });
+});

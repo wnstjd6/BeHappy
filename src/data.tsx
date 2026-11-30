@@ -59,6 +59,7 @@ export type Photo = {
 };
 export type Letter = {
   sealed?: number;
+  sticker?: string;
   version?: number;
   id: string;
   author: string;
@@ -199,6 +200,9 @@ export type Space = {
   }[];
   // Only my own notes; the server never sends the partner's.
   likes: {
+    unreadable?: boolean;
+    sealed?: number;
+    revision?: number;
     id: string;
     text: string;
     kind: string;
@@ -344,6 +348,7 @@ export async function request(
       method,
       signal: control.signal,
       headers: {
+        "X-BeHappy-Notes": "1",
         ...(cache?.tag ? { "If-None-Match": cache.tag } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: "Bearer " + token } : {}),

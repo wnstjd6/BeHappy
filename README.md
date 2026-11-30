@@ -122,6 +122,20 @@ VS Code에서는 **F5**로 같은 일을 할 수 있습니다.
 
 무료 Render 서버는 15분 동안 요청이 없으면 잠들고, 깨어나는 데 약 1분이 걸립니다.
 
+## 앱 업데이트 (OTA)
+
+화면·문구·계산처럼 JavaScript만 바뀐 수정은 앱을 다시 설치하지 않고 보낼 수 있어요(EAS Update).
+
+```sh
+git switch main && git pull
+npm run ota -- "기념일 문구 수정"
+```
+
+- 폰은 앱을 열 때 새 업데이트를 받고, 다음에 열 때 적용해요.
+- 네이티브 기능(카메라, 날짜 선택, Face ID 같은 모듈)이 바뀐 버전은 OTA로 가지 않아요. `runtimeVersion: fingerprint`라서 네이티브가 같은 빌드에만 적용돼요. 이때는 새 Release 빌드를 설치해요.
+- 스크립트는 main 브랜치, 커밋 안 된 변경 없음, `.env.production`의 https 서버 주소를 확인한 뒤에만 보내요.
+- 처음 한 번 `npx eas-cli@latest login`과 `npx eas-cli@latest init`, `npx eas-cli@latest update:configure`가 필요해요.
+
 ## 푸시 알림
 
 상대가 사진을 올리거나, 편지를 보내거나, 질문에 답하면 Expo 푸시로 알립니다. 알림을 누르면 해당 탭이 열립니다. 푸시를 쓰려면 아래가 필요합니다.

@@ -28,5 +28,5 @@ export function datePins(data: Space) {
         longitudeDelta: span(lngs),
       }
     : { latitude: 36.4, longitude: 127.8, latitudeDelta: 5, longitudeDelta: 5 };
-  return { pins, region };
+  return { pins, region, total: Object.keys(spots).length };
 }

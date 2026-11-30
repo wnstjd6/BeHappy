@@ -25,7 +25,7 @@ export default function DateMap() {
     [data?.reviews],
   );
   if (!data) return null;
-  const { pins, region } = datePins(data);
+  const { pins, region, total } = datePins(data);
   const shown = focus ? data.dates.filter((d) => d.area === focus) : data.dates;
   return (
     <Screen>
@@ -69,11 +69,29 @@ export default function DateMap() {
         </MapView>
       </View>
       {pins.length ? (
-        <View style={map.stats}>
-          <View style={map.stat}>
-            <Text style={map.statValue}>{pins.length}곳</Text>
-            <Hint>다녀온 동네</Hint>
+        <View style={{ gap: 6 }}>
+          <View style={styles.row}>
+            <Text style={styles.bold}>
+              데이트 지도 {Math.round((pins.length / total) * 100)}% 채웠어요
+            </Text>
+            <Hint>
+              {total}곳 중 {pins.length}곳
+            </Hint>
           </View>
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityValue={{ min: 0, max: total, now: pins.length }}
+            style={map.track}
+          >
+            <View
+              style={[map.fill, { width: `${(pins.length / total) * 100}%` }]}
+            />
+          </View>
+        </View>
+      ) : null}
+      {pins.length ? (
+        <View style={map.stats}>
           <View style={map.stat}>
             <Text style={map.statValue}>{data.dates.length}번</Text>
             <Hint>함께한 데이트</Hint>
@@ -197,6 +215,13 @@ const map = StyleSheet.create({
     borderRadius: 4,
     overflow: "hidden",
   },
+  track: {
+    height: 8,
+    borderRadius: 4,
+    overflow: "hidden",
+    backgroundColor: color.line,
+  },
+  fill: { height: "100%", backgroundColor: color.green },
   stats: { flexDirection: "row", gap: 8 },
   stat: {
     flex: 1,

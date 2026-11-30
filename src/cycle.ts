@@ -32,8 +32,7 @@ export function predict({ starts, ends }: CycleRecord, today: string) {
   const spread = gaps.length > 1 ? Math.max(...gaps) - Math.min(...gaps) : 0;
   const since = between(today, last);
   const endedNow = ends.some((e) => e >= last);
-  let next = shift(last, length);
-  while (next < today) next = shift(next, length);
+  const next = shift(last, Math.max(1, Math.ceil(since / length)) * length);
   const early = gaps.length > 1 ? length - Math.min(...gaps) : 0;
   const late = gaps.length > 1 ? Math.max(...gaps) - length : 0;
   return {
@@ -54,9 +53,42 @@ export function predict({ starts, ends }: CycleRecord, today: string) {
 export function recordOf(data?: string): CycleRecord {
   try {
     const r = data ? JSON.parse(data) : {};
-    const list = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
+    const list = (v: unknown): string[] =>
+      Array.isArray(v) ? v.filter(isCalendarDay) : [];
     return { starts: list(r.starts), ends: list(r.ends) };
   } catch {
     return { starts: [], ends: [] };
   }
+}
+
+// Publish only one forecast. Once its window passes, wait for a fresh forecast from the owner.
+export function cycleSummary(record: CycleRecord, today: string) {
+  const p = predict(record, today);
+  return p && JSON.stringify({
+    from: p.from, to: p.to, next: p.next,
+    activeUntil: p.during ? shift(today, p.periodLength - p.during) : null,
+  });
+}
+
+export function sharedForecast(data: string | undefined, today: string) {
+  try {
+    const s = JSON.parse(data || "null");
+    if (!s || !isCalendarDay(s.from) || !isCalendarDay(s.to) || !isCalendarDay(s.next) ||
+        s.from > s.next || s.next > s.to || today > s.to) return null;
+    return {
+      from: s.from as string, to: s.to as string, next: s.next as string,
+      days: Math.max(0, between(s.next, today)),
+      during: isCalendarDay(s.activeUntil) && today <= s.activeUntil,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isCalendarDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value;
 }

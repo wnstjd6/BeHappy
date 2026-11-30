@@ -7,6 +7,8 @@ services:
     buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev --ignore-scripts --no-audit
     startCommand: node dist/main.js
     healthCheckPath: /health
+    # Deploys only after GitHub checks pass, so the DB change job runs first.
+    autoDeployTrigger: checksPass
     envVars:
       - key: NODE_VERSION
         value: 24

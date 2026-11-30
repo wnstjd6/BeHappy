@@ -1,0 +1,14 @@
+appId: com.behappy.couple
+name: 함께 짜는 코스를 열고 장소를 보탤 수 있다
+---
+- launchApp
+# Another installed build shares the behappy:// link, so iOS may ask which app opens it.
+- tapOn:
+    text: "취소"
+    optional: true
+- tapOn: "데이트"
+- scrollUntilVisible:
+    element: "함께 코스 짜기"
+- tapOn: "함께 코스 짜기"
+- assertVisible: "데이트 코스 짜기"
+- assertVisible: "코스에 보태기"

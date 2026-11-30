@@ -1,19 +1,11 @@
 import React, { useState } from "react";
-import { Alert, Pressable, ScrollView } from "react-native";
+import { Alert } from "react-native";
 import { Text } from "./typography";
 import { useRoom, type DateLog } from "./data";
 import { DateField } from "./date-field";
-import {
-  Button,
-  Entry,
-  Hint,
-  Sheet,
-  color,
-  radius,
-  styles,
-  useSubmit,
-} from "./ui";
-import areas from "./areas.json";
+import { Button, Entry, Hint, Sheet, styles, useSubmit } from "./ui";
+import { areaName } from "./date-pins";
+import { RegionSearch } from "./region-search";
 
 export function EditDate({
   item,
@@ -64,34 +56,28 @@ export function EditDate({
       />
       <DateField label="날짜" value={day} onChange={setDay} />
       <Text style={styles.bold}>동네</Text>
-      <Hint>지도에 핀이 놓일 동네예요.</Hint>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 8 }}
+      <Hint>
+        {area
+          ? `지도에 ${areaName(area)}로 표시돼요.`
+          : "동네를 고르면 지도에 핀이 생겨요."}
+      </Hint>
+      {!!area && (
+        <Button secondary title="지도에 안 넣기" onPress={() => setArea("")} />
+      )}
+      <RegionSearch
+        // Keep "서울 마포구 망원동"; drop lot numbers from place results.
+        onPick={(r) =>
+          setArea(
+            r.address
+              .split(" ")
+              .filter((t) => !/\d/.test(t))
+              .join(" ")
+              .slice(0, 40),
+          )
+        }
       >
-        {["", ...Object.keys(areas)].map((a) => (
-          <Pressable
-            key={a || "none"}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: area === a }}
-            onPress={() => setArea(a)}
-            style={{
-              minHeight: 44,
-              paddingHorizontal: 14,
-              justifyContent: "center",
-              borderRadius: radius.control,
-              borderWidth: 1,
-              borderColor: area === a ? color.green : color.line,
-              backgroundColor: area === a ? color.green : color.paper,
-            }}
-          >
-            <Text style={[styles.bold, area === a && { color: color.paper }]}>
-              {a || "지도에 안 넣기"}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+        {null}
+      </RegionSearch>
       <Button
         title="고친 기록 저장"
         disabled={busy || !first.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(day)}

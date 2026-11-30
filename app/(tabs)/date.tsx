@@ -34,7 +34,7 @@ import {
 } from "../../src/ui";
 import courses from "../../src/courses.json";
 import { PlanStatus, useSendPlan } from "../../src/plan";
-import { datePins } from "../../src/date-pins";
+import { datePins, useAreaSpots } from "../../src/date-pins";
 import { Steps } from "../../src/steps";
 import { Flip } from "../../src/flip";
 import MapView, { Marker } from "react-native-maps";
@@ -172,6 +172,7 @@ export default function Dates() {
       setFinding("");
     }
   }
+  useAreaSpots(data, token);
   if (!data) return null;
   const { pins, region } = datePins(data);
   const upcoming = data.itineraries.filter((i) => i.day >= data.today);

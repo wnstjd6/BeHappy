@@ -47,6 +47,7 @@ import { yearAgo } from "../../src/memories";
 import courses from "../../src/courses.json";
 import { PlanCard } from "../../src/plan";
 import { HomePhotos } from "../../src/home-photos";
+import { UpdatePrompt } from "../../src/update-prompt";
 import { HomeEditor } from "../../src/home-editor";
 import { themes, type HomeBlock } from "../../src/home-settings";
 import { Conversation } from "../../src/conversation";
@@ -273,6 +274,7 @@ export default function Today() {
   };
   return (
     <Screen>
+      <UpdatePrompt />
       <View
         style={[
           homeStyles.cover,

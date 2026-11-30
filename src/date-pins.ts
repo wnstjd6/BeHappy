@@ -35,9 +35,12 @@ export function datePins(data: Space) {
         longitudeDelta: span(lngs),
       }
     : { latitude: 36.4, longitude: 127.8, latitudeDelta: 5, longitudeDelta: 5 };
-  const visited = new Set(
-    data.dates.map((d) => provinceOf(d.area)).filter((p) => p !== null),
-  );
+  // Dates per province; its size is how many provinces we have been to.
+  const visited = new Map<string, number>();
+  for (const d of data.dates) {
+    const p = provinceOf(d.area);
+    if (p) visited.set(p, (visited.get(p) ?? 0) + 1);
+  }
   return { pins, region, visited };
 }
 

@@ -86,7 +86,9 @@ export default function DateMap() {
             {provinces.map((p) => (
               <View
                 key={p}
-                accessibilityLabel={p + (visited.has(p) ? ", 다녀옴" : "")}
+                accessibilityLabel={
+                  p + (visited.has(p) ? `, ${visited.get(p)}번 다녀옴` : "")
+                }
                 style={[map.province, visited.has(p) && map.provinceOn]}
               >
                 <Text
@@ -96,6 +98,7 @@ export default function DateMap() {
                   ]}
                 >
                   {p}
+                  {visited.has(p) ? " " + visited.get(p) : ""}
                 </Text>
               </View>
             ))}

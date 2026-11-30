@@ -25,6 +25,7 @@ type Privacy = {
   fingerprint: string | null;
   required: boolean;
   cycleSummary?: boolean;
+  noteFingerprint?: string | null;
 };
 export type { Privacy };
 const native = requireOptionalNativeModule<CryptoModule>("BeHappyPrivacy");
@@ -34,7 +35,12 @@ function crypto() {
 }
 const sessions = new Map<
   string,
-  { privacy: Privacy; key: string | null; member: string }
+  {
+    privacy: Privacy;
+    key: string | null;
+    noteKey: string | null;
+    member: string;
+  }
 >();
 const bookmarkValues = new Map<string, Map<string, string>>();
 const item = (room: string, member: string) =>
@@ -50,19 +56,35 @@ export async function bindPrivacy(
 ) {
   const old = sessions.get(token);
   if (
-    old?.privacy.room === privacy.room &&
+    old &&
+    old.privacy.room === privacy.room &&
     old.member === member &&
     old.privacy.fingerprint === privacy.fingerprint &&
-    old.key
+    old.privacy.required === privacy.required &&
+    old.privacy.noteFingerprint === privacy.noteFingerprint
   )
     return;
-  const key = await SecureStore.getItemAsync(item(privacy.room, member));
-  const fingerprint = key ? crypto().fingerprint(key) : null;
-  const usable = !privacy.fingerprint || privacy.fingerprint === fingerprint;
-  sessions.set(token, { privacy, key: usable ? key : null, member });
+  const slot = item(privacy.room, member);
+  const [key, noteKey] = await Promise.all([
+    SecureStore.getItemAsync(slot),
+    SecureStore.getItemAsync(slot + ".notes"),
+  ]);
+  function matching(value: string | null, fingerprint?: string | null) {
+    return value &&
+      (!fingerprint || crypto().fingerprint(value) === fingerprint)
+      ? value
+      : null;
+  }
+  sessions.set(token, {
+    privacy,
+    key: matching(key, privacy.fingerprint),
+    noteKey: matching(noteKey, privacy.noteFingerprint),
+    member,
+  });
 }
-export function deviceKey(token: string) {
-  return sessions.get(token)?.key ?? null;
+export function deviceKey(token: string, personal = false) {
+  const session = sessions.get(token);
+  return (personal ? session?.noteKey : session?.key) ?? null;
 }
 export async function confirmKeyAccess() {
   if (typeof crypto().confirmOwner !== "function")
@@ -83,19 +105,29 @@ export function decryptDraft(deviceKey: string, field: string, box: string) {
 export function newPrivateKey() {
   return crypto().newKey();
 }
-export async function keepKey(token: string, raw: string) {
+export async function keepKey(token: string, raw: string, personal = false) {
   const s = sessions.get(token);
   if (!s) throw Error("공간을 다시 열어 주세요.");
   const key = raw.trim();
   if (!/^[A-Za-z0-9+/]{43}=$/.test(key))
     throw Error("44자리 열쇠를 그대로 입력해 주세요.");
   const fingerprint = crypto().fingerprint(key);
-  if (s.privacy.fingerprint && s.privacy.fingerprint !== fingerprint)
-    throw Error("이 공간의 열쇠와 달라요. 상대 기기에서 다시 확인해 주세요.");
-  await SecureStore.setItemAsync(item(s.privacy.room, s.member), key, {
-    keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-  });
-  s.key = key;
+  const expected = personal ? s.privacy.noteFingerprint : s.privacy.fingerprint;
+  if (expected && expected !== fingerprint)
+    throw Error(
+      personal
+        ? "보관해 둔 내 메모 열쇠를 확인해 주세요."
+        : "이 공간의 열쇠와 달라요. 상대 기기에서 다시 확인해 주세요.",
+    );
+  await SecureStore.setItemAsync(
+    item(s.privacy.room, s.member) + (personal ? ".notes" : ""),
+    key,
+    {
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    },
+  );
+  if (personal) s.noteKey = key;
+  else s.key = key;
   return fingerprint;
 }
 function context(token: string) {
@@ -146,6 +178,9 @@ export function isProtected(token: string) {
   const p = sessions.get(token)?.privacy;
   return !!(p?.required || p?.fingerprint || deviceKey(token));
 }
+function noteContext(room: string, member: string, id: string) {
+  return JSON.stringify(["BeHappy", 1, room, member, "like", id]);
+}
 export async function protectWrite(
   token: string,
   path: string,
@@ -154,6 +189,32 @@ export async function protectWrite(
   hosted: boolean,
 ) {
   if (!payload) return payload;
+  const noteWrite =
+    (method === "POST" && path === "/likes") ||
+    (method === "PUT" && /^\/likes\/[^/]+(?:\/seal)?$/.test(path));
+  if (noteWrite) {
+    const s = sessions.get(token);
+    if (!s?.noteKey || !s.privacy.noteFingerprint)
+      throw Error("취향 메모에서 내 메모 열쇠를 연결해 주세요.");
+    const id =
+      method === "POST" ? "bhn1-" + crypto().newId() : path.split("/")[2];
+    const text = String(payload.text ?? "").trim();
+    if (!text || text.length > 200)
+      throw Error("메모는 200자까지 쓸 수 있어요.");
+    return {
+      ...payload,
+      id,
+      noteFingerprint: s.privacy.noteFingerprint,
+      text:
+        "bh1." +
+        (await crypto().seal(
+          s.noteKey,
+          text,
+          noteContext(s.privacy.room, s.member, id),
+          false,
+        )),
+    };
+  }
   const photo = method === "POST" && path === "/photos";
   const post = method === "PUT" && /^\/posts\/[^/]+$/.test(path);
   const letter =
@@ -236,6 +297,25 @@ export async function openState(token: string, state: Space, summary: boolean) {
   await bindPrivacy(token, state.privacy, state.me);
   for (const c of state.cycles) {
     if (c.member === state.me) c.previous = c.summary;
+  }
+  const noteKey = deviceKey(token, true);
+  for (const note of state.likes ?? []) {
+    if (!note.sealed) continue;
+    const box = note.text;
+    note.text = "";
+    if (!noteKey || !state.privacy.noteFingerprint) continue;
+    try {
+      if (!box.startsWith("bh1.")) throw Error();
+      note.text = await crypto().open(
+        noteKey,
+        box.slice(4),
+        noteContext(state.privacy.room, state.me, note.id),
+        false,
+      );
+    } catch {
+      // A damaged note must not prevent opening other records, or be saved over.
+      note.unreadable = true;
+    }
   }
   if (!isProtected(token)) return state;
   const canRead = !!deviceKey(token) && !!state.privacy.fingerprint;

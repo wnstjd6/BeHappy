@@ -369,12 +369,12 @@ export function createService(
     return result;
   }
   return {
-    async handle(method, path, token, body) {
+    async handle(method, path, token, body, view) {
       const publicRequest =
         method === "POST" && ["/rooms", "/join", "/recover"].includes(path);
       if (!publicRequest && (typeof token !== "string" || !token))
         fail(401, "연결 정보를 다시 확인해 주세요.");
-      return execute("handle", [method, path, token, body]);
+      return execute("handle", [method, path, token, body, view]);
     },
     tick: async () => {
       await execute("tick", []);
@@ -527,7 +527,7 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
     );
     return { token };
   }
-  async function handle(method, path, token, body = {}) {
+  async function handle(method, path, token, body = {}, view = {}) {
     const now = clock(),
       stamp = now.toISOString();
     if (method === "POST" && path === "/rooms") {
@@ -596,7 +596,7 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
       );
       if (!room) fail(404, "사용할 수 없는 초대 코드예요.");
       const used = await run(
-        "UPDATE rooms SET invite=NULL,invite_expires=NULL WHERE id=? AND invite=? AND invite_expires>?",
+        "UPDATE rooms SET invite=NULL,invite_expires=NULL,summary_revision=summary_revision+1 WHERE id=? AND invite=? AND invite_expires>?",
         room.id,
         digest(invite),
         stamp,
@@ -605,11 +605,12 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
       return await insertMember(room.id, name);
     }
     const me = await get(
-      "SELECT id,room,name FROM members WHERE token=?",
+      "SELECT id,room,name,note_key_hash,private_revision FROM members WHERE token=?",
       digest(token),
     );
     if (!me) fail(401, "연결 정보를 다시 확인해 주세요.");
-    if (method === "GET" && path === "/me") return me;
+    const identity = { id: me.id, room: me.room, name: me.name };
+    if (method === "GET" && path === "/me") return identity;
     const streamAccess = /^\/itineraries\/([^/]+)\/viewer$/.exec(path);
     if (method === "GET" && streamAccess) {
       const course = await get(
@@ -620,7 +621,7 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
         streamAccess[1],
       );
       if (!course) fail(404, "코스를 찾을 수 없어요.");
-      return me;
+      return identity;
     }
     await bindMember?.(me.id, me.room);
     const room = await get("SELECT * FROM rooms WHERE id=?", me.room),
@@ -629,6 +630,38 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
       !!room.room_key_hash ||
       !!process.env.DATABASE_URL ||
       process.env.BEHAPPY_REQUIRE_E2EE === "1";
+    // The version and the change commit or roll back together, across API instances.
+    if (method !== "GET") {
+      const personal =
+        path === "/me/note-key" ||
+        path === "/likes" ||
+        path.startsWith("/likes/") ||
+        path.endsWith("/bookmark") ||
+        path === "/me/recovery" ||
+        path === "/push-token";
+      if (personal)
+        await run(
+          "UPDATE members SET private_revision=private_revision+1 WHERE id=?",
+          me.id,
+        );
+      else
+        await run(
+          "UPDATE rooms SET summary_revision=summary_revision+1 WHERE id=?",
+          me.room,
+        );
+    }
+    if (path === "/me/note-key" && method === "PUT") {
+      if (!/^[a-f0-9]{64}$/.test(body.fingerprint ?? ""))
+        fail(400, "메모 열쇠를 확인해 주세요.");
+      if (me.note_key_hash && me.note_key_hash !== body.fingerprint)
+        fail(409, "처음 보관한 내 메모 열쇠를 입력해 주세요.");
+      await run(
+        "UPDATE members SET note_key_hash=? WHERE id=?",
+        body.fingerprint,
+        me.id,
+      );
+      return { ok: true };
+    }
     if (path === "/room/privacy" && method === "PUT") {
       if (!/^[a-f0-9]{64}$/.test(body.fingerprint ?? ""))
         fail(400, "열쇠를 다시 확인해 주세요.");
@@ -914,6 +947,39 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
           .map((r) => r.id),
       };
     }
+    const stickerRoute = /^\/letters\/([^/]+)\/sticker$/.exec(path);
+    if (method === "PUT" && stickerRoute) {
+      let sticker = "";
+      if (body.expression) {
+        const entry = await get(
+          "SELECT term FROM expressions WHERE id=? AND room=?",
+          body.expression,
+          me.room,
+        );
+        if (!entry) fail(404, "우리 사전에서 표현을 다시 골라 주세요.");
+        sticker = entry.term;
+      } else if (
+        [
+          "덕분에 웃었어",
+          "안아 주고 싶어",
+          "오늘 이 말이 필요했어",
+          "",
+        ].includes(body.sticker)
+      ) {
+        sticker = body.sticker;
+      } else fail(400, "보낼 스티커를 골라 주세요.");
+      const saved = await run(
+        "UPDATE letters SET sticker=?,readAt=COALESCE(readAt,?) WHERE id=? AND room=? AND author<>? AND opensOn<=? AND (lock='' OR openedAt IS NOT NULL)",
+        sticker,
+        stamp,
+        stickerRoute[1],
+        me.room,
+        me.id,
+        today,
+      );
+      if (!saved.changes) fail(404, "열어 본 상대의 편지를 골라 주세요.");
+      return { ok: true };
+    }
     const bookmark = /^\/letters\/([^/]+)\/(bookmark|content)$/.exec(path);
     if (bookmark) {
       const entry = await get(
@@ -977,6 +1043,28 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
             me.room,
           );
       }
+      const meet = await meetState();
+      // Includes every clock-dependent field (local day, live meeting, expiring invite).
+      // Keep the validator bound to the authenticated token and response format.
+      const tag = view.build
+        ? '"' +
+          digest(
+            JSON.stringify([
+              view.build,
+              digest(token),
+              Math.floor(now.getTime() / 300000), // Bound staleness for out-of-band DB maintenance.
+              room.summary_revision,
+              me.private_revision,
+              today,
+              invitation,
+              meet,
+              !!view.legacyNotes,
+              protectedRoom,
+            ]),
+          ) +
+          '"'
+        : null;
+      if (tag && view.ifNoneMatch === tag) return { tag, state: null };
       await ensureQuestion();
       const responses = await all(
         "SELECT day,author,body FROM answers WHERE room=?",
@@ -1035,7 +1123,7 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
         courseLogs.get(itinerary).push({ author, at, note });
       }
       const marks = await marksOf(me.room);
-      return {
+      const state = {
         comforts: await all(
           "SELECT c.member,c.choice FROM comforts c JOIN members m ON m.id=c.member WHERE m.room=? AND c.day=?",
           me.room,
@@ -1046,6 +1134,7 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
           fingerprint: room.room_key_hash,
           required: protectedRoom,
           cycleSummary: true,
+          noteFingerprint: me.note_key_hash,
         },
         supportsHandBookmarks: true,
         bookmarks: await all(
@@ -1118,7 +1207,7 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
           me.id,
         ),
         likes: await all(
-          "SELECT id,text,kind,done,createdAt FROM likes WHERE author=? ORDER BY done,createdAt DESC",
+          `SELECT id,text,kind,done,createdAt,sealed,revision FROM likes WHERE author=? ${view.legacyNotes ? "AND sealed=0" : ""} ORDER BY done,createdAt DESC`,
           me.id,
         ),
         upcoming: upcoming(room.since, today, await datesOf(me.room)),
@@ -1152,9 +1241,9 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
           "SELECT r.* FROM reviews r JOIN dates d ON r.dateId=d.id WHERE d.room=?",
           me.room,
         ),
-        meet: await meetState(),
+        meet,
         letters: await all(
-          `SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,replyTo,paper,CAST(private_preview<>'' AS INTEGER) AS sealed,content_version AS version,CAST(strokes<>'' AS INTEGER) AS hand,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN ${path === "/state/summary" ? "CASE WHEN private_preview<>'' THEN private_preview ELSE substr(body,1,65) END" : "body"} ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC`,
+          `SELECT id,author,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN photo ELSE NULL END AS photo,opensOn,createdAt,title,lock,place,openedAt,readAt,replyTo,paper,sticker,CAST(private_preview<>'' AS INTEGER) AS sealed,content_version AS version,CAST(strokes<>'' AS INTEGER) AS hand,CASE WHEN author=? OR (opensOn<=? AND (lock='' OR openedAt IS NOT NULL)) THEN ${path === "/state/summary" ? "CASE WHEN private_preview<>'' THEN private_preview ELSE substr(body,1,65) END" : "body"} ELSE NULL END AS body FROM letters WHERE room=? ORDER BY createdAt DESC,rowid DESC`,
           me.id,
           today,
           me.id,
@@ -1162,6 +1251,7 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
           me.room,
         ),
       };
+      return tag ? { tag, state } : state;
     }
     if (method === "PUT" && path === "/push-token") {
       const push = body.token === null ? null : clean(body.token, 200);
@@ -1406,7 +1496,8 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
         );
       return { ok: true, sent: result.sent, retryAfterMs: result.retryAfterMs };
     }
-    const [, kind, itemId, extra] = path.split("/");
+    const parts = path.split("/");
+    const [, kind, itemId, extra] = parts;
     const markDay = () => {
       const day = body.day;
       if (!validDay(day)) fail(400, "기념일 날짜를 확인해 주세요.");
@@ -1435,40 +1526,72 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
         fail(400, "메모 종류를 골라 주세요.");
       return body.kind;
     };
+    const noteBody = () => {
+      if (body.noteFingerprint || protectedRoom || me.note_key_hash) {
+        if (!me.note_key_hash || body.noteFingerprint !== me.note_key_hash)
+          fail(409, "앱을 업데이트하고 내 메모 열쇠를 연결해 주세요.");
+        return { text: envelope(body.text, 800), sealed: 1 };
+      }
+      return { text: clean(body.text, 200), sealed: 0 };
+    };
     if (method === "POST" && path === "/likes") {
+      const note = noteBody();
       await run(
-        "INSERT INTO likes(id,room,author,text,createdAt,request,kind) VALUES(?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
-        randomUUID(),
+        "INSERT INTO likes(id,room,author,text,createdAt,request,kind,sealed) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(author,request) DO NOTHING",
+        note.sealed ? privateId(body.id, "bhn1") : randomUUID(),
         me.room,
         me.id,
-        clean(body.text, 200),
-        new Date(+clock()).toISOString(),
+        note.text,
+        stamp,
         clean(body.request, 100),
         likeKind(),
+        note.sealed,
       );
       return { ok: true };
     }
     if (
-      (method === "PUT" || method === "DELETE") &&
       kind === "likes" &&
       itemId &&
-      extra === undefined
+      method === "PUT" &&
+      extra === "seal" &&
+      parts.length === 4
     ) {
-      const changed =
-        method === "PUT"
-          ? await run(
-              "UPDATE likes SET text=?,kind=?,done=? WHERE id=? AND author=?",
-              clean(body.text, 200),
-              likeKind(),
-              Number(!!body.done),
-              itemId,
-              me.id,
-            )
-          : await run(
-              "DELETE FROM likes WHERE id=? AND author=?",
-              itemId,
-              me.id,
-            );
+      const note = noteBody();
+      if (!note.sealed || !Number.isSafeInteger(body.revision))
+        fail(400, "메모를 다시 열어 주세요.");
+      const saved = await run(
+        "UPDATE likes SET text=?,sealed=1,revision=revision+1 WHERE id=? AND author=? AND sealed=0 AND revision=?",
+        note.text,
+        itemId,
+        me.id,
+        body.revision,
+      );
+      return { migrated: !!saved.changes };
+    }
+    if (
+      kind === "likes" &&
+      itemId &&
+      extra === undefined &&
+      ["PUT", "DELETE"].includes(method)
+    ) {
+      let changed;
+      if (method === "PUT") {
+        const note = noteBody();
+        changed = await run(
+          "UPDATE likes SET text=?,sealed=?,kind=?,done=?,revision=revision+1 WHERE id=? AND author=?",
+          note.text,
+          note.sealed,
+          likeKind(),
+          Number(!!body.done),
+          itemId,
+          me.id,
+        );
+      } else
+        changed = await run(
+          "DELETE FROM likes WHERE id=? AND author=?",
+          itemId,
+          me.id,
+        );
       if (!changed.changes) fail(404, "메모를 찾지 못했어요.");
       return { ok: true };
     }
@@ -1590,7 +1713,6 @@ function actions({ get, all, run, files, bindMember }, clock, messages, dev) {
       );
       return { ok: true };
     }
-    const parts = path.split("/");
     if (path === "/itineraries" && method === "POST") {
       const f = itineraryFields(body, today, me.id);
       const draft = body.draft

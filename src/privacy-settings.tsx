@@ -13,7 +13,9 @@ import { Button, Card, Entry, H, Hint, styles, useSubmit } from "./ui";
 import { Text } from "./typography";
 import { KeyQr, KeyScanner } from "./key-qr";
 
-export function PrivacySettings() {
+export function PrivacySettings({
+  personal = false,
+}: { personal?: boolean } = {}) {
   const { data, token, write } = useRoom();
   const [reveal, setReveal] = useState(false);
   const focused = useRef(false);
@@ -39,7 +41,7 @@ export function PrivacySettings() {
   const [scanning, setScanning] = useState(false);
   // Whether this person confirmed keeping a copy; asked again on each new device.
   const savedKey = data?.privacy
-    ? `keySaved.${data.privacy.room}.${data.me}`
+    ? `keySaved.${data.privacy.room}.${data.me}${personal ? ".notes" : ""}`
     : "";
   const [savedFor, setSavedFor] = useState("");
   useEffect(() => {
@@ -80,27 +82,39 @@ export function PrivacySettings() {
     return () => s.remove();
   }, []);
   if (!data?.privacy) return null;
-  const connected = !!data.privacy.fingerprint && !!deviceKey(token);
+  const registered = personal
+    ? data.privacy.noteFingerprint
+    : data.privacy.fingerprint;
+  const localKey = deviceKey(token, personal);
+  const connected = !!registered && !!localKey;
   async function install(key: string) {
-    const fingerprint = await keepKey(token, key);
-    await write("/room/privacy", { fingerprint }, "PUT");
+    const fingerprint = await keepKey(token, key, personal);
+    await write(
+      personal ? "/me/note-key" : "/room/privacy",
+      { fingerprint },
+      "PUT",
+    );
     setEntered("");
   }
   return (
     <Card>
-      <H>둘만의 암호화 열쇠</H>
+      <H>{personal ? "내 메모 열쇠" : "둘만의 암호화 열쇠"}</H>
       {connected ? (
         <>
-          <Hint>이 기기에서 편지와 사진을 열 수 있어요.</Hint>
+          <Hint>
+            {personal
+              ? "새 폰에서 계정을 복구한 뒤 메모 열쇠를 입력하세요."
+              : "이 기기에서 편지와 사진을 열 수 있어요."}
+          </Hint>
           {savedFor !== savedKey && (
             <View style={{ gap: 8 }}>
               <Text style={styles.bold}>
                 열쇠 사본을 아직 보관하지 않았어요
               </Text>
               <Hint>
-                두 기기와 사본을 모두 잃으면 예전 편지와 사진은 아무도 열 수
-                없어요. 서버도 대신 열어 줄 수 없어요. 아이폰 '암호' 앱이나 쓰는
-                암호 관리자에 넣어 두세요. 메시지로 보내지는 마세요.
+                {personal
+                  ? "휴대폰을 바꿔도 메모를 열 수 있게 아래 열쇠를 내 암호 관리자에 보관해 주세요."
+                  : "두 기기와 사본을 모두 잃으면 예전 편지와 사진은 아무도 열 수 없어요. 서버도 대신 열어 줄 수 없어요. 아이폰 ‘암호’ 앱이나 평소 쓰는 암호 관리자에 보관해 주세요. 메시지로 보내지는 마세요."}
               </Hint>
               <Button
                 title="안전한 곳에 보관했어요"
@@ -119,7 +133,13 @@ export function PrivacySettings() {
           )}
           <Button
             secondary
-            title={reveal ? "열쇠 숨기기" : "상대 기기에 연결할 열쇠 보기"}
+            title={
+              reveal
+                ? "열쇠 숨기기"
+                : personal
+                  ? "내 메모 열쇠 보기"
+                  : "상대 기기에 연결할 열쇠 보기"
+            }
             disabled={busy}
             onPress={() => {
               if (reveal) setReveal(false);
@@ -136,26 +156,30 @@ export function PrivacySettings() {
           />
           {reveal && (
             <View style={{ gap: 8 }}>
-              <KeyQr value={deviceKey(token)!} />
+              {!personal && <KeyQr value={localKey!} />}
               <Hint>
-                상대 기기의 설정에서 "카메라로 열쇠 찍기"를 눌러 이 QR을 찍어
-                주세요. 두 기기를 모두 잃어버릴 때를 대비해 아래 글자를 암호
-                관리자에도 보관해 주세요.
+                {personal
+                  ? "나만 쓰는 암호 관리자에 보관해 주세요."
+                  : "상대 기기의 설정에서 ‘카메라로 열쇠 찍기’를 누르고 이 QR 코드를 찍어 주세요. 두 기기를 모두 잃어버릴 때를 대비해 아래 열쇠를 암호 관리자에도 보관해 주세요."}
               </Hint>
-              <Text>{deviceKey(token)}</Text>
+              <Text selectable={personal}>{localKey}</Text>
             </View>
           )}
         </>
-      ) : data.privacy.fingerprint ? (
+      ) : registered ? (
         <>
           <Hint>
-            상대 기기의 설정에서 열쇠 QR을 띄우고 이 기기로 찍어 주세요.
+            {personal
+              ? "암호 관리자에 보관한 44자리 개인 열쇠를 입력해 주세요."
+              : "상대 기기의 설정에서 열쇠 QR을 띄우고 이 기기로 찍어 주세요."}
           </Hint>
-          <Button
-            secondary
-            title={scanning ? "카메라 닫기" : "카메라로 열쇠 찍기"}
-            onPress={() => setScanning(!scanning)}
-          />
+          {!personal && (
+            <Button
+              secondary
+              title={scanning ? "카메라 닫기" : "카메라로 열쇠 찍기"}
+              onPress={() => setScanning(!scanning)}
+            />
+          )}
           {scanning && (
             <KeyScanner
               onScan={(key) =>
@@ -167,7 +191,7 @@ export function PrivacySettings() {
             />
           )}
           <Entry
-            label="우리 공간의 열쇠"
+            label={personal ? "내 메모 열쇠" : "우리 공간의 열쇠"}
             value={entered}
             onChangeText={setEntered}
             autoCapitalize="none"
@@ -183,15 +207,16 @@ export function PrivacySettings() {
       ) : (
         <>
           <Hint>
-            새 편지와 사진을 두 사람의 기기에서만 열 수 있어요. 한 사람이 열쇠를
-            만들고 상대에게 직접 전달해 주세요.
+            {personal
+              ? "나만 쓰는 열쇠를 만들면 기존 메모도 이 기기에서 암호화해요."
+              : "새 편지와 사진을 두 사람의 기기에서만 열 수 있어요. 한 사람이 열쇠를 만들고 상대에게 직접 전달해 주세요."}
           </Hint>
           <Button
-            title="우리 열쇠 만들기"
+            title={personal ? "내 메모 열쇠 만들기" : "우리 열쇠 만들기"}
             disabled={busy}
             onPress={() =>
               void run(async () => {
-                await install(deviceKey(token) ?? newPrivateKey());
+                await install(localKey ?? newPrivateKey());
               })
             }
           />

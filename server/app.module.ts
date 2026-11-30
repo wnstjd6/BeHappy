@@ -164,7 +164,12 @@ export class CoupleStore implements OnApplicationShutdown, OnModuleInit {
         : (request.body ?? {});
     if (typeof body !== "object" || Array.isArray(body))
       throw new HttpException("잘못된 입력이에요.", 400);
-    const result = await this.service.handle(method, path, token, body);
+    const view = {
+      legacyNotes: request.headers["x-behappy-notes"] !== "1",
+      build: path === "/state/summary" ? buildId : undefined,
+      ifNoneMatch: request.headers["if-none-match"],
+    };
+    const result = await this.service.handle(method, path, token, body, view);
     if (
       method !== "GET" &&
       (path.startsWith("/itineraries") || path === "/place-picks/course")
@@ -315,12 +320,10 @@ class CoupleController {
 
   @Get("state/summary")
   async summary(@Req() req: Request, @Res() response: Response) {
-    const json = JSON.stringify(await this.store.handle(req, "/state/summary"));
-    const tag =
-      '"' + createHash("sha256").update(json).digest("base64url") + '"';
+    const { tag, state } = await this.store.handle(req, "/state/summary");
     response.setHeader("ETag", tag);
-    if (req.headers["if-none-match"] === tag) return response.status(304).end();
-    return response.type("json").send(json);
+    if (!state) return response.status(304).end();
+    return response.json(state);
   }
   @Get("itineraries/draft")
   draft(@Req() req: Request) {
@@ -470,6 +473,21 @@ class CoupleController {
   @Put("cycle")
   saveCycle(@Req() req: Request) {
     return this.store.handle(req, "/cycle");
+  }
+
+  @Put("me/note-key")
+  noteKey(@Req() req: Request) {
+    return this.store.handle(req, "/me/note-key");
+  }
+
+  @Put("likes/:id/seal")
+  sealLike(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/likes/" + id + "/seal");
+  }
+
+  @Put("letters/:id/sticker")
+  sticker(@Req() req: Request, @Param("id") id: string) {
+    return this.store.handle(req, "/letters/" + id + "/sticker");
   }
 
   @Post("likes")

@@ -7,7 +7,17 @@ import { SymbolView } from "expo-symbols";
 import { ReviewLine } from "../src/home-records";
 import { memberName, useRoom, type DateLog, type Photo } from "../src/data";
 import { PhotoDetail } from "../src/moments";
-import { Card, H, Hint, Pic, Screen, color, radius, styles } from "../src/ui";
+import {
+  Card,
+  Entry,
+  H,
+  Hint,
+  Pic,
+  Screen,
+  color,
+  radius,
+  styles,
+} from "../src/ui";
 import {
   areaName,
   datePins,
@@ -25,6 +35,8 @@ export default function DateMap() {
   const [province, setProvince] = useState<string | null>(null);
   const [editing, setEditing] = useState<DateLog | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [listHeight, setListHeight] = useState(0);
+  const [query, setQuery] = useState("");
   const mapRef = useRef<MapView>(null);
   const photosByDay = useMemo(
     () => groupRecords(data?.photos ?? [], (p) => p.day),
@@ -44,8 +56,17 @@ export default function DateMap() {
     0,
   );
   const percent = (covered / total) * 100;
-  const shown = data.dates.filter((d) =>
-    focus ? d.area === focus : !province || provinceOf(d.area) === province,
+  const words = query.trim().toLowerCase();
+  const shown = data.dates.filter(
+    (d) =>
+      (focus
+        ? d.area === focus
+        : !province || provinceOf(d.area) === province) &&
+      (!words ||
+        [d.first, d.second, d.area, d.day]
+          .join(" ")
+          .toLowerCase()
+          .includes(words)),
   );
   // Newest month first, as "2026년 11월" sections.
   const months = groupRecords(shown, (d) => d.day.slice(0, 7));
@@ -119,11 +140,7 @@ export default function DateMap() {
                   setFocus(null);
                   setProvince(province === p ? null : p);
                 }}
-                style={[
-                  map.province,
-                  visited.has(p) && map.provinceOn,
-                  province === p && map.provinceFocus,
-                ]}
+                style={[map.province, visited.has(p) && map.provinceOn]}
               >
                 <Text
                   style={[
@@ -133,11 +150,27 @@ export default function DateMap() {
                 >
                   {p}
                 </Text>
+                {province === p && <View style={map.ring} />}
               </Pressable>
             ))}
+            {/* An 18th empty cell keeps the last row's chips the same width. */}
+            <View
+              style={[
+                map.province,
+                { borderWidth: 0, backgroundColor: "transparent" },
+              ]}
+            />
           </View>
-          {province && (
-            <View style={{ gap: 2 }}>
+          {/* Always laid out, so choosing a province never shifts the page. */}
+          {!province ? (
+            <View style={map.detail}>
+              <Text style={styles.bold}>지역별로 보기</Text>
+              <Hint>
+                칸을 누르면 다녀온 시·군·구와 그곳 데이트만 모아 봐요.
+              </Hint>
+            </View>
+          ) : (
+            <View style={map.detail}>
               <Text style={styles.bold}>
                 {province} {districtCounts[province]}곳 중{" "}
                 {Math.max(
@@ -179,106 +212,140 @@ export default function DateMap() {
           다녀온 데이트를 기록하면 동네마다 표시가 하나씩 생겨요.
         </Text>
       )}
-      {(focus || province) && (
-        <View style={styles.row}>
+      {data.dates.length > 0 && (
+        <Entry
+          accessibilityLabel="데이트 기록 검색"
+          placeholder="장소나 동네로 찾기 · 볼링, 광안리"
+          value={query}
+          onChangeText={setQuery}
+          maxLength={30}
+          autoCorrect={false}
+          returnKeyType="search"
+          clearButtonMode="while-editing"
+        />
+      )}
+      {!!data.dates.length && (
+        <View style={[styles.row, { minHeight: 44 }]}>
           <Text style={styles.bold}>
-            {focus ? areaName(focus) : province} 데이트 {shown.length}번
+            {focus ? areaName(focus) : (province ?? (words ? "찾은" : "모든"))}{" "}
+            데이트 {shown.length}번
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              setFocus(null);
-              setProvince(null);
-            }}
-            style={{ minHeight: 44, justifyContent: "center" }}
-          >
-            <Text style={[styles.bold, { color: color.green }]}>전체 보기</Text>
-          </Pressable>
+          {(focus || province) && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setFocus(null);
+                setProvince(null);
+              }}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text style={[styles.bold, { color: color.green }]}>
+                전체 보기
+              </Text>
+            </Pressable>
+          )}
         </View>
       )}
-      {[...months].map(([month, dates]) => (
-        <Card key={month}>
-          <H>
-            {Number(month.slice(0, 4))}년 {Number(month.slice(5))}월
-          </H>
-          {dates.map((d, i) => {
-            const shots = photosByDay.get(d.day) ?? [];
-            const expanded = open === d.id;
-            return (
-              <View key={d.id} style={[{ gap: 8 }, i > 0 && map.rule]}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded }}
-                  onPress={() => setOpen(expanded ? null : d.id)}
-                  style={map.entry}
-                >
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text
-                      numberOfLines={expanded ? undefined : 1}
-                      style={styles.bold}
-                    >
-                      {d.first}
-                    </Text>
-                    <Hint>
-                      {Number(d.day.slice(8))}일
-                      {d.area ? ", " + areaName(d.area) : ""}
-                      {shots.length ? `, 사진 ${shots.length}장` : ""}
-                    </Hint>
-                  </View>
-                  <SymbolView
-                    name={{
-                      ios: expanded ? "chevron.up" : "chevron.down",
-                      android: expanded ? "expand_less" : "expand_more",
-                    }}
-                    size={14}
-                    tintColor={color.muted}
-                    accessibilityElementsHidden
-                    importantForAccessibility="no"
-                  />
-                </Pressable>
-                {expanded && (
-                  <>
-                    {!!d.second && <Text style={styles.text}>{d.second}</Text>}
-                    {!!shots.length && (
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={{ gap: 8 }}
+      {/* Keeps the full list's height while filtered, so the page does not jump up. */}
+      <View
+        style={{
+          gap: 18,
+          minHeight: focus || province || words ? listHeight : 0,
+        }}
+        onLayout={(e) => {
+          if (!focus && !province && !words)
+            setListHeight(e.nativeEvent.layout.height);
+        }}
+      >
+        {!shown.length && !!data.dates.length && (
+          <Hint>찾는 기록이 없어요. 다른 낱말로 찾아보세요.</Hint>
+        )}
+        {[...months].map(([month, dates]) => (
+          <Card key={month}>
+            <H>
+              {Number(month.slice(0, 4))}년 {Number(month.slice(5))}월
+            </H>
+            {dates.map((d, i) => {
+              const shots = photosByDay.get(d.day) ?? [];
+              const expanded = open === d.id;
+              return (
+                <View key={d.id} style={[{ gap: 8 }, i > 0 && map.rule]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded }}
+                    onPress={() => setOpen(expanded ? null : d.id)}
+                    style={map.entry}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text
+                        numberOfLines={expanded ? undefined : 1}
+                        style={styles.bold}
                       >
-                        {shots.map((p) => (
-                          <Pressable
-                            key={p.id}
-                            accessibilityRole="button"
-                            accessibilityLabel={
-                              memberName(data, p.author) + "의 사진"
-                            }
-                            onPress={() => setPhoto(p)}
-                          >
-                            <Pic photo={p} style={{ width: 84 }} />
-                          </Pressable>
-                        ))}
-                      </ScrollView>
-                    )}
-                    {(reviewsByDate.get(d.id) ?? []).map((v) => (
-                      <ReviewLine key={v.author} data={data} review={v} />
-                    ))}
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="이 데이트 기록 고치기"
-                      onPress={() => setEditing(d)}
-                      style={{ minHeight: 44, justifyContent: "center" }}
-                    >
-                      <Text style={[styles.bold, { color: color.green }]}>
-                        고치기
+                        {d.first}
                       </Text>
-                    </Pressable>
-                  </>
-                )}
-              </View>
-            );
-          })}
-        </Card>
-      ))}
+                      <Hint>
+                        {Number(d.day.slice(8))}일
+                        {d.area ? ", " + areaName(d.area) : ""}
+                        {shots.length ? `, 사진 ${shots.length}장` : ""}
+                      </Hint>
+                    </View>
+                    <SymbolView
+                      name={{
+                        ios: expanded ? "chevron.up" : "chevron.down",
+                        android: expanded ? "expand_less" : "expand_more",
+                      }}
+                      size={14}
+                      tintColor={color.muted}
+                      accessibilityElementsHidden
+                      importantForAccessibility="no"
+                    />
+                  </Pressable>
+                  {expanded && (
+                    <>
+                      {!!d.second && (
+                        <Text style={styles.text}>{d.second}</Text>
+                      )}
+                      {!!shots.length && (
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={{ gap: 8 }}
+                        >
+                          {shots.map((p) => (
+                            <Pressable
+                              key={p.id}
+                              accessibilityRole="button"
+                              accessibilityLabel={
+                                memberName(data, p.author) + "의 사진"
+                              }
+                              onPress={() => setPhoto(p)}
+                            >
+                              <Pic photo={p} style={{ width: 84 }} />
+                            </Pressable>
+                          ))}
+                        </ScrollView>
+                      )}
+                      {(reviewsByDate.get(d.id) ?? []).map((v) => (
+                        <ReviewLine key={v.author} data={data} review={v} />
+                      ))}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="이 데이트 기록 고치기"
+                        onPress={() => setEditing(d)}
+                        style={{ minHeight: 44, justifyContent: "center" }}
+                      >
+                        <Text style={[styles.bold, { color: color.green }]}>
+                          고치기
+                        </Text>
+                      </Pressable>
+                    </>
+                  )}
+                </View>
+              );
+            })}
+          </Card>
+        ))}
+      </View>
       {photo && <PhotoDetail photo={photo} close={() => setPhoto(null)} />}
       {editing && <EditDate item={editing} close={() => setEditing(null)} />}
     </Screen>
@@ -319,18 +386,30 @@ const map = StyleSheet.create({
   },
   provinces: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   province: {
-    minWidth: 52,
-    paddingVertical: 6,
+    flexBasis: "15%",
+    flexGrow: 1,
+    minHeight: 44,
     alignItems: "center",
+    justifyContent: "center",
     borderRadius: radius.control,
     borderWidth: 1,
     borderColor: color.line,
     backgroundColor: color.paper,
   },
   provinceOn: { backgroundColor: color.green, borderColor: color.green },
-  // The thicker border takes its pixel from the padding, so chips never move.
-  provinceFocus: { borderColor: color.ink, borderWidth: 2, paddingVertical: 5 },
-  provinceText: { fontSize: 14, fontWeight: "600", color: color.muted },
+  // Drawn on top of the chip, so choosing one never moves the others.
+  ring: {
+    position: "absolute",
+    top: -1,
+    left: -1,
+    right: -1,
+    bottom: -1,
+    borderWidth: 2,
+    borderColor: color.ink,
+    borderRadius: radius.control + 1,
+  },
+  detail: { gap: 2, minHeight: 48 },
+  provinceText: { fontSize: 15, fontWeight: "600", color: color.muted },
   stats: { flexDirection: "row", gap: 8 },
   stat: {
     flex: 1,

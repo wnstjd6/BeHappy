@@ -140,7 +140,7 @@ export default function DateMap() {
                   setFocus(null);
                   setProvince(province === p ? null : p);
                 }}
-                style={[map.province, visited.has(p) && map.provinceOn]}
+                style={[map.province, visited.has(p) && shade(visited.get(p)!)]}
               >
                 <Text
                   style={[
@@ -160,6 +160,18 @@ export default function DateMap() {
                 { borderWidth: 0, backgroundColor: "transparent" },
               ]}
             />
+          </View>
+          <View style={map.legend}>
+            {[
+              [1, "1번"],
+              [2, "2~3번"],
+              [4, "4번 이상"],
+            ].map(([n, label]) => (
+              <View key={label} style={map.legendItem}>
+                <View style={[map.swatch, shade(n as number)]} />
+                <Hint>{label}</Hint>
+              </View>
+            ))}
           </View>
           {/* Always laid out, so choosing a province never shifts the page. */}
           {!province ? (
@@ -352,6 +364,13 @@ export default function DateMap() {
   );
 }
 
+// More dates in a province, deeper green.
+function shade(count: number) {
+  const fill =
+    count >= 4 ? color.greenDeep : count >= 2 ? color.green : color.greenLight;
+  return { backgroundColor: fill, borderColor: fill };
+}
+
 const map = StyleSheet.create({
   frame: {
     height: 340,
@@ -396,7 +415,9 @@ const map = StyleSheet.create({
     borderColor: color.line,
     backgroundColor: color.paper,
   },
-  provinceOn: { backgroundColor: color.green, borderColor: color.green },
+  legend: { flexDirection: "row", gap: 14 },
+  legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
+  swatch: { width: 12, height: 12, borderRadius: 3, borderWidth: 1 },
   // Drawn on top of the chip, so choosing one never moves the others.
   ring: {
     position: "absolute",

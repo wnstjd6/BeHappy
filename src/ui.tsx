@@ -20,6 +20,9 @@ import { SymbolView } from "expo-symbols";
 import { memberName, useRoom, type Photo } from "./data";
 export const color = {
   green: "#476443",
+  // Lighter and deeper steps of green; white text stays at 4.5:1 or more.
+  greenLight: "#5E7F58",
+  greenDeep: "#2C4229",
   mint: "#E6F0D7",
   faint: "#EFF3E7",
   canvas: "#FCFBF5",

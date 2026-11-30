@@ -51,6 +51,16 @@ export function sqliteStore(path) {
   addColumn("members", "push", "TEXT");
   addColumn("members", "birthday", "TEXT NOT NULL DEFAULT ''");
   addColumn("members", "blood", "TEXT NOT NULL DEFAULT ''");
+  addColumn("members", "note_key_hash", "TEXT");
+  addColumn("members", "private_revision", "INTEGER NOT NULL DEFAULT 0");
+  addColumn("rooms", "summary_revision", "INTEGER NOT NULL DEFAULT 0");
+  addColumn(
+    "likes",
+    "sealed",
+    "INTEGER NOT NULL DEFAULT 0 CHECK (sealed=0 OR (sealed=1 AND substr(text,1,4)='bh1.' AND length(text)>40))",
+  );
+  addColumn("likes", "revision", "INTEGER NOT NULL DEFAULT 0");
+  addColumn("letters", "sticker", "TEXT NOT NULL DEFAULT ''");
   addColumn("likes", "kind", "TEXT NOT NULL DEFAULT 'food'");
   addColumn("likes", "done", "INTEGER NOT NULL DEFAULT 0");
   addColumn("dates", "area", "TEXT NOT NULL DEFAULT ''");

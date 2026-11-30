@@ -271,3 +271,49 @@ test("a received handwritten letter can be bookmarked whole and reopened on the 
     { status: 400 },
   );
 });
+
+test("an unchanged home poll skips the history tables before constructing a response", async (t) => {
+  const sqlite = sqliteStore(":memory:");
+  let reads = [];
+  const store = {
+    transaction: (fn) =>
+      sqlite.transaction((q) =>
+        fn({
+          ...q,
+          get(sql, ...params) {
+            reads.push(sql);
+            return q.get(sql, ...params);
+          },
+          all(sql, ...params) {
+            reads.push(sql);
+            return q.all(sql, ...params);
+          },
+        }),
+      ),
+    close: () => sqlite.close(),
+  };
+  const { r, a } = await pair(t, store);
+  reads = [];
+  const view = { build: "sample", legacyNotes: false };
+  const first = await r("GET", "/state/summary", a, {}, view);
+  const full = reads.length;
+  assert.ok(reads.some((sql) => sql.includes("FROM letters")));
+  reads = [];
+  const cached = await r(
+    "GET",
+    "/state/summary",
+    a,
+    {},
+    { ...view, ifNoneMatch: first.tag },
+  );
+  assert.equal(cached.state, null);
+  assert.ok(
+    reads.every(
+      (sql) => !/FROM (letters|photos|answers|likes|itineraries)/.test(sql),
+    ),
+  );
+  assert.ok(reads.length < full);
+  t.diagnostic(
+    `SQLite read statements per home poll, full ${full}, unchanged ${reads.length}`,
+  );
+});

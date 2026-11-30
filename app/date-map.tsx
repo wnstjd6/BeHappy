@@ -3,6 +3,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "../src/typography";
 import MapView, { Marker } from "react-native-maps";
+import { SymbolView } from "expo-symbols";
 import { ReviewLine } from "../src/home-records";
 import { memberName, useRoom, type DateLog, type Photo } from "../src/data";
 import { PhotoDetail } from "../src/moments";
@@ -10,6 +11,7 @@ import { Card, H, Hint, Pic, Screen, color, radius, styles } from "../src/ui";
 import {
   areaName,
   datePins,
+  provinceOf,
   districtCounts,
   provinces,
   useAreaSpots,
@@ -22,6 +24,7 @@ export default function DateMap() {
   const [focus, setFocus] = useState<string | null>(null);
   const [province, setProvince] = useState<string | null>(null);
   const [editing, setEditing] = useState<DateLog | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const mapRef = useRef<MapView>(null);
   const photosByDay = useMemo(
     () => groupRecords(data?.photos ?? [], (p) => p.day),
@@ -41,7 +44,11 @@ export default function DateMap() {
     0,
   );
   const percent = (covered / total) * 100;
-  const shown = focus ? data.dates.filter((d) => d.area === focus) : data.dates;
+  const shown = data.dates.filter((d) =>
+    focus ? d.area === focus : !province || provinceOf(d.area) === province,
+  );
+  // Newest month first, as "2026년 11월" sections.
+  const months = groupRecords(shown, (d) => d.day.slice(0, 7));
   return (
     <Screen>
       <View style={map.frame}>
@@ -70,7 +77,10 @@ export default function DateMap() {
             <Marker
               key={p.area}
               coordinate={{ latitude: p.lat, longitude: p.lng }}
-              onPress={() => setFocus(p.area)}
+              onPress={() => {
+                setFocus(p.area);
+                setProvince(provinceOf(p.area));
+              }}
               accessibilityLabel={`${p.name} 데이트 ${p.count}번`}
             >
               <View style={map.pin}>
@@ -105,7 +115,10 @@ export default function DateMap() {
                 accessibilityLabel={
                   p + (visited.has(p) ? `, ${visited.get(p)}번 다녀옴` : "")
                 }
-                onPress={() => setProvince(province === p ? null : p)}
+                onPress={() => {
+                  setFocus(null);
+                  setProvince(province === p ? null : p);
+                }}
                 style={[
                   map.province,
                   visited.has(p) && map.provinceOn,
@@ -127,7 +140,11 @@ export default function DateMap() {
             <View style={{ gap: 2 }}>
               <Text style={styles.bold}>
                 {province} {districtCounts[province]}곳 중{" "}
-                {districts.get(province)?.size ?? 0}곳
+                {Math.max(
+                  districts.get(province)?.size ?? 0,
+                  visited.has(province) ? 1 : 0,
+                )}
+                곳
               </Text>
               <Hint>
                 {districts.get(province)?.size
@@ -162,75 +179,106 @@ export default function DateMap() {
           다녀온 데이트를 기록하면 동네마다 표시가 하나씩 생겨요.
         </Text>
       )}
-      {!!pins.length && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8 }}
-        >
-          {[null, ...pins.map((p) => p.area)].map((a) => (
-            <Pressable
-              key={a ?? "all"}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: focus === a }}
-              onPress={() => setFocus(a)}
-              style={[map.chip, focus === a && map.chipOn]}
-            >
-              <Text
-                style={[styles.bold, focus === a && { color: color.paper }]}
-              >
-                {a ? areaName(a) : "전체"}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+      {(focus || province) && (
+        <View style={styles.row}>
+          <Text style={styles.bold}>
+            {focus ? areaName(focus) : province} 데이트 {shown.length}번
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setFocus(null);
+              setProvince(null);
+            }}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text style={[styles.bold, { color: color.green }]}>전체 보기</Text>
+          </Pressable>
+        </View>
       )}
-      {shown.map((d) => {
-        const shots = photosByDay.get(d.day) ?? [];
-        return (
-          <Card key={d.id}>
-            <View style={styles.row}>
-              <Hint>
-                {d.day}
-                {d.area ? ", " + areaName(d.area) : ""}
-              </Hint>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="이 데이트 기록 고치기"
-                onPress={() => setEditing(d)}
-                style={{ minHeight: 44, justifyContent: "center" }}
-              >
-                <Text style={[styles.bold, { color: color.green }]}>
-                  고치기
-                </Text>
-              </Pressable>
-            </View>
-            <H>{d.first}</H>
-            {!!d.second && <Text style={styles.text}>{d.second}</Text>}
-            {!!shots.length && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8 }}
-              >
-                {shots.map((p) => (
-                  <Pressable
-                    key={p.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={memberName(data, p.author) + "의 사진"}
-                    onPress={() => setPhoto(p)}
-                  >
-                    <Pic photo={p} style={{ width: 84 }} />
-                  </Pressable>
-                ))}
-              </ScrollView>
-            )}
-            {(reviewsByDate.get(d.id) ?? []).map((v) => (
-              <ReviewLine key={v.author} data={data} review={v} />
-            ))}
-          </Card>
-        );
-      })}
+      {[...months].map(([month, dates]) => (
+        <Card key={month}>
+          <H>
+            {Number(month.slice(0, 4))}년 {Number(month.slice(5))}월
+          </H>
+          {dates.map((d, i) => {
+            const shots = photosByDay.get(d.day) ?? [];
+            const expanded = open === d.id;
+            return (
+              <View key={d.id} style={[{ gap: 8 }, i > 0 && map.rule]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded }}
+                  onPress={() => setOpen(expanded ? null : d.id)}
+                  style={map.entry}
+                >
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text
+                      numberOfLines={expanded ? undefined : 1}
+                      style={styles.bold}
+                    >
+                      {d.first}
+                    </Text>
+                    <Hint>
+                      {Number(d.day.slice(8))}일
+                      {d.area ? ", " + areaName(d.area) : ""}
+                      {shots.length ? `, 사진 ${shots.length}장` : ""}
+                    </Hint>
+                  </View>
+                  <SymbolView
+                    name={{
+                      ios: expanded ? "chevron.up" : "chevron.down",
+                      android: expanded ? "expand_less" : "expand_more",
+                    }}
+                    size={14}
+                    tintColor={color.muted}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no"
+                  />
+                </Pressable>
+                {expanded && (
+                  <>
+                    {!!d.second && <Text style={styles.text}>{d.second}</Text>}
+                    {!!shots.length && (
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 8 }}
+                      >
+                        {shots.map((p) => (
+                          <Pressable
+                            key={p.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              memberName(data, p.author) + "의 사진"
+                            }
+                            onPress={() => setPhoto(p)}
+                          >
+                            <Pic photo={p} style={{ width: 84 }} />
+                          </Pressable>
+                        ))}
+                      </ScrollView>
+                    )}
+                    {(reviewsByDate.get(d.id) ?? []).map((v) => (
+                      <ReviewLine key={v.author} data={data} review={v} />
+                    ))}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="이 데이트 기록 고치기"
+                      onPress={() => setEditing(d)}
+                      style={{ minHeight: 44, justifyContent: "center" }}
+                    >
+                      <Text style={[styles.bold, { color: color.green }]}>
+                        고치기
+                      </Text>
+                    </Pressable>
+                  </>
+                )}
+              </View>
+            );
+          })}
+        </Card>
+      ))}
       {photo && <PhotoDetail photo={photo} close={() => setPhoto(null)} />}
       {editing && <EditDate item={editing} close={() => setEditing(null)} />}
     </Screen>
@@ -294,14 +342,11 @@ const map = StyleSheet.create({
     backgroundColor: color.paper,
   },
   statValue: { fontSize: 21, fontWeight: "700", color: color.ink },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    justifyContent: "center",
-    borderRadius: radius.control,
-    borderWidth: 1,
-    borderColor: color.line,
-    backgroundColor: color.paper,
+  entry: {
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
-  chipOn: { backgroundColor: color.green, borderColor: color.green },
+  rule: { borderTopWidth: 1, borderTopColor: color.line, paddingTop: 8 },
 });

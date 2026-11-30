@@ -4,7 +4,7 @@ import areas from "./areas.json";
 import { lookupRegions } from "./nearby";
 import { areaName, districtOf, provinceOf } from "./provinces";
 
-export { areaName, districtCounts, provinces } from "./provinces";
+export { areaName, districtCounts, provinceOf, provinces } from "./provinces";
 
 // Built-in course areas plus Kakao addresses found while the app runs.
 const spots: Record<string, number[]> = { ...areas };

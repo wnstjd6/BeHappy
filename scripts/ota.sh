@@ -10,4 +10,4 @@ message="${1:?무엇을 고쳤는지 한 줄을 적어 주세요. 예: npm run o
 set -a; . ./.env.production; set +a
 # A bundle pointing at the Mac's local server would cut every phone off.
 [[ "${EXPO_PUBLIC_API_URL:-}" == https://* ]] || { echo ".env.production의 EXPO_PUBLIC_API_URL이 https 주소가 아니에요." >&2; exit 1; }
-npx eas-cli@latest update --channel production --message "$message" --non-interactive
+npx eas-cli@latest update --channel production --environment production --message "$message" --non-interactive
